@@ -11,7 +11,8 @@ import {
   uniqueKey, updateParameter, withParameterDomain, withParameterType,
 } from '../src/client/designer/draft.js';
 import { SharedGeometryCache, resolvedGeometryKey } from '../src/client/designer/geometryCache.js';
-import { sheetRectOpening } from '../src/client/designer/faceSketchView.js';
+import { outlineOnPlate, outlinePushThrough } from '../src/client/designer/faceSketchView.js';
+import { addSheetFromOutline } from '../src/shared/parts/directEdit.js';
 import { add, quatAxes, scale } from '../src/shared/parts/math.js';
 
 test('formula fields show the evaluated number in the current variant and defaults', () => {
@@ -190,20 +191,41 @@ test('geometry is shared while used and disposed after it falls out of the idle 
   assert.notEqual(resolvedGeometryKey(table), resolvedGeometryKey(resolvePart(STARTER_TABLE, { values: { B: 1300 } }, STARTER_CONTEXT)));
 });
 
-test('a rectangle on the birch plate cuts a hole only on the active wall variant', () => {
+test('pushing a polygon outline through the birch cuts a hole only on the active wall variant', () => {
   const wall = resolvePart(STARTER_WALL, { variant: 'plain' }, STARTER_CONTEXT);
   const plate = wall.solids.find(solid => solid.id === 'platte');
   assert.ok(plate && plate.kind === 'sheet');
   const axes = quatAxes(plate.rotation);
   const at = (x: number, y: number) => add(plate.origin, add(scale(axes.x, x), scale(axes.y, y)));
-  const cut = sheetRectOpening(STARTER_WALL, plate, at(-200, 400), at(200, 1400), 'plain');
-  assert.equal(cut.ok, true);
-  if (!cut.ok) return;
+  const drawn = addSheetFromOutline(STARTER_WALL, {
+    points: [at(-80, 400), at(80, 400), at(0, 560)],
+    normal: scale(axes.z, -1),
+  }, 'birch-4');
+  assert.equal(drawn.ok, true);
+  if (!drawn.ok) return;
+  const marked = {
+    ...drawn.definition,
+    bodies: drawn.definition.bodies.map(body => body.key === drawn.key && body.kind === 'sheet' ? { ...body, thickness: 1 } : body),
+  };
+  const resolved = resolvePart(marked, { variant: 'plain' }, STARTER_CONTEXT);
+  const outline = resolved.solids.find(solid => solid.body === drawn.key);
+  assert.ok(outline && outline.kind === 'sheet');
+  if (!outline || outline.kind !== 'sheet') return;
+  const host = outlineOnPlate(resolved, outline);
+  assert.ok(host);
+  assert.ok(host && Math.abs(host.through - 5) < 0.2);
+  const axis = scale(host!.into, -1);
+  assert.equal(outlinePushThrough(marked, resolved, drawn.key, axis, -1, 'plain'), undefined);
+  const cut = outlinePushThrough(marked, resolved, drawn.key, axis, -host!.through, 'plain');
+  assert.equal(cut?.ok, true);
+  if (!cut?.ok) return;
+  assert.equal(cut.definition.bodies.some(body => body.key === drawn.key), false);
   const plain = resolvePart(cut.definition, { variant: 'plain' }, STARTER_CONTEXT);
   const opening = plain.solids.find(solid => solid.id === 'platte');
   assert.ok(opening && opening.kind === 'sheet');
   if (!opening || opening.kind !== 'sheet') return;
   assert.equal(opening.holes.length, 1);
+  assert.equal(opening.openings[0]?.shape, 'polygon');
   const door = resolvePart(cut.definition, { variant: 'doorLeft' }, STARTER_CONTEXT);
   const doorPlate = door.solids.find(solid => solid.id === 'platte');
   assert.ok(doorPlate && doorPlate.kind === 'sheet');

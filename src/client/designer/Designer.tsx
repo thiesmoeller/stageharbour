@@ -898,7 +898,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
           {modelLive && !modelLive.resolved && <p className="error-text" role="status">Die Vorschau zeigt den letzten gültigen Stand.</p>}
           {!sketchBodyKey && !model.geometry && model.bodies.some(body => body.kind === 'sheet') && (
             <p className="muted" data-testid="designer-opening-hint">
-              Loch schneiden: Rechteck-Werkzeug auf die Birke-Platte (Vorder- oder Rückseite) ziehen. Der Flächenzeichner erscheint, wenn die Platte angewählt ist.
+              Loch schneiden: Vieleck oder Rechteck auf die Birke-Platte zeichnen, dann mit Drücken/Ziehen nach hinten durch die Platte ziehen. Der Umriss allein ist noch kein Loch.
             </p>
           )}
           {sketchBodyKey && <FaceOpeningsSketcher definition={model} bodyKey={sketchBodyKey} resolved={modelResolved}

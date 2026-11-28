@@ -130,7 +130,7 @@ export function OptionsPanel({ definition, onChange, issues, disabled, previewVa
     </section>
 
     <section className="options-block">
-      {!options.length && <p className="muted">Noch keine Optionen. Ein Maß im 3D-Fenster anklicken und „Als Option freigeben“ – oder die Birke-Platte anwählen und darunter ein Loch zeichnen.</p>}
+      {!options.length && <p className="muted">Noch keine Optionen. Ein Maß im 3D-Fenster anklicken und „Als Option freigeben“ – oder ein Vieleck auf die Birke-Platte zeichnen und nach hinten durchdrücken.</p>}
       <ul className="option-list" data-testid="designer-core-measures">
         {options.map(({ parameter, index }) => {
           const display = parameterDisplay(parameter);

@@ -1,10 +1,12 @@
 import type { PartDefinition } from '../../shared/parts/definition.js';
-import { dot, quatAxes, sub, type Vec2, type Vec3 } from '../../shared/parts/math.js';
-import type { ResolvedOpening, ResolvedSheet, ResolvedSolid } from '../../shared/parts/resolve.js';
+import {
+  add, dot, normalize, pointInPolygon, polygonArea, quatAxes, scale, sub, type Vec2, type Vec3,
+} from '../../shared/parts/math.js';
+import type { ResolvedOpening, ResolvedPart, ResolvedSheet, ResolvedSolid } from '../../shared/parts/resolve.js';
 import {
   openingParameterKeys, openingVariantCondition, removeOpening, upsertOpening, type OpeningInput,
 } from '../../shared/parts/openingParams.js';
-import { uniqueKey } from './draft.js';
+import { removeBody, uniqueKey } from './draft.js';
 
 /**
  * Pure maths of the face sketcher. Sheet coordinates are the (u, v) of the resolved sheet, +v up.
@@ -214,31 +216,89 @@ export function sheetUV(solid: Extract<ResolvedSolid, { kind: 'sheet' }>, point:
   return { x: dot(delta, axes.x), y: dot(delta, axes.y) };
 }
 
+const ON_FACE_MM = 2;
+
+/** A drawn sheet lying on a larger plate: push through `through` mm along `into` to cut a hole. */
+export type OutlineOnPlate = {
+  host: ResolvedSheet;
+  /** Unit direction from the touched face into the plate. */
+  into: Vec3;
+  /** Travel along `into` that reaches the far side of the plate, including any proud outline. */
+  through: number;
+};
+
+function sheetPoint(solid: ResolvedSheet, u: number, v: number, w: number): Vec3 {
+  const axes = quatAxes(solid.rotation);
+  return add(solid.origin, add(scale(axes.x, u), add(scale(axes.y, v), scale(axes.z, w))));
+}
+
+function loopCentroid(points: readonly Vec2[]): Vec2 {
+  let x = 0;
+  let y = 0;
+  for (const point of points) { x += point.x; y += point.y; }
+  return { x: x / points.length, y: y / points.length };
+}
+
 /**
- * A rectangle drawn on a formula sheet in the 3D view becomes a hole on that plate.
+ * A sheet outline drawn on another sheet's front or back. The host is the largest plate whose
+ * face the outline actually touches and whose blank contains the outline. Absent when the sheet
+ * is free-standing.
+ */
+export function outlineOnPlate(resolved: ResolvedPart, outline: ResolvedSheet): OutlineOnPlate | undefined {
+  if (outline.path.length > 0 || outline.outline.length < 3) return undefined;
+  const mid = loopCentroid(outline.outline);
+  const front = sheetPoint(outline, mid.x, mid.y, 0);
+  const back = sheetPoint(outline, mid.x, mid.y, outline.thickness);
+  const outlineArea = Math.abs(polygonArea(outline.outline));
+  let best: OutlineOnPlate | undefined;
+  let bestArea = outlineArea;
+  for (const solid of resolved.solids) {
+    if (solid.kind !== 'sheet' || solid.body === outline.body || solid.path.length > 0 || solid.outline.length < 3) continue;
+    const area = Math.abs(polygonArea(solid.outline));
+    if (!(area > bestArea)) continue;
+    const axes = quatAxes(solid.rotation);
+    const along = (point: Vec3) => dot(sub(point, solid.origin), axes.z);
+    const onFront = Math.abs(along(front)) <= ON_FACE_MM || Math.abs(along(back)) <= ON_FACE_MM;
+    const onBack = Math.abs(along(front) - solid.thickness) <= ON_FACE_MM || Math.abs(along(back) - solid.thickness) <= ON_FACE_MM;
+    if (!onFront && !onBack) continue;
+    const into = onFront ? axes.z : scale(axes.z, -1);
+    const plane = onFront ? 0 : solid.thickness;
+    const contact = Math.abs(along(front) - plane) <= Math.abs(along(back) - plane) ? front : back;
+    if (!pointInPolygon(sheetUV(solid, contact), solid.outline)) continue;
+    const signed = (point: Vec3) => dot(sub(point, add(solid.origin, scale(axes.z, plane))), into);
+    const proud = Math.max(0, -Math.min(signed(front), signed(back)));
+    best = { host: solid, into, through: proud + solid.thickness };
+    bestArea = area;
+  }
+  return best;
+}
+
+/**
+ * Push/pull of an outline sheet. Returns a definition once the face has travelled through the
+ * plate: the outline becomes a polygon hole on that plate and the outline body is removed.
+ * `undefined` when this drag is not a through-cut (ordinary push/pull still applies).
  * Named variants keep the hole on the active Variante only.
  */
-export function sheetRectOpening(
+export function outlinePushThrough(
   definition: PartDefinition,
-  solid: Extract<ResolvedSolid, { kind: 'sheet' }>,
-  corner: Vec3,
-  opposite: Vec3,
+  resolved: ResolvedPart,
+  bodyKey: string,
+  axis: Vec3,
+  distance: number,
   activeVariant?: string,
-): { ok: true; definition: PartDefinition; key: string } | { ok: false; message: string } {
-  const a = sheetUV(solid, corner);
-  const b = sheetUV(solid, opposite);
-  const width = Math.abs(b.x - a.x);
-  const height = Math.abs(b.y - a.y);
-  if (width < 1 || height < 1) return { ok: false, message: 'Das Rechteck ist zu klein für ein Loch.' };
-  const key = newOpeningKey(definition, solid.body);
-  return {
-    ok: true,
-    key,
-    definition: writeOpening(definition, solid.body, key, {
-      shape: 'rect',
-      box: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width, height },
-    }, activeVariant),
-  };
+): { ok: true; definition: PartDefinition; key: string; hostBody: string } | { ok: false; message: string } | undefined {
+  const solid = resolved.solids.find(item => item.kind === 'sheet' && item.body === bodyKey && item.path.length === 0);
+  if (!solid || solid.kind !== 'sheet') return undefined;
+  const placed = outlineOnPlate(resolved, solid);
+  if (!placed) return undefined;
+  const travel = distance * dot(normalize(axis), placed.into);
+  if (travel < placed.through - 0.5) return undefined;
+  const onHost = solid.outline.map(point => sheetUV(placed.host, sheetPoint(solid, point.x, point.y, 0)));
+  if (onHost.length < 3 || Math.abs(polygonArea(onHost)) < 1) return { ok: false, message: 'Das Vieleck ist zu klein für ein Loch.' };
+  const key = newOpeningKey(definition, placed.host.body);
+  const opened = writeOpening(definition, placed.host.body, key, { shape: 'polygon', points: onHost }, activeVariant);
+  const index = opened.bodies.findIndex(body => body.key === bodyKey);
+  return { ok: true, key, hostBody: placed.host.body, definition: index < 0 ? opened : removeBody(opened, index) };
 }
 
 /** Writes one opening (hole formulas and parameter group) into the definition. */

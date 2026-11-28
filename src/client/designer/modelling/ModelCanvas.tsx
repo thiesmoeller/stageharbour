@@ -31,7 +31,7 @@ import { solidFace, solidVertices, type ResolvedPart, type ResolvedSolid } from 
 import type { StageBounds } from '../../stage/cameraFraming.js';
 import { StageCanvas } from '../../stage/StageCanvas.js';
 import type { DesignerSelection } from '../draft.js';
-import { sheetRectOpening } from '../faceSketchView.js';
+import { outlineOnPlate, outlinePushThrough } from '../faceSketchView.js';
 import { resolvedGeometryKey } from '../geometryCache.js';
 import { sameSelection, solidSelection } from '../views.js';
 import {
@@ -245,9 +245,9 @@ type Drag =
 
 type Draw =
   | { kind: 'rect'; anchor: Vec3; normal: Vec3; u: Vec3; homeNormal: Vec3; planeLock?: AxisName; opposite?: Vec3; square?: boolean; hostFaceId?: string; hostSheetBody?: string }
-  | { kind: 'circle'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; cursor?: Vec3; segments?: number; hostFaceId?: string }
-  | { kind: 'ngon'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; sides: number; cursor?: Vec3; hostFaceId?: string }
-  | { kind: 'line'; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; points: Vec3[]; cursor?: Vec3; hostFaceId?: string }
+  | { kind: 'circle'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; cursor?: Vec3; segments?: number; hostFaceId?: string; hostSheetBody?: string }
+  | { kind: 'ngon'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; sides: number; cursor?: Vec3; hostFaceId?: string; hostSheetBody?: string }
+  | { kind: 'line'; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; points: Vec3[]; cursor?: Vec3; hostFaceId?: string; hostSheetBody?: string }
   | {
     kind: 'split'; body: string; axis: Vec3; index: 0 | 1 | 2; option: number; options: SplitAxisOption[];
     center: Vec3; min: number; max: number; cut: number;
@@ -278,6 +278,36 @@ function hostFaceForDraw(definition: PartDefinition, faceId: string | undefined)
   if (!face || face.role !== 'face') return undefined;
   if (!definition.geometry.bodies.some(body => body.faceIds.includes(faceId))) return undefined;
   return faceId;
+}
+
+/** Formula sheet under the pointer. Drawing here stays an outline until push/pull goes through it. */
+function formulaSheetHost(
+  solid: ResolvedSolid | undefined, side: string | undefined, locked: boolean, hostFaceId: string | undefined,
+): string | undefined {
+  if (locked || hostFaceId || solid?.kind !== 'sheet' || solid.path.length > 0) return undefined;
+  if (side !== 'front' && side !== 'back') return undefined;
+  return solid.body;
+}
+
+/** A 1 mm mark on the plate, so the drawn loop reads as an outline rather than a second board. */
+function asPlateOutline(definition: PartDefinition, key: string, host: string | undefined, geometry: boolean): PartDefinition {
+  if (!host || geometry) return definition;
+  return {
+    ...definition,
+    bodies: definition.bodies.map(body => body.key === key && body.kind === 'sheet' ? { ...body, thickness: 1 } : body),
+  };
+}
+
+const PLATE_OUTLINE = 'Umriss auf der Platte. Drücken/Ziehen nach hinten durch die Birke schneidet das Loch.';
+
+/** How far a push/pull has travelled into the plate under an outline sheet. */
+function plateTravel(resolved: ResolvedPart, handle: Handle, delta: number): { placed: boolean; ready: boolean; into: boolean; remain: number } {
+  const solid = resolved.solids.find(item => item.id === handle.solid);
+  if (solid?.kind !== 'sheet') return { placed: false, ready: false, into: false, remain: 0 };
+  const found = outlineOnPlate(resolved, solid);
+  if (!found) return { placed: false, ready: false, into: false, remain: 0 };
+  const travel = delta * dot(normalize(handle.axis), found.into);
+  return { placed: true, ready: travel >= found.through - 0.5, into: travel > 0.5, remain: found.through - travel };
 }
 
 function faceNormalOf(definition: PartDefinition, faceId: string | undefined): Vec3 | undefined {
@@ -723,9 +753,26 @@ function ModelScene(props: ModelCanvasProps & {
   }
   function pushPullEdit(
     definition: PartDefinition, resolved: ResolvedPart, handle: Handle, distance: number, copy: boolean,
-  ): EditResult {
+  ): EditResult & { select?: DesignerSelection; commitLabel?: string } {
     if (usesEditableGeometry(definition)) {
       return pushPullGeometryFace(definition, handle, distance, copy);
+    }
+    if (!copy) {
+      const cut = outlinePushThrough(definition, resolved, handle.body, handle.axis, distance, latest.current.activeVariant);
+      if (cut?.ok) {
+        return {
+          ok: true, definition: cut.definition, parameters: [],
+          select: { kind: 'body', key: cut.hostBody }, commitLabel: 'Loch · Durchzug',
+        };
+      }
+      if (cut && !cut.ok) return { ok: false, reason: 'invalid', message: cut.message };
+      const plate = plateTravel(resolved, handle, distance);
+      if (plate.into && !plate.ready && handle.measure && handle.measure.value + distance <= 1e-3) {
+        return {
+          ok: false, reason: 'invalid',
+          message: `Noch ${formatMm(Math.max(0, plate.remain))} mm durch die Platte ziehen, dann wird das Loch geschnitten.`,
+        };
+      }
     }
     return copy ? pushPullNewBody(definition, resolved, handle, distance) : pushPullFace(definition, resolved, handle, distance);
   }
@@ -736,17 +783,24 @@ function ModelScene(props: ModelCanvasProps & {
   function paintPushPull(state: Drag & { kind: 'pushpull' }, snap?: Snap) {
     const measure = state.handle.measure;
     const geometryMode = usesEditableGeometry(state.startDefinition);
-    // Parametric sheets/boxes: refuse collapsing through zero thickness. Geometry faces (incl.
-    // vertical walls and loose faces with measure 0) must allow both directions like SketchUp.
-    const collapses = !geometryMode && measure !== undefined && measure.value + state.delta <= 1e-3;
-    const preview = !state.copy && !collapses ? pushPullPreviewScale(state.handle, state.delta) : undefined;
-    const valid = !collapses && (preview !== undefined || Math.abs(state.delta) >= 1);
+    // Parametric sheets/boxes: refuse collapsing through zero thickness, except an outline on a
+    // plate — that drag continues through the birch and becomes a hole. Geometry faces allow both
+    // directions like SketchUp.
+    const plate = !geometryMode && !state.copy ? plateTravel(state.startResolved, state.handle, state.delta) : undefined;
+    const sunk = plate?.placed === true && measure !== undefined && measure.value + state.delta <= 1e-3;
+    const collapses = !geometryMode && plate?.placed !== true && measure !== undefined && measure.value + state.delta <= 1e-3;
+    const preview = !state.copy && !collapses && !sunk ? pushPullPreviewScale(state.handle, state.delta) : undefined;
+    const valid = plate?.ready === true || (!collapses && (preview !== undefined || Math.abs(state.delta) >= 1));
     const tip = add(state.handle.position, scale(state.handle.axis, state.delta));
     const text = state.copy
       ? `Neu ${formatMm(state.delta)} mm`
-      : geometryMode
-        ? `${measure?.label ?? 'Abstand'} ${formatMm(state.delta)} mm`
-        : measure ? `${measure.label} ${formatMm(measure.value + state.delta)} mm` : `${formatMm(state.delta)} mm`;
+      : plate?.ready
+        ? 'Loslassen schneidet das Loch'
+        : plate?.into
+          ? `Noch ${formatMm(Math.max(0, plate.remain))} mm durch die Platte`
+        : geometryMode
+          ? `${measure?.label ?? 'Abstand'} ${formatMm(state.delta)} mm`
+          : measure ? `${measure.label} ${formatMm(measure.value + state.delta)} mm` : `${formatMm(state.delta)} mm`;
     if (preview) applyMeshPreview(new Set([state.handle.solid]), scaleAlongAxisMatrix(preview.axis, preview.factor, preview.pivot));
     else clearMeshPreview();
     const ghostSolid = state.copy && state.handle.kind === 'face' && state.handle.side
@@ -884,7 +938,11 @@ function ModelScene(props: ModelCanvasProps & {
             : first - handle.measure.value;
           const outcome = pushPullEdit(startDefinition, startResolved, handle, distance, copy);
           if (!outcome.ok) return outcome.message;
-          current.onCommit({ definition: outcome.definition, label: copy ? 'Drücken/Ziehen (neu)' : 'Drücken/Ziehen' }, true);
+          current.onCommit({
+            definition: outcome.definition,
+            label: outcome.commitLabel ?? (copy ? 'Drücken/Ziehen (neu)' : 'Drücken/Ziehen'),
+            ...(outcome.select ? { select: outcome.select } : {}),
+          }, true);
           return undefined;
         }
         if (step.kind === 'move') {
@@ -939,42 +997,31 @@ function ModelScene(props: ModelCanvasProps & {
     }
     const opposite = add(sketch.anchor, add(scale(sketch.u, along), scale(v, across)));
     const start = base ?? current.definition;
-    if (sketch.hostSheetBody && !usesEditableGeometry(start)) {
-      const solid = current.resolved?.solids.find(item =>
-        item.kind === 'sheet' && item.body === sketch.hostSheetBody && item.path.length === 0);
-      if (!solid || solid.kind !== 'sheet') return 'Die Platte für das Loch ist nicht mehr da.';
-      const cut = sheetRectOpening(start, solid, sketch.anchor, opposite, current.activeVariant);
-      if (!cut.ok) return cut.message;
-      current.onCommit({ definition: cut.definition, label: 'Loch · Rechteck' }, amend);
-      current.onStatus('Loch in der Platte. Maße stehen in den Öffnungsparametern.');
-      last.current = { kind: 'rect', startDefinition: start, draw: { ...sketch, opposite }, key: cut.key };
-      draw.current = undefined;
-      setOverlay({});
-      current.onReadout({ label: 'Maße', value: `${formatMm(Math.abs(along))};${formatMm(Math.abs(across))}` });
-      return undefined;
-    }
-    const outcome = usesEditableGeometry(start)
+    const geometry = usesEditableGeometry(start);
+    const outcome = geometry
       ? addGeometryRect(start, {
         corner: sketch.anchor, opposite, u: sketch.u, normal: sketch.normal,
         ...(sketch.hostFaceId ? { hostFaceId: sketch.hostFaceId } : {}),
       })
       : addFaceFromRect(start, { corner: sketch.anchor, opposite, u: sketch.u, normal: sketch.normal }, current.defaultMaterials.sheet);
     if (!outcome.ok) return outcome.message;
+    const onPlate = Boolean(sketch.hostSheetBody) && !geometry;
     const isSquare = Math.abs(Math.abs(along) - Math.abs(across)) < 1e-6;
     const label = sketch.hostFaceId
       ? (isSquare ? 'Öffnung · Quadrat' : 'Öffnung · Rechteck')
       : (isSquare ? 'Quadrat' : 'Rechteck');
     current.onCommit({
-      definition: outcome.definition,
+      definition: asPlateOutline(outcome.definition, outcome.key, sketch.hostSheetBody, geometry),
       select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
       label,
     }, amend);
     if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
+    else if (onPlate) current.onStatus(PLATE_OUTLINE);
     last.current = { kind: 'rect', startDefinition: start, draw: { ...sketch, opposite, square: isSquare }, key: outcome.key };
     draw.current = undefined;
     setOverlay({});
     current.onReadout({ label: 'Maße', value: `${formatMm(Math.abs(along))};${formatMm(Math.abs(across))}` });
-    if (isSquare) current.onStatus('Quadrat');
+    if (isSquare && !onPlate && !sketch.hostFaceId) current.onStatus('Quadrat');
     return undefined;
   }
 
@@ -987,7 +1034,8 @@ function ModelScene(props: ModelCanvasProps & {
   ): string | undefined {
     const current = latest.current;
     const start = base ?? current.definition;
-    const outcome = usesEditableGeometry(start)
+    const geometry = usesEditableGeometry(start);
+    const outcome = geometry
       ? addGeometryOutline(start, {
         points: regularPolygonPoints(sketch.centre, Math.abs(radius), segments ?? 24, sketch.normal),
         normal: sketch.normal,
@@ -999,12 +1047,14 @@ function ModelScene(props: ModelCanvasProps & {
         current.defaultMaterials.sheet,
       );
     if (!outcome.ok) return outcome.message;
+    const onPlate = Boolean(sketch.hostSheetBody) && !geometry;
     current.onCommit({
-      definition: outcome.definition,
+      definition: asPlateOutline(outcome.definition, outcome.key, sketch.hostSheetBody, geometry),
       select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
       label: sketch.hostFaceId ? 'Öffnung · Kreis' : 'Kreis',
     }, amend);
     if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
+    else if (onPlate) current.onStatus(PLATE_OUTLINE);
     last.current = {
       kind: 'circle', startDefinition: start,
       draw: { ...sketch, cursor: add(sketch.centre, scale(planeAxes(sketch.normal), Math.abs(radius))), segments },
@@ -1022,20 +1072,23 @@ function ModelScene(props: ModelCanvasProps & {
   function finishNgon(sketch: Draw & { kind: 'ngon' }, radius: number, amend: boolean, base?: PartDefinition): string | undefined {
     const current = latest.current;
     const start = base ?? current.definition;
+    const geometry = usesEditableGeometry(start);
     const points = regularPolygonPoints(sketch.centre, Math.abs(radius), sketch.sides, sketch.normal);
-    const outcome = usesEditableGeometry(start)
+    const outcome = geometry
       ? addGeometryOutline(start, {
         points, normal: sketch.normal,
         ...(sketch.hostFaceId ? { hostFaceId: sketch.hostFaceId } : {}),
       })
       : addSheetFromOutline(start, { points, normal: sketch.normal }, current.defaultMaterials.sheet);
     if (!outcome.ok) return outcome.message;
+    const onPlate = Boolean(sketch.hostSheetBody) && !geometry;
     current.onCommit({
-      definition: outcome.definition,
+      definition: asPlateOutline(outcome.definition, outcome.key, sketch.hostSheetBody, geometry),
       select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
       label: sketch.hostFaceId ? 'Öffnung · Vieleck' : 'Vieleck',
     }, amend);
     if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
+    else if (onPlate) current.onStatus(PLATE_OUTLINE);
     last.current = {
       kind: 'ngon', startDefinition: start,
       draw: { ...sketch, cursor: add(sketch.centre, scale(planeAxes(sketch.normal), Math.abs(radius))) },
@@ -1093,24 +1146,27 @@ function ModelScene(props: ModelCanvasProps & {
       setOverlay({});
       return;
     }
-    const outcome = usesEditableGeometry(current.definition)
+    const geometry = usesEditableGeometry(current.definition);
+    const outcome = geometry
       ? addGeometryOutline(current.definition, {
         points: sketch.points, normal: sketch.normal,
         ...(sketch.hostFaceId ? { hostFaceId: sketch.hostFaceId } : {}),
       })
       : addSheetFromOutline(current.definition, { points: sketch.points, normal: sketch.normal }, current.defaultMaterials.sheet);
     if (!outcome.ok) { current.onStatus(outcome.message); return; }
+    const onPlate = Boolean(sketch.hostSheetBody) && !geometry;
     current.onCommit({
-      definition: outcome.definition,
+      definition: asPlateOutline(outcome.definition, outcome.key, sketch.hostSheetBody, geometry),
       select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
       label: sketch.hostFaceId ? 'Öffnung · Umriss' : 'Linie',
     }, false);
     if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
+    else if (onPlate) current.onStatus(PLATE_OUTLINE);
     draw.current = undefined;
     setOverlay({});
   }
 
-  function endDrag(cancel: boolean, outcome?: EditResult) {
+  function endDrag(cancel: boolean, outcome?: EditResult & { select?: DesignerSelection; commitLabel?: string }) {
     const state = drag.current;
     if (!state) return;
     drag.current = undefined;
@@ -1129,9 +1185,12 @@ function ModelScene(props: ModelCanvasProps & {
       setOverlay({});
       return;
     }
-    const finalOutcome = outcome ?? (state.kind === 'move' ? moveEdit(state, state.delta)
-      : state.kind === 'rotate' ? rotateEdit(state, state.angle)
-        : pushPullEdit(state.startDefinition, state.startResolved, state.handle, state.delta, state.copy));
+    const fromPush = outcome === undefined && state.kind === 'pushpull'
+      ? pushPullEdit(state.startDefinition, state.startResolved, state.handle, state.delta, state.copy)
+      : undefined;
+    const finalOutcome = outcome ?? fromPush ?? (
+      state.kind === 'move' ? moveEdit(state, state.delta) : rotateEdit(state as Drag & { kind: 'rotate' }, (state as Drag & { kind: 'rotate' }).angle)
+    );
     if (!finalOutcome.ok) {
       clearMeshPreview();
       current.onStatus(finalOutcome.message);
@@ -1139,15 +1198,20 @@ function ModelScene(props: ModelCanvasProps & {
       setOverlay({});
       return;
     }
+    const pushMeta = outcome?.ok ? outcome : fromPush?.ok ? fromPush : undefined;
     const label = state.kind === 'move'
       ? (state.copy ? 'Kopieren' : 'Verschieben')
       : state.kind === 'rotate'
         ? (state.copy ? 'Drehen (Kopie)' : 'Drehen')
-        : (state.copy ? 'Drücken/Ziehen (neu)' : 'Drücken/Ziehen');
+        : (pushMeta?.commitLabel ?? (state.copy ? 'Drücken/Ziehen (neu)' : 'Drücken/Ziehen'));
     // Commit (and eager canvas resolve) before dropping the mesh preview, otherwise the
     // finish click flashes the pre-gesture solid for a frame.
     flushSync(() => {
-      current.onCommit({ definition: finalOutcome.definition, label }, false);
+      current.onCommit({
+        definition: finalOutcome.definition,
+        label,
+        ...(pushMeta?.select ? { select: pushMeta.select } : {}),
+      }, false);
     });
     clearMeshPreview();
     if (state.kind === 'move') last.current = { kind: 'move', target: state, direction: length(state.delta) > 0 ? normalize(state.delta) : { x: 1, y: 0, z: 0 } };
@@ -1365,9 +1429,11 @@ function ModelScene(props: ModelCanvasProps & {
           if (copyModifier(event)) latchCopy(state);
           const measure = state.handle.measure;
           const geometryMode = usesEditableGeometry(state.startDefinition);
-          const collapses = !geometryMode && measure !== undefined && measure.value + delta <= 1e-3;
-          const preview = !state.copy && !collapses ? pushPullPreviewScale(state.handle, delta) : undefined;
-          const valid = !collapses && (preview !== undefined || Math.abs(delta) >= 1);
+          const plate = !geometryMode && !state.copy ? plateTravel(state.startResolved, state.handle, delta) : undefined;
+          const sunk = plate?.placed === true && measure !== undefined && measure.value + delta <= 1e-3;
+          const collapses = !geometryMode && plate?.placed !== true && measure !== undefined && measure.value + delta <= 1e-3;
+          const preview = !state.copy && !collapses && !sunk ? pushPullPreviewScale(state.handle, delta) : undefined;
+          const valid = plate?.ready === true || (!collapses && (preview !== undefined || Math.abs(delta) >= 1));
           // Keep the last valid delta so a tiny jitter cannot wipe a usable pull before the second click.
           if (valid) state.delta = delta;
           paintPushPull(state, snap);
@@ -1632,7 +1698,11 @@ function ModelScene(props: ModelCanvasProps & {
                 const outcome = pushPullEdit(current.definition, current.resolved, handle, distance, copy);
                 lastClick.current = { time: 0 };
                 if (outcome.ok) {
-                  current.onCommit({ definition: outcome.definition, label: copy ? 'Drücken/Ziehen (neu)' : 'Drücken/Ziehen' }, false);
+                  current.onCommit({
+                    definition: outcome.definition,
+                    label: outcome.commitLabel ?? (copy ? 'Drücken/Ziehen (neu)' : 'Drücken/Ziehen'),
+                    ...(outcome.select ? { select: outcome.select } : {}),
+                  }, false);
                   last.current = {
                     kind: 'pushpull',
                     target: {
@@ -1695,10 +1765,13 @@ function ModelScene(props: ModelCanvasProps & {
             delta: 0, moved: false, pointer, copy,
           };
           const regionCut = !copy && handle.label === 'Öffnung';
+          const plateOutline = !copy && solid.kind === 'sheet' && outlineOnPlate(model, solid);
           current.onStatus(copy
             ? 'Neuer Körper: Lage anklicken oder Maß eintippen.'
             : regionCut
               ? 'Öffnung: Tiefe eintippen oder ziehen (Materialstärke = durch). Enter bestätigt.'
+              : plateOutline
+                ? 'Nach hinten durch die Platte ziehen schneidet das Loch. Nach vorne wird der Umriss dicker.'
               : 'Neue Lage anklicken oder Maß eintippen und Enter. Strg (auch nachträglich) erzeugt einen neuen Körper.');
           return;
         }
@@ -1804,9 +1877,7 @@ function ModelScene(props: ModelCanvasProps & {
         if (!snap) return;
         const locked = pendingPlaneLock.current;
         const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
-        const sheetHost = !locked && !hostFaceId && hit.solid?.kind === 'sheet'
-          && (hit.side === 'front' || hit.side === 'back') && hit.solid.path.length === 0
-          ? hit.solid.body : undefined;
+        const sheetHost = formulaSheetHost(hit.solid, hit.side, Boolean(locked), hostFaceId);
         const homeNormal = faceNormalOf(current.definition, hostFaceId)
           ?? drawingNormal(snap.kind === 'face' ? snap.normal : snap.normal);
         const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
@@ -1820,7 +1891,7 @@ function ModelScene(props: ModelCanvasProps & {
         current.onStatus(hostFaceId
           ? 'Öffnung: Gegenecke auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
           : sheetHost
-            ? 'Loch: Gegenecke auf der Platte. Das Rechteck wird aus der Birke geschnitten.'
+            ? 'Umriss: Gegenecke auf der Platte. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
           : locked
             ? `Gegenecke in der Ebene (${drawingPlaneLockLabel(locked)}) — bleibt in der Luft.`
             : 'Gegenecke klicken oder Maße eintippen. Pfeiltasten: Ebene sperren (vor oder nach dem ersten Klick).');
@@ -1841,6 +1912,7 @@ function ModelScene(props: ModelCanvasProps & {
         if (!snap) return;
         const locked = pendingPlaneLock.current;
         const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
+        const sheetHost = formulaSheetHost(hit.solid, hit.side, Boolean(locked), hostFaceId);
         const homeNormal = faceNormalOf(current.definition, hostFaceId)
           ?? drawingNormal(snap.kind === 'face' ? snap.normal : snap.normal);
         const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
@@ -1849,9 +1921,12 @@ function ModelScene(props: ModelCanvasProps & {
           kind: 'circle', centre, normal, homeNormal,
           ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
+          ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
           ? 'Öffnung: Radius auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
+          : sheetHost
+            ? 'Umriss: Radius auf der Platte. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
           : 'Radius klicken oder eintippen. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick).');
         updateDrawOverlay(snap);
         return;
@@ -1870,6 +1945,7 @@ function ModelScene(props: ModelCanvasProps & {
         if (!snap) return;
         const locked = pendingPlaneLock.current;
         const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
+        const sheetHost = formulaSheetHost(hit.solid, hit.side, Boolean(locked), hostFaceId);
         const homeNormal = faceNormalOf(current.definition, hostFaceId)
           ?? drawingNormal(snap.kind === 'face' ? snap.normal : snap.normal);
         const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
@@ -1878,9 +1954,12 @@ function ModelScene(props: ModelCanvasProps & {
           kind: 'ngon', centre, normal, homeNormal, sides: polygonSides.current,
           ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
+          ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
           ? `Öffnung: ${polygonSides.current}-Eck-Radius auf der Fläche. Danach Drücken/Ziehen.`
+          : sheetHost
+            ? `${polygonSides.current}-Eck auf der Platte: Radius klicken. Danach Drücken/Ziehen nach hinten schneidet das Loch.`
           : `${polygonSides.current}-Eck: Radius klicken. Pfeiltasten sperren die Ebene.`);
         updateDrawOverlay(snap);
         return;
@@ -1923,6 +2002,7 @@ function ModelScene(props: ModelCanvasProps & {
         if (!snap) return;
         const locked = pendingPlaneLock.current;
         const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
+        const sheetHost = formulaSheetHost(hit.solid, hit.side, Boolean(locked), hostFaceId);
         const homeNormal = faceNormalOf(current.definition, hostFaceId)
           ?? drawingNormal(snap.kind === 'face' ? snap.normal : hit.normal)
           ?? drawingNormal(undefined);
@@ -1932,9 +2012,12 @@ function ModelScene(props: ModelCanvasProps & {
           kind: 'line', normal, homeNormal, points: [start],
           ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
+          ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
           ? 'Zweiten Punkt auf der gegenüberliegenden Kante (oder Mittelpunkt). Schließen = Öffnung.'
+          : sheetHost
+            ? 'Umriss auf der Platte: Punkte setzen und schließen. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
           : 'Nächsten Punkt klicken. Pfeiltasten sperren die Ebene. Schließen erzeugt die Fläche.');
         updateDrawOverlay(snap);
         return;

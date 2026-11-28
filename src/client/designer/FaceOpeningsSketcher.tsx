@@ -286,8 +286,8 @@ export function FaceOpeningsSketcher({ definition, bodyKey, resolved, activeVari
       </div>
     </header>
     <p className="muted face-sketcher-help">
-      So schneidest du Fenster oder Türen in die Birke-Platte: Rechteck oder Bogen auf der Fläche ziehen.
-      Rahmen und Dreiecke bleiben; nur die Platte bekommt das Loch. (3D-Durchzug kommt mit dem Geometrie-Bausatz für Wände.)
+      Rechteck, Bogen und Polygon hier schneiden sofort ein Loch in die Platte.
+      Im 3D-Fenster bleibt ein Vieleck ein Umriss, bis du es mit Drücken/Ziehen nach hinten durch die Birke drückst.
       {disabled ? ' Nur Ansicht: Ihre Rolle darf Bauteile nicht ändern.' : ` ${hintText}`}
     </p>
     {solid ? <div className={`face-sketcher-canvas tool-${tool}${canDraw ? '' : ' readonly'}`} tabIndex={0} onKeyDown={onKeyDown}
