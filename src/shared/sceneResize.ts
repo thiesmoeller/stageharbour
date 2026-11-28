@@ -3,6 +3,7 @@ import type { LayoutPartIndex } from './layoutObjects.js';
 import { AUDIENCE_FLOOR_ID, axisAlignedPlatformOutline, orientedPlatformBox, type Platform } from './levels.js';
 import type { PartDefinition } from './parts/definition.js';
 import { STARTER_PART_IDS } from './parts/starter/index.js';
+import { snapStageDeckElevation, snapStageDeckSize } from './stageDeck.js';
 
 export type ScenePushPullKind = 'wall' | 'platform';
 
@@ -33,10 +34,11 @@ function lengthOf(object: LayoutObject, definition: PartDefinition, key: string)
 }
 
 function deckMeasures(object: LayoutObject, definition: PartDefinition) {
-  const width = lengthOf(object, definition, 'BO') > 0 ? lengthOf(object, definition, 'BO') : lengthOf(object, definition, 'B');
-  const depth = lengthOf(object, definition, 'TO') > 0 ? lengthOf(object, definition, 'TO') : lengthOf(object, definition, 'T');
-  const height = lengthOf(object, definition, 'HO') > 0 ? lengthOf(object, definition, 'HO') : lengthOf(object, definition, 'H');
-  return { width, depth, height };
+  const rawWidth = lengthOf(object, definition, 'BO') > 0 ? lengthOf(object, definition, 'BO') : lengthOf(object, definition, 'B');
+  const rawDepth = lengthOf(object, definition, 'TO') > 0 ? lengthOf(object, definition, 'TO') : lengthOf(object, definition, 'T');
+  const size = snapStageDeckSize(rawWidth, rawDepth);
+  const height = snapStageDeckElevation(lengthOf(object, definition, 'H'));
+  return { width: size.width, depth: size.depth, height };
 }
 
 function boxMeasures(object: LayoutObject, definition: PartDefinition) {
@@ -129,9 +131,10 @@ function heightValues(object: LayoutObject, definition: PartDefinition, height: 
   delete next.HO;
   delete next.B;
   delete next.T;
+  const snapped = snapStageDeckElevation(height);
   const fallback = definition.parameters.find(item => item.key === 'H')?.default;
-  if (height === fallback) delete next.H;
-  else next.H = height;
+  if (snapped === fallback) delete next.H;
+  else next.H = snapped;
   return Object.keys(next).length ? next : undefined;
 }
 
@@ -152,16 +155,17 @@ function samePiece(object: LayoutObject, next: LayoutObject) {
 
 /**
  * One podium, whatever the stock tiling. A catalog size is the matching variant.
- * Anything larger keeps the whole outline in BO/TO; seams and stock count the pieces.
+ * Multi-module outlines keep snapped BO/TO (0.5 m grid); never write HO.
  */
 function podiumDeck(object: LayoutObject, definition: PartDefinition, platform: Platform, base: number): LayoutObject {
   const box = orientedPlatformBox(platform.outline);
-  const width = Math.round(box.width);
-  const depth = Math.round(box.depth);
-  const height = snapParameter(definition, 'H', platform.elevation - base);
-  const match = deckVariant(definition, width, depth);
+  const size = snapStageDeckSize(box.width, box.depth);
+  const height = snapStageDeckElevation(platform.elevation - base);
+  const match = deckVariant(definition, size.width, size.depth);
   const sized = heightValues(object, definition, height);
-  const values = match ? sized : { ...(sized ?? {}), BO: width, TO: depth };
+  const values = match
+    ? sized
+    : { ...(sized ?? {}), BO: size.width, TO: size.depth };
   const { values: _previous, ...rest } = object;
   const next: LayoutObject = {
     ...rest,

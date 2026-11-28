@@ -1,4 +1,5 @@
 import { applyTransform, boundsOf, quatFromAxisAngle, rotate, type Bounds3, type RigidTransform, type Vec2, type Vec3 } from './math.js';
+import type { PlacementMesh } from './modelGeometry/index.js';
 import {
   solidVertices, transformConnector, transformSolid,
   type ResolvedConnector, type ResolvedFace, type ResolvedPart, type ResolvedSolid, type ResolvedSurface,
@@ -25,11 +26,24 @@ export type PlacedPart = {
   footprint: Vec2[];
   bounds: Bounds3;
   solids: ResolvedSolid[];
+  /** Authored placement mesh in world space when the resolved part carries one. */
+  placementMesh?: PlacementMesh;
   connectors: ResolvedConnector[];
   /** Plan polygons with absolute elevation. */
   surfaces: ResolvedSurface[];
   faces: ResolvedFace[];
 };
+
+function placePlacementMesh(mesh: PlacementMesh, placement: PartPlacement): PlacementMesh {
+  const positions = mesh.positions.slice();
+  for (let i = 0; i < positions.length; i += 3) {
+    const world = placePoint({ x: positions[i]!, y: positions[i + 1]!, z: positions[i + 2]! }, placement);
+    positions[i] = world.x;
+    positions[i + 1] = world.y;
+    positions[i + 2] = world.z;
+  }
+  return { positions, indices: mesh.indices };
+}
 
 /** A point of the part-local plan (x, y = part z) in the plan of the Bühnenbild. */
 export function placePlanPoint(point: Vec2, placement: PartPlacement): Vec2 {
@@ -68,14 +82,41 @@ export function placeResolvedPart(resolved: ResolvedPart, placement: PartPlaceme
   const elevation = placement.elevation ?? 0;
   const transform = placementTransform(placement);
   const solids = resolved.solids.map(solid => transformSolid(solid, transform));
+  const placementMesh = resolved.placementMesh?.indices.length
+    ? placePlacementMesh(resolved.placementMesh, placement)
+    : undefined;
   const loop = (points: readonly Vec2[]) => points.map(point => placePlanPoint(point, placement));
+  const solidBounds = solids.length ? boundsOf(solids.flatMap(solidVertices)) : undefined;
+  let bounds = solidBounds ?? boundsOf([]);
+  if (placementMesh) {
+    for (let i = 0; i < placementMesh.positions.length; i += 3) {
+      const point = {
+        x: placementMesh.positions[i]!,
+        y: placementMesh.positions[i + 1]!,
+        z: placementMesh.positions[i + 2]!,
+      };
+      bounds = {
+        min: {
+          x: Math.min(bounds.min.x, point.x),
+          y: Math.min(bounds.min.y, point.y),
+          z: Math.min(bounds.min.z, point.z),
+        },
+        max: {
+          x: Math.max(bounds.max.x, point.x),
+          y: Math.max(bounds.max.y, point.y),
+          z: Math.max(bounds.max.z, point.z),
+        },
+      };
+    }
+  }
   return {
     placement: { ...placement, elevation },
     rotationY: placementRotationY(placement),
     transform,
     footprint: placeFootprint(resolved, placement),
-    bounds: boundsOf(solids.flatMap(solidVertices)),
+    bounds,
     solids,
+    ...(placementMesh ? { placementMesh } : {}),
     connectors: resolved.connectors.map(connector => transformConnector(connector, transform)),
     surfaces: resolved.surfaces.map(surface => ({
       ...surface, outline: loop(surface.outline), holes: surface.holes.map(loop), elevation: surface.elevation + elevation,

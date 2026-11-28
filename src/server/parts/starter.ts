@@ -5,9 +5,10 @@ import { material, partDefinition, partRevision, workspace } from '../db/schema.
 import type { Store } from './data.js';
 
 /**
- * Makes sure the workspace holds the starter parts and materials under their fixed ids. Only what
- * is missing is inserted, so running it again, or after a group edited a starter part, changes
- * nothing. Returns how many materials and part revisions were added.
+ * Makes sure the workspace holds the starter parts and materials under their fixed ids. Missing
+ * materials and missing starter revisions are inserted. When a seeded revision is newer than the
+ * row's `latestRevision`, the pointer advances so CapRover re-seed ships starter construction
+ * updates. Returns how many materials and part revisions were added.
  */
 export async function ensureStarterLibrary(store: Store, workspaceId: string, now = new Date()) {
   const [known] = await store.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, workspaceId));
@@ -35,6 +36,14 @@ export async function ensureStarterLibrary(store: Store, workspaceId: string, no
   for (const { definition } of plan.parts) {
     if (newest.has(definition.id)) newest.set(definition.id, Math.max(newest.get(definition.id)!, definition.revision));
   }
+  const promote = new Map<string, number>();
+  for (const { definition, newPart } of plan.parts) {
+    if (newPart) continue;
+    const current = existing.get(definition.id)?.latestRevision ?? 0;
+    if (definition.revision > current) {
+      promote.set(definition.id, Math.max(promote.get(definition.id) ?? 0, definition.revision));
+    }
+  }
   for (const write of plan.parts) {
     if (write.newPart) {
       await store.insert(partDefinition).values({
@@ -46,6 +55,10 @@ export async function ensureStarterLibrary(store: Store, workspaceId: string, no
       workspaceId, partId: write.definition.id, revision: write.definition.revision, definition: write.definition,
       createdAt: now, createdBy: null,
     }).onConflictDoNothing();
+  }
+  for (const [partId, latestRevision] of promote) {
+    await store.update(partDefinition).set({ latestRevision, updatedAt: now })
+      .where(and(eq(partDefinition.workspaceId, workspaceId), eq(partDefinition.id, partId)));
   }
   return { materials: plan.materials.length, revisions: plan.parts.length };
 }

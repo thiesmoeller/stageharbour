@@ -721,7 +721,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   const summary = saved ? parts.find(part => part.id === saved.id) : undefined;
   const defaultMaterials = useMemo(() => ({
     box: firstMaterialKey(materials.filter(item => BODY_MATERIAL_KINDS.box.includes(item.kind)), 'hardware', 'gummifuss-50'),
-    sheet: firstMaterialKey(materials, 'sheet', 'sperrholz-12'),
+    sheet: firstMaterialKey(materials, 'sheet', 'birch-12'),
   }), [materials]);
   const surrounding = useMemo(() => {
     if (!inPlace || !resolved) return undefined;
@@ -895,6 +895,11 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
             </div>
           </div>
           {modelLive && !modelLive.resolved && <p className="error-text" role="status">Die Vorschau zeigt den letzten gültigen Stand.</p>}
+          {!sketchBodyKey && !model.geometry && model.bodies.some(body => body.kind === 'sheet') && (
+            <p className="muted" data-testid="designer-opening-hint">
+              Loch schneiden: im 3D die Platte (z. B. „Birke 4 mm“) anwählen – dann erscheint der Flächenzeichner.
+            </p>
+          )}
           {sketchBodyKey && <FaceOpeningsSketcher definition={model} bodyKey={sketchBodyKey} resolved={modelResolved}
             activeVariant={inPlace ? inPlace.variant : previewVariant} materials={materials} disabled={readOnly} onChange={definition => change(definition)}
             selectedKey={openingKey} onSelectOpening={setOpeningKey} />}

@@ -25,7 +25,7 @@ function resolved(definition: PartDefinition) {
 test('moveEdit is a rigid selection move — never a corner moveVertex', () => {
   const definition = part([
     { kind: 'box', key: 'k', material: 'holz-koerper', size: [400, 300, 200], at: [0, 150, 0] },
-    { kind: 'beam', key: 'l', material: 'latte-40x40', from: [0, 0, 0], to: [0, 500, 0] },
+    { kind: 'beam', key: 'l', material: 'nadelholz-40x40', from: [0, 0, 0], to: [0, 500, 0] },
   ]);
   const before = resolved(definition);
   const delta = { x: 80, y: -20, z: 40 };

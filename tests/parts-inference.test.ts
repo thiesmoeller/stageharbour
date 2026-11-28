@@ -15,7 +15,7 @@ const BOXES: PartDefinition = {
   bodies: [
     { kind: 'box', key: 'a', material: 'holz-koerper', size: [400, 300, 200], at: [0, 150, 0] },
     { kind: 'box', key: 'b', material: 'holz-koerper', size: [100, 500, 100], at: [600, 250, 0] },
-    { kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 500], outline: { shape: 'polygon', points: [[0, 0], [300, 0], [0, 300]] } },
+    { kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xy', at: [0, 0, 500], outline: { shape: 'polygon', points: [[0, 0], [300, 0], [0, 300]] } },
   ],
 };
 const resolved = resolvePart(BOXES, {}, CONTEXT);

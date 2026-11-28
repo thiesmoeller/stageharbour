@@ -258,10 +258,11 @@ export type StarterExisting = {
 };
 
 /**
- * What a workspace lacks of the starter library. Present materials and parts are never touched:
- * a part that exists keeps its own edits, and a starter revision newer than the part's latest is
- * not added on top of them. A missing revision at or below the latest is filled in so that
- * parts referencing it still resolve.
+ * What a workspace lacks of the starter library. Missing materials and missing revision numbers
+ * are filled in. A starter revision newer than the workspace latest is also added so CapRover
+ * re-seed can ship construction updates (e.g. Wandelement r2); crew-authored revisions with a
+ * higher number than the starter stay ahead and are not demoted here — `ensureStarter*` bumps
+ * `latestRevision` only when seeding a higher starter revision.
  */
 export function planStarterLibrary(starter: PartLibrary, existing: StarterExisting): { materials: PartMaterial[]; parts: ImportPartWrite[] } {
   const materials = starter.materials.filter(material => !existing.materialKeys.has(material.key));
@@ -272,7 +273,7 @@ export function planStarterLibrary(starter: PartLibrary, existing: StarterExisti
     if (!known) {
       parts.push({ definition, newPart: !created.has(definition.id) });
       created.add(definition.id);
-    } else if (!known.revisions.has(definition.revision) && definition.revision <= known.latestRevision) {
+    } else if (!known.revisions.has(definition.revision)) {
       parts.push({ definition, newPart: false });
     }
   }

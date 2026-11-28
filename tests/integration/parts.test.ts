@@ -55,15 +55,15 @@ test('ensuring the starter library keeps group edits, newer revisions and remove
   const removed = STARTER_MATERIALS.find(item => item.key === 'spanngurt-25')!;
   const removal = await t.send('editor', 'DELETE', `/api/workspaces/${other}/materials/${removed.key}`);
   assert.equal(removal.status, 409, 'the Stützdreieck still names the strap');
-  const changed = { ...STARTER_MATERIALS.find(item => item.key === 'latte-40x40')!, color: '#112233' };
-  assert.equal((await t.send('editor', 'PUT', `/api/workspaces/${other}/materials/latte-40x40`, changed)).status, 200);
+  const changed = { ...STARTER_MATERIALS.find(item => item.key === 'nadelholz-40x40')!, color: '#112233' };
+  assert.equal((await t.send('editor', 'PUT', `/api/workspaces/${other}/materials/nadelholz-40x40`, changed)).status, 200);
 
   assert.deepEqual(await ensureStarterLibrary(t.fixture.db, other), { materials: 0, revisions: 0 });
   const detail = (await t.send<PartDetail>('administrator', 'GET', `/api/workspaces/${other}/parts/${wall.id}`)).body;
   assert.equal(detail.latestRevision, 2);
   assert.equal(detail.name, 'Wandelement der Gruppe');
   const materials = (await t.send<PartMaterial[]>('administrator', 'GET', `/api/workspaces/${other}/materials`)).body;
-  assert.deepEqual(materials.find(item => item.key === 'latte-40x40'), changed);
+  assert.deepEqual(materials.find(item => item.key === 'nadelholz-40x40'), changed);
 });
 
 test('creates a part as revision 1 and reads it back as detail, revision and list entry', async () => {
@@ -169,7 +169,7 @@ test('revisions are immutable: no route changes one and the database rejects an 
 
 test('accepts a definition larger than the default request limit', async () => {
   const bodies = Array.from({ length: 100 }, (_, index) => ({
-    kind: 'beam' as const, key: `latte-${index}`, label: 'Latte mit einer ziemlich langen Beschriftung, damit der Körper groß wird', material: 'latte-40x40',
+    kind: 'beam' as const, key: `latte-${index}`, label: 'Latte mit einer ziemlich langen Beschriftung, damit der Körper groß wird', material: 'nadelholz-40x40',
     from: [index, 0, 0] as [number, number, number], to: [index + 500, 0, 0] as [number, number, number],
   }));
   const big = crate(3, 'Großes Bauteil', { bodies, variants: undefined });
@@ -245,7 +245,7 @@ test('materials: list, upsert by key, guarded delete', async () => {
   assert.equal(kind.status, 409, 'a material in use cannot change its kind');
 
   const replacement = await t.send<PartDetail>('editor', 'POST', `${parts()}/${user.id}/revisions`, {
-    baseRevision: 1, definition: { ...user, bodies: [{ ...user.bodies[0]!, material: 'latte-40x40' }] },
+    baseRevision: 1, definition: { ...user, bodies: [{ ...user.bodies[0]!, material: 'nadelholz-40x40' }] },
   });
   assert.equal(replacement.status, 201);
   assert.equal((await t.send('editor', 'DELETE', url)).status, 200);
@@ -268,7 +268,7 @@ test('exports selected parts with their children and materials, and a round trip
   assert.match(exported.body.filename, /^bauteile-beispiel-theatergruppe-\d{4}-\d{2}-\d{2}\.stageharbour-parts\.json$/);
   const refs = exported.body.library.parts.map(item => `${item.name}@${item.revision}`);
   assert.deepEqual([...refs].sort(), ['Gestell Elf@1', 'Kiste Zehn, zweite Fassung@2', 'Kiste Zehn@1']);
-  assert.deepEqual(exported.body.library.materials.map(item => item.key), ['latte-40x40']);
+  assert.deepEqual(exported.body.library.materials.map(item => item.key), ['nadelholz-40x40']);
 
   const fresh = await t.addWorkspace('Leere Gruppe');
   const freshBase = `/api/workspaces/${fresh}`;
@@ -277,7 +277,7 @@ test('exports selected parts with their children and materials, and a round trip
   importReportSchema.parse(imported.body);
   assert.equal(imported.body.created.length, 3);
   assert.deepEqual([imported.body.revised.length, imported.body.skipped.length, imported.body.rejected.length], [0, 0, 0]);
-  assert.deepEqual(imported.body.materials, { created: ['latte-40x40'], overwritten: [], skipped: [] });
+  assert.deepEqual(imported.body.materials, { created: ['nadelholz-40x40'], overwritten: [], skipped: [] });
 
   const back = await t.send<LibraryExport>('administrator', 'POST', `${freshBase}/library/export`, { partIds: [parent.id, child.id] });
   assert.equal(back.status, 200);
@@ -335,7 +335,7 @@ test('import rewrites child references to the revisions the workspace ended up w
   const base = `/api/workspaces/${target}`;
   const mine = crate(30, 'Kiste Mein');
   assert.equal((await t.send('editor', 'POST', `${base}/parts`, { definition: { ...mine }, })).status, 422, 'material missing in this workspace');
-  assert.equal((await t.send('editor', 'PUT', `${base}/materials/latte-40x40`, STARTER_MATERIALS[0])).status, 200);
+  assert.equal((await t.send('editor', 'PUT', `${base}/materials/nadelholz-40x40`, STARTER_MATERIALS[0])).status, 200);
   assert.equal((await t.send('editor', 'POST', `${base}/parts`, { definition: mine })).status, 201);
 
   const theirs = { ...mine, name: 'Kiste Ihre' };
@@ -452,8 +452,8 @@ test('permissions: everyone in the workspace reads, only editors and administrat
     ['POST', `${parts()}/${id}/unarchive`, undefined],
     ['PUT', `${parts()}/${id}/favourite`, { favourite: true }],
     ['POST', `${parts()}/${id}/duplicate`, undefined],
-    ['PUT', `${t.base}/materials/latte-40x40`, STARTER_MATERIALS[0]],
-    ['DELETE', `${t.base}/materials/latte-40x40`, undefined],
+    ['PUT', `${t.base}/materials/nadelholz-40x40`, STARTER_MATERIALS[0]],
+    ['DELETE', `${t.base}/materials/nadelholz-40x40`, undefined],
     ['POST', `${t.base}/library/import`, { library: STARTER_LIBRARY }],
   ];
   for (const [method, url, payload] of writes) {
@@ -518,7 +518,7 @@ test('writes leave audit entries and the read-only POSTs leave none', async () =
   await t.send('editor', 'POST', `${parts()}/${testId(80)}/revisions`, { baseRevision: 1, definition: crate(80, 'Auditkiste 2') });
   await t.send('editor', 'POST', `${parts()}/${testId(80)}/archive`);
   await t.send('editor', 'PUT', `${parts()}/${testId(80)}/favourite`, { favourite: true });
-  await t.send('editor', 'PUT', `${t.base}/materials/latte-40x40`, STARTER_MATERIALS[0]);
+  await t.send('editor', 'PUT', `${t.base}/materials/nadelholz-40x40`, STARTER_MATERIALS[0]);
   await t.send('editor', 'POST', `${t.base}/library/import`, { library: { schemaVersion: 1, materials: [], parts: [] } });
   await t.send('editor', 'POST', parts(), { definition: crate(80, 'Doppelt') });
   const actions = await entries();

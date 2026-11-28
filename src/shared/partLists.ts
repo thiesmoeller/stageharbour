@@ -157,7 +157,7 @@ export function stockVariantOf(item: Pick<ResolvedLayoutObject, 'object' | 'reso
 
 /**
  * Catalog pieces inside one Bühnenelement podium. A single module that already matches the
- * variant stays on the normal object path. A larger outline (or Altbestand of another size)
+ * variant stays on the normal object path. A larger snapped outline (BO/TO multi-module)
  * is still one object, and demand counts the tiled 2×1 / 2×0,5 / 1×1 / 1×0,5 pieces.
  */
 function deckDemandVariants(item: ResolvedLayoutObject): string[] | undefined {
@@ -238,8 +238,9 @@ function partRows(objects: readonly ResolvedLayoutObject[], context: ListContext
       for (const variant of modules) {
         add(item.object.part.id, item.object.part, item.resolved.name, variant, item.resolved.stock, 1, 0);
       }
+      // Resolve already places 4 Steckfüße per tiled module; do not multiply again.
       for (const child of item.resolved.partCounts) {
-        add(child.part.id, child.part, child.name, child.variant ?? null, child.stock, 0, child.count * modules.length);
+        add(child.part.id, child.part, child.name, child.variant ?? null, child.stock, 0, child.count);
       }
       continue;
     }
@@ -346,8 +347,9 @@ function demandRows(objects: readonly ResolvedLayoutObject[], context: ListConte
       if (mode !== 'none') {
         for (const variant of modules) add(mode, item.object.part, item.resolved.name, variant, 1, 0);
       }
+      // Resolve already places 4 Steckfüße per tiled module; do not multiply again.
       for (const child of item.resolved.partCounts) {
-        if (child.stock !== 'none') add(child.stock, child.part, child.name, child.variant ?? null, child.count * modules.length, 0);
+        if (child.stock !== 'none') add(child.stock, child.part, child.name, child.variant ?? null, child.count, 0);
       }
       continue;
     }

@@ -14,6 +14,10 @@ import {
   subtractPolygon, withWinding,
   type Bounds3, type Quat, type RigidTransform, type Vec2, type Vec3,
 } from './math.js';
+import {
+  DECK_GEOMETRY_BAKE_HEIGHT_MM, layoutStageDeckModules, stageDeckCatalogKey, stageDeckLegPositions,
+  type StageDeckModule,
+} from '../stageDeck.js';
 import { placementOf, type PlacementMesh } from './modelGeometry/index.js';
 import { repeatLevels } from './sites.js';
 
@@ -193,8 +197,9 @@ export type ResolvedPart = {
   /** All bodies of the part and its children, in part-local millimetres. */
   solids: ResolvedSolid[];
   /**
-   * Indexed mesh from editable geometry (ADR 0014). Present when the definition stores a
-   * geometry document; the Scene Designer draws this without a modelling kernel.
+   * Indexed mesh from editable geometry (ADR 0014). Present when the chosen variant or the
+   * definition stores a geometry document; the Scene Designer draws this without a modelling
+   * kernel. Child solids (`path.length > 0`) still appear via `buildPartGeometry`.
    */
   placementMesh?: PlacementMesh;
   /**
@@ -304,6 +309,151 @@ function tooSmall(value: number, what: string, subject: PartIssueSubject, issues
 }
 
 const instanceId = (key: string, index: readonly number[]) => index.length ? `${key}[${index.join(',')}]` : key;
+
+/** Bühnenelement: BO/TO outline + Steckfuß children (ADR 0015). Avoids importing starter ids into resolve. */
+function isStageDeckDefinition(definition: PartDefinition): boolean {
+  const keys = new Set(definition.parameters.map(parameter => parameter.key));
+  return definition.category === 'Podeste'
+    && keys.has('BO') && keys.has('TO') && keys.has('B') && keys.has('T') && keys.has('H')
+    && (definition.children ?? []).some(child => child.key === 'fuss');
+}
+
+function shiftPlacementMeshY(mesh: PlacementMesh, dy: number): PlacementMesh {
+  if (Math.abs(dy) <= 1e-12) return mesh;
+  const positions = mesh.positions.slice();
+  for (let i = 1; i < positions.length; i += 3) positions[i]! += dy;
+  return { positions, indices: mesh.indices };
+}
+
+function shiftBoundsY(bounds: Bounds3, dy: number): Bounds3 {
+  if (Math.abs(dy) <= 1e-12) return bounds;
+  return {
+    min: { x: bounds.min.x, y: bounds.min.y + dy, z: bounds.min.z },
+    max: { x: bounds.max.x, y: bounds.max.y + dy, z: bounds.max.z },
+  };
+}
+
+function composeStageDeckPlacement(
+  definition: PartDefinition,
+  modules: readonly StageDeckModule[],
+  heightMm: number,
+): { mesh: PlacementMesh; bounds: Bounds3 } | undefined {
+  const dy = heightMm - DECK_GEOMETRY_BAKE_HEIGHT_MM;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  let bounds: Bounds3 | undefined;
+  for (const module of modules) {
+    const key = stageDeckCatalogKey(module.width, module.depth);
+    const variant = key ? definition.variants?.find(item => item.key === key) : undefined;
+    if (!variant?.geometry) continue;
+    const placed = placementOf(variant.geometry);
+    if (!placed.triangleCount) continue;
+    const catalogW = Number(variant.values.B);
+    const catalogD = Number(variant.values.T);
+    const needsRotate = Math.abs(module.width - catalogW) > 1e-6 || Math.abs(module.depth - catalogD) > 1e-6;
+    const base = positions.length / 3;
+    const mesh = placed.mesh;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      let x = mesh.positions[i]!;
+      let y = mesh.positions[i + 1]! + dy;
+      let z = mesh.positions[i + 2]!;
+      if (needsRotate) {
+        const rotatedX = z;
+        const rotatedZ = -x;
+        x = rotatedX;
+        z = rotatedZ;
+      }
+      x += module.x;
+      z += module.y;
+      positions.push(x, y, z);
+      const point = { x, y, z };
+      bounds = bounds
+        ? {
+          min: {
+            x: Math.min(bounds.min.x, point.x),
+            y: Math.min(bounds.min.y, point.y),
+            z: Math.min(bounds.min.z, point.z),
+          },
+          max: {
+            x: Math.max(bounds.max.x, point.x),
+            y: Math.max(bounds.max.y, point.y),
+            z: Math.max(bounds.max.z, point.z),
+          },
+        }
+        : { min: { ...point }, max: { ...point } };
+    }
+    for (const index of mesh.indices) indices.push(base + index);
+  }
+  if (!bounds || !indices.length) return undefined;
+  return { mesh: { positions, indices }, bounds };
+}
+
+function resolveStageDeckLegs(node: NodeBuilder, width: number, depth: number, run: Run, stack: string[]): void {
+  const fussChild = node.definition.children?.find(child => child.key === 'fuss');
+  if (!fussChild?.part) return;
+  const definition = run.context.part(fussChild.part);
+  if (!definition) {
+    node.issues.error('unknown-part', { child: 'fuss' },
+      `Das Bauteil ${fussChild.part.id} (Revision ${fussChild.part.revision}) ist nicht vorhanden.`);
+    return;
+  }
+  if (stack.includes(definition.id)) {
+    node.issues.error('child-cycle', { child: 'fuss' }, `„${definition.name}“ enthält sich selbst.`);
+    return;
+  }
+  const values: Record<string, number> = {};
+  for (const [key, formula] of Object.entries(fussChild.values ?? {})) {
+    const value = evaluate(formula, new Map(Object.entries({ ...node.values, ...node.derived })), {
+      child: 'fuss', field: `values.${key}`,
+    }, node.issues);
+    if (value === undefined) return;
+    values[key] = value;
+  }
+  const resolved = resolveNode(definition, { variant: fussChild.variant, values }, run, [...stack, definition.id]);
+  node.levels = Math.max(node.levels, resolved.levels + 1);
+  const legs = stageDeckLegPositions(width, depth);
+  for (let i = 0; i < legs.length; i++) {
+    if (!hasRoom(node, resolved.solids.length)) return;
+    const leg = legs[i]!;
+    const transform = { rotation: QUAT_IDENTITY, translation: { x: leg.x, y: 0, z: leg.y } };
+    if (!withinReach([transform.translation], { child: 'fuss' }, node.issues)) return;
+    lift(resolved, instanceId('fuss', [i]), 'fuss', [i], transform, node);
+  }
+  const unten = node.derived.unten;
+  if (typeof unten === 'number') {
+    node.connectors = node.connectors.filter(connector => !connector.key.startsWith('fuss-'));
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i]!;
+      node.connectors.push({
+        id: `fuss[${i}]`, key: `fuss[${i}]`, path: [], kind: 'leg-socket',
+        position: { x: leg.x, y: unten, z: leg.y },
+        axis: { x: 0, y: -1, z: 0 }, length: 0,
+      });
+    }
+  }
+}
+
+function replaceStageDeckBodyCuts(
+  node: NodeBuilder, modules: readonly StageDeckModule[], run: Run, stack: string[],
+  parentBeamCount: number, parentSheetCount: number,
+): void {
+  node.beams.splice(0, parentBeamCount);
+  node.sheets.splice(0, parentSheetCount);
+  // Distinct id so memo keys do not collide with a full Bühnenelement resolve of the same size.
+  const bodyOnly: PartDefinition = {
+    ...node.definition,
+    id: '00000000-0000-4000-8000-b0d400000001',
+    children: [],
+    connectors: [],
+  };
+  for (const module of modules) {
+    const key = stageDeckCatalogKey(module.width, module.depth);
+    if (!key) continue;
+    const resolved = resolveNode(bodyOnly, { variant: key, values: { H: node.values.H } }, run, stack);
+    node.beams.push(...resolved.beams);
+    node.sheets.push(...resolved.sheets);
+  }
+}
 
 function forEachInstance(
   repeat: PartRepeat | undefined, scope: Scope, subject: PartIssueSubject, issues: Issues,
@@ -968,12 +1118,28 @@ function resolveNode(definition: PartDefinition, configuration: PartConfiguratio
     }
   }
 
+  const parentBeamCount = node.beams.length;
+  const parentSheetCount = node.sheets.length;
+  const stageDeck = isStageDeckDefinition(definition);
+  const deckW = stageDeck ? node.derived.W : undefined;
+  const deckD = stageDeck ? node.derived.D : undefined;
+  const deckModules = typeof deckW === 'number' && typeof deckD === 'number'
+    ? layoutStageDeckModules(deckW, deckD)
+    : [];
+  const multiModuleDeck = deckModules.length > 1;
+
   for (const child of definition.children ?? []) {
+    if (multiModuleDeck && child.key === 'fuss') continue;
     forEachInstance(child.repeat, scope, { child: child.key }, issues, (instanceScope, index, offset) => {
       if (child.when !== undefined && !evaluate(child.when, instanceScope, { child: child.key, field: 'when' }, issues)) return;
       if (!room()) return;
       resolveChild(node, child, instanceScope, index, offset, run, stack);
     });
+  }
+
+  if (multiModuleDeck && typeof deckW === 'number' && typeof deckD === 'number') {
+    replaceStageDeckBodyCuts(node, deckModules, run, stack, parentBeamCount, parentSheetCount);
+    resolveStageDeckLegs(node, deckW, deckD, run, stack);
   }
 
   const result: Node = { ...node, issues: issues.list, issuesReported: false };
@@ -1079,18 +1245,64 @@ function finish(node: Node, context: PartContext): ResolvedPart {
     if (surface) surfaces.push(surface);
     else issues.error('surface-not-horizontal', { body: solid.body }, 'ist als begehbare Fläche markiert, liegt aber nicht waagerecht.');
   }
-  const authored = definition.geometry ? placementOf(definition.geometry) : undefined;
-  if (!solids.length && !authored?.triangleCount && !issues.list.some(item => item.severity === 'error')) {
+  const variantGeometry = node.variant !== undefined
+    ? definition.variants?.find(variant => variant.key === node.variant)?.geometry
+    : undefined;
+  const authoredDoc = variantGeometry ?? definition.geometry;
+  const authored = authoredDoc ? placementOf(authoredDoc) : undefined;
+
+  let placementMesh: PlacementMesh | undefined = authored && authored.triangleCount > 0 ? authored.mesh : undefined;
+  let authoredBounds = authored && authored.triangleCount > 0 ? authored.bounds : undefined;
+  let footprint = authored && authored.planOutline.length >= 3
+    ? authored.planOutline
+    : convexHull(vertices.map(point => ({ x: point.x, y: point.z })));
+
+  if (isStageDeckDefinition(definition)) {
+    const width = Number(node.derived.W);
+    const depth = Number(node.derived.D);
+    const elevation = Number(node.derived.E);
+    if (Number.isFinite(width) && Number.isFinite(depth) && Number.isFinite(elevation)) {
+      const modules = layoutStageDeckModules(width, depth);
+      if (modules.length > 1) {
+        const composed = composeStageDeckPlacement(definition, modules, elevation);
+        if (composed) {
+          placementMesh = composed.mesh;
+          authoredBounds = composed.bounds;
+          footprint = [
+            { x: -width / 2, y: -depth / 2 },
+            { x: width / 2, y: -depth / 2 },
+            { x: width / 2, y: depth / 2 },
+            { x: -width / 2, y: depth / 2 },
+          ];
+        }
+      } else if (placementMesh && authoredBounds) {
+        const dy = elevation - DECK_GEOMETRY_BAKE_HEIGHT_MM;
+        placementMesh = shiftPlacementMeshY(placementMesh, dy);
+        authoredBounds = shiftBoundsY(authoredBounds, dy);
+      }
+    }
+  }
+
+  if (!solids.length && !placementMesh?.indices.length && !issues.list.some(item => item.severity === 'error')) {
     issues.warning('empty-part', {}, 'In dieser Einstellung hat das Bauteil keinen Körper.');
   }
   const cuts = cutList(node);
   const weightKg = [...cuts.beams, ...cuts.sheets, ...cuts.hardware].reduce((sum, row) => sum + row.weightKg, 0);
-  const bounds = authored && (!vertices.length || authored.triangleCount > 0)
-    ? authored.bounds
-    : boundsOf(vertices);
-  const footprint = authored && authored.planOutline.length >= 3
-    ? authored.planOutline
-    : convexHull(vertices.map(point => ({ x: point.x, y: point.z })));
+  const solidBounds = vertices.length ? boundsOf(vertices) : undefined;
+  const bounds = authoredBounds && solidBounds
+    ? {
+      min: {
+        x: Math.min(authoredBounds.min.x, solidBounds.min.x),
+        y: Math.min(authoredBounds.min.y, solidBounds.min.y),
+        z: Math.min(authoredBounds.min.z, solidBounds.min.z),
+      },
+      max: {
+        x: Math.max(authoredBounds.max.x, solidBounds.max.x),
+        y: Math.max(authoredBounds.max.y, solidBounds.max.y),
+        z: Math.max(authoredBounds.max.z, solidBounds.max.z),
+      },
+    }
+    : authoredBounds ?? solidBounds ?? boundsOf([]);
   const { id, revision } = definition;
   return {
     part: { id, revision }, name: definition.name, category: definition.category,
@@ -1098,7 +1310,7 @@ function finish(node: Node, context: PartContext): ResolvedPart {
     values: node.values, derived: node.derived,
     stock: definition.traits.stock, planSymbol: definition.traits.planSymbol ?? 'footprint',
     solids,
-    ...(authored && authored.triangleCount > 0 ? { placementMesh: authored.mesh } : {}),
+    ...(placementMesh && placementMesh.indices.length > 0 ? { placementMesh } : {}),
     footprint,
     bounds: { min: snapVec3(bounds.min), max: snapVec3(bounds.max) },
     height: snap(bounds.max.y),

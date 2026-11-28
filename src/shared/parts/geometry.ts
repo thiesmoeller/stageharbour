@@ -318,14 +318,17 @@ export function buildAuthoredGeometry(
  * All solids of a resolved (or placed) part merged into one geometry. Triangles are grouped
  * by stock material; sides named by a `faces` trait get a group of their own so a finish
  * can replace the material there. A face for one side takes precedence over an `all` face.
- * When `placementMesh` is set (ADR 0014 geometry document), that mesh is used instead.
+ * When `placementMesh` is set (ADR 0014 geometry document), that authored mesh is drawn
+ * first; child solids (`path.length > 0`, e.g. Steckfüße) are still merged in so hybrid
+ * parts keep their legs visible in the Scene.
  */
 export function buildPartGeometry(
   part: Pick<ResolvedPart, 'solids' | 'faces' | 'placementMesh'>,
   options: GeometryOptions = {},
 ): PartGeometry {
-  if (part.placementMesh && part.placementMesh.indices.length > 0) {
-    return buildAuthoredGeometry(part.placementMesh);
+  const hasAuthored = !!(part.placementMesh && part.placementMesh.indices.length > 0);
+  if (hasAuthored && !part.solids.some(solid => solid.path.length > 0)) {
+    return buildAuthoredGeometry(part.placementMesh!);
   }
   const faceOf = new Map<string, string>();
   for (const face of part.faces) {
@@ -335,7 +338,42 @@ export function buildPartGeometry(
   const slots: PartGeometrySlot[] = [];
   const groups = new Map<string, { indices: number[]; slot: number }>();
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [];
-  for (const solid of part.solids) {
+
+  if (hasAuthored) {
+    const mesh = part.placementMesh!;
+    const authoredPositions = mesh.positions;
+    const nCount = authoredPositions.length / 3;
+    const accum = Array.from({ length: nCount }, () => ({ x: 0, y: 0, z: 0 }));
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      const ia = mesh.indices[i]!, ib = mesh.indices[i + 1]!, ic = mesh.indices[i + 2]!;
+      const ax = authoredPositions[ia * 3]!, ay = authoredPositions[ia * 3 + 1]!, az = authoredPositions[ia * 3 + 2]!;
+      const bx = authoredPositions[ib * 3]!, by = authoredPositions[ib * 3 + 1]!, bz = authoredPositions[ib * 3 + 2]!;
+      const cx = authoredPositions[ic * 3]!, cy = authoredPositions[ic * 3 + 1]!, cz = authoredPositions[ic * 3 + 2]!;
+      const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+      const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+      const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      for (const idx of [ia, ib, ic]) {
+        accum[idx]!.x += nx; accum[idx]!.y += ny; accum[idx]!.z += nz;
+      }
+    }
+    const base = positions.length / 3;
+    for (let i = 0; i < nCount; i++) {
+      positions.push(authoredPositions[i * 3]!, authoredPositions[i * 3 + 1]!, authoredPositions[i * 3 + 2]!);
+      const n = accum[i]!;
+      const len = Math.hypot(n.x, n.y, n.z) || 1;
+      normals.push(n.x / len, n.y / len, n.z / len);
+      uvs.push(0, 0);
+    }
+    const group = { indices: [] as number[], slot: slots.length };
+    groups.set('authored|geometry', group);
+    slots.push({ index: slots.length, material: 'geometry' });
+    for (const index of mesh.indices) group.indices.push(base + index);
+  }
+
+  const solids = hasAuthored
+    ? part.solids.filter(solid => solid.path.length > 0)
+    : part.solids;
+  for (const solid of solids) {
     const mesh = solidMesh(solid, options);
     const base = positions.length / 3;
     for (const value of mesh.positions) positions.push(value);

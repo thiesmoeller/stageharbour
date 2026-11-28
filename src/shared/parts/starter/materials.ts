@@ -1,10 +1,17 @@
 import type { PartMaterial } from '../definition.js';
 
-/** Example stock materials. Weights are typical catalogue values, not measured stock. */
+/**
+ * Rough stock materials for weightKg. Keys prefer plain English stock families
+ * (birch / nadelholz / concrete); weights are typical catalogue averages, not measured stock.
+ */
 export const STARTER_MATERIALS: PartMaterial[] = [
   {
-    kind: 'profile', key: 'latte-40x40', name: 'Latte 40 × 40 mm (Fichte)',
+    kind: 'profile', key: 'nadelholz-40x40', name: 'Nadelholz 40 × 40 mm',
     section: { width: 40, height: 40 }, weightKgPerM: 0.75, color: '#d9c6a1',
+  },
+  {
+    kind: 'profile', key: 'nadelholz-25x50', name: 'Nadelholz 25 × 50 mm',
+    section: { width: 25, height: 50 }, weightKgPerM: 0.45, color: '#d9c6a1',
   },
   {
     kind: 'profile', key: 'steckfuss-rohr-50', name: 'Steckfuß-Rohr 50 × 50 mm (Aluminium)',
@@ -15,7 +22,11 @@ export const STARTER_MATERIALS: PartMaterial[] = [
     section: { width: 40, height: 68 }, weightKgPerM: 1.6, color: '#b8bcc0',
   },
   {
-    kind: 'sheet', key: 'sperrholz-12', name: 'Sperrholz 12 mm (Birke)',
+    kind: 'sheet', key: 'birch-4', name: 'Birke 4 mm (Sperrholz)',
+    thickness: 4, weightKgPerM2: 2.7, color: '#c9a877',
+  },
+  {
+    kind: 'sheet', key: 'birch-12', name: 'Birke 12 mm (Sperrholz)',
     thickness: 12, weightKgPerM2: 8, color: '#c9a877',
   },
   {
@@ -48,7 +59,7 @@ export const STARTER_MATERIALS: PartMaterial[] = [
   },
   { kind: 'hardware', key: 'gummifuss-50', name: 'Gummifuß 50 × 50 mm', weightKgPerPiece: 0.05, color: '#1a1a1a' },
   {
-    kind: 'hardware', key: 'betonplatte-400', name: 'Betonplatte 400 × 400 × 50 mm',
+    kind: 'hardware', key: 'concrete-400', name: 'Beton Gehwegplatte 400 × 400 × 50 mm',
     weightKgPerPiece: 18, color: '#9a9a94',
   },
   { kind: 'hardware', key: 'spanngurt-25', name: 'Spanngurt 25 mm', weightKgPerPiece: 0.3, color: '#c0392b' },

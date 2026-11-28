@@ -92,7 +92,7 @@ test('a sheet facing the viewer is drawn with its cut-outs; edge connectors beco
   assert.deepEqual(hinge.at, { x: -600, y: -0 });
   assert.deepEqual(hinge.end, { x: -600, y: -2400 });
   const top = buildPartView('top', wall);
-  assert.deepEqual(top.size, { width: 1200, height: 78 });
+  assert.deepEqual(top.size, { width: 1200, height: 83 });
 });
 
 test('solids of child parts select the child; views paint back to front', () => {
@@ -121,13 +121,13 @@ test('a new part is an empty geometry document and new bodies get free keys', ()
   const withSheet = {
     ...definition,
     bodies: [{
-      kind: 'sheet' as const, key: 'platte', material: 'sperrholz-12', plane: 'xz' as const, at: [0, 0, 0] as [number, number, number],
+      kind: 'sheet' as const, key: 'platte', material: 'birch-12', plane: 'xz' as const, at: [0, 0, 0] as [number, number, number],
       outline: { shape: 'rect' as const, x: -100, y: -100, width: 200, height: 200 },
     }],
   };
   const body = newBody('sheet', withSheet, STARTER_MATERIALS);
   assert.equal(body.key, 'platte-2');
-  assert.equal(body.material, 'sperrholz-12');
+  assert.equal(body.material, 'birch-4');
   assert.equal(newBody('box', withSheet, STARTER_MATERIALS).material, 'aluminium-koerper');
   assert.equal(uniqueKey('bein', ['bein', 'bein-2']), 'bein-3');
 });

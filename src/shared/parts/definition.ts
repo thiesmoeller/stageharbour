@@ -104,6 +104,11 @@ export const variantSchema = z.strictObject({
   label,
   /** Values for variant-scope parameters; parameters left out keep their default. */
   values: z.record(identifierSchema, value),
+  /**
+   * Named-variant shape (ADR 0014). When set, resolve uses this document for placement
+   * instead of `definition.geometry`. Parametric child solids still resolve separately.
+   */
+  geometry: geometryDocumentSchema.optional(),
 });
 export type PartVariant = z.infer<typeof variantSchema>;
 

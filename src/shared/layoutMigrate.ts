@@ -16,8 +16,9 @@ import { wallTypeSchema, resolveWall, type Opening, type WallElementType } from 
 import { migrateWallSurfaces, type WallSurfaces } from './surfaces.js';
 import { orientedPlatformBox, surfaceElevation } from './levels.js';
 import {
-  STARTER_PART_IDS, STARTER_WALL, openingParameterKeys, type PartDefinition, type PartRef,
+  STARTER_PART_IDS, STARTER_PARTS, STARTER_WALL, openingParameterKeys, type PartDefinition, type PartRef,
 } from './parts/index.js';
+import { snapStageDeckElevation, snapStageDeckSize, stageDeckCatalogKey } from './stageDeck.js';
 
 const legacyMemberSchema = z.strictObject({
   kind: z.enum(['wall', 'brace', 'stair', 'placeholder']),
@@ -69,7 +70,73 @@ export type LayoutMigrationPartIndex = {
   wallPart?(type: WallElementType): MigratedWallPart | undefined;
 };
 
-const ref = (id: string): PartRef => ({ id, revision: 1 });
+const STARTER_REVISION = new Map(STARTER_PARTS.map(part => [part.id, part.revision]));
+/** Pin migrated objects to the starter revision currently shipped for that id. */
+const ref = (id: string): PartRef => ({ id, revision: STARTER_REVISION.get(id) ?? 1 });
+
+function deckLength(object: LayoutObject, key: string, fallback: number): number {
+  const stored = object.values?.[key];
+  return typeof stored === 'number' && Number.isFinite(stored) && stored > 0 ? stored : fallback;
+}
+
+/**
+ * Hard-cut Podest placement: snap outline to the 0.5 m grid, height to catalog H,
+ * drop free HO, and keep BO/TO only when the outline is multi-module.
+ */
+function migrateDeckObject(object: LayoutObject, definition: PartDefinition): LayoutObject {
+  const variant = definition.variants?.find(item => item.key === object.variant);
+  const defaultB = variant?.values.B ?? definition.parameters.find(item => item.key === 'B')?.default ?? 2000;
+  const defaultT = variant?.values.T ?? definition.parameters.find(item => item.key === 'T')?.default ?? 1000;
+  const rawWidth = deckLength(object, 'BO', deckLength(object, 'B', defaultB));
+  const rawDepth = deckLength(object, 'TO', deckLength(object, 'T', defaultT));
+  const size = snapStageDeckSize(rawWidth, rawDepth);
+  const rawHeight = (() => {
+    const ho = object.values?.HO;
+    if (typeof ho === 'number' && Number.isFinite(ho) && ho > 0) return ho;
+    const h = object.values?.H;
+    if (typeof h === 'number' && Number.isFinite(h) && h > 0) return h;
+    return definition.parameters.find(item => item.key === 'H')?.default ?? 600;
+  })();
+  const height = snapStageDeckElevation(rawHeight);
+  const catalogKey = stageDeckCatalogKey(size.width, size.depth);
+  const match = catalogKey
+    ? definition.variants?.find(item => item.key === catalogKey)
+    : undefined;
+  const turn = match && match.values.B === size.depth && match.values.T === size.width ? 90 : 0;
+  const nextValues: Record<string, number> = {};
+  const defaultH = definition.parameters.find(item => item.key === 'H')?.default ?? 600;
+  if (height !== defaultH) nextValues.H = height;
+  if (!match) {
+    nextValues.BO = size.width;
+    nextValues.TO = size.depth;
+  }
+  const { values: _drop, ...rest } = object;
+  const next: LayoutObject = {
+    ...rest,
+    variant: match?.key ?? object.variant ?? '2x1',
+    rotation: object.rotation + turn,
+    ...(Object.keys(nextValues).length ? { values: nextValues } : {}),
+  };
+  if (next.variant === object.variant
+    && next.rotation === object.rotation
+    && JSON.stringify(next.values ?? {}) === JSON.stringify(object.values ?? {})) {
+    return object;
+  }
+  return next;
+}
+
+function walkMigratedLayout(layout: Layout, partIndex: LayoutMigrationPartIndex): Layout {
+  let changed = false;
+  const objects = layout.objects.map(object => {
+    if (object.part.id !== STARTER_PART_IDS.deck) return object;
+    const definition = partIndex.part(object.part);
+    if (!definition) return object;
+    const next = migrateDeckObject(object, definition);
+    if (next !== object) changed = true;
+    return next;
+  });
+  return changed ? { ...layout, objects } : layout;
+}
 
 function wallVariant(type: Pick<WallElementType, 'name' | 'width' | 'thickness' | 'openings'>): string {
   const opening = type.openings[0];
@@ -197,20 +264,39 @@ export function layoutV1ToV2(input: LayoutV1, partIndex: LayoutMigrationPartInde
       ? STARTER_PART_IDS.deck
       : style === 'solid' ? STARTER_PART_IDS.solidPlatform : STARTER_PART_IDS.floatingPlatform;
     const height = platformHeight(platform, platforms);
-    const deckVariant = style === 'stageDeck'
-      ? (box.width === 2000 && box.depth === 500 ? '2x05'
-        : box.width === 1000 && box.depth === 1000 ? '1x1'
-          : box.width === 1000 && box.depth === 500 ? '1x05' : '2x1')
-      : undefined;
-    const values: Record<string, number> = style === 'stageDeck'
-      ? { HO: height, BO: Math.round(box.width), TO: Math.round(box.depth) }
-      : { B: box.width, T: box.depth, H: height };
+    if (style === 'stageDeck') {
+      const size = snapStageDeckSize(box.width, box.depth);
+      const snappedH = snapStageDeckElevation(height);
+      const catalog = stageDeckCatalogKey(size.width, size.depth);
+      const values: Record<string, number> = {};
+      if (snappedH !== 600) values.H = snappedH;
+      if (!catalog) {
+        values.BO = size.width;
+        values.TO = size.depth;
+      }
+      return {
+        id: platform.id,
+        label: platform.label,
+        part: ref(partId),
+        variant: catalog ?? '2x1',
+        ...(Object.keys(values).length ? { values } : {}),
+        x: box.x,
+        y: box.y,
+        rotation: box.rotation,
+        ...(platform.supportingSurfaceId ? { support: platform.supportingSurfaceId } : {}),
+        ...(platform.surfaces ? {
+          finishes: {
+            ...(platform.surfaces.top ? { top: platform.surfaces.top } : {}),
+            ...(platform.surfaces.sides ? { sides: platform.surfaces.sides } : {}),
+          },
+        } : {}),
+      };
+    }
     return {
       id: platform.id,
       label: platform.label,
       part: ref(partId),
-      ...(deckVariant ? { variant: deckVariant } : {}),
-      values,
+      values: { B: box.width, T: box.depth, H: height },
       x: box.x,
       y: box.y,
       rotation: box.rotation,
@@ -309,7 +395,7 @@ export function layoutV1ToV2(input: LayoutV1, partIndex: LayoutMigrationPartInde
 /** Parse a DB/local row and convert only the one obsolete schema version. */
 export function migrateLayout(value: unknown, partIndex: LayoutMigrationPartIndex): Layout {
   const version = (value as { schemaVersion?: unknown } | null)?.schemaVersion;
-  if (version === 2) return layoutSchema.parse(value);
-  if (version === 1) return layoutV1ToV2(layoutV1Schema.parse(value), partIndex);
-  return layoutSchema.parse(value);
+  if (version === 2) return walkMigratedLayout(layoutSchema.parse(value), partIndex);
+  if (version === 1) return walkMigratedLayout(layoutV1ToV2(layoutV1Schema.parse(value), partIndex), partIndex);
+  return walkMigratedLayout(layoutSchema.parse(value), partIndex);
 }

@@ -76,7 +76,7 @@ export function newPartDefinition(id: string, _materials: readonly PartMaterial[
 export const BODY_KIND_LABELS: Record<PartBodyKind, string> = { box: 'Quader', beam: 'Profil', sheet: 'Platte', mesh: 'Importiertes Mesh' };
 
 export function newBody(kind: PartBodyKind, definition: PartDefinition, materials: readonly PartMaterial[]): PartBody {
-  const material = firstMaterialKey(materials, BODY_MATERIAL_KIND[kind], kind === 'box' ? 'gummifuss-50' : kind === 'beam' ? 'latte-40x40' : 'sperrholz-12');
+  const material = firstMaterialKey(materials, BODY_MATERIAL_KIND[kind], kind === 'box' ? 'gummifuss-50' : kind === 'beam' ? 'nadelholz-40x40' : 'birch-12');
   const key = uniqueKey(kind === 'box' ? 'quader' : kind === 'beam' ? 'profil' : 'platte', elementKeys(definition));
   if (kind === 'mesh') throw new Error('Ein Mesh wird aus einem Arbeitsbereich-Modell eingefügt.');
   if (kind === 'box') return { kind, key, material, size: [100, 100, 100], at: [0, 50, 0] };
@@ -97,7 +97,7 @@ export function newConnector(definition: PartDefinition): PartConnector {
 }
 
 export function newHardware(materials: readonly PartMaterial[]): PartHardware {
-  return { material: firstMaterialKey(materials, 'hardware', 'betonplatte-400'), quantity: 1 };
+  return { material: firstMaterialKey(materials, 'hardware', 'concrete-400'), quantity: 1 };
 }
 
 export function newParameter(definition: PartDefinition): PartParameter {

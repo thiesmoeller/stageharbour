@@ -224,7 +224,7 @@ export function AttributesPanel(props: AttributesPanelProps) {
           value={geometryBody.material ?? firstMaterialKey(
             props.materials.filter(item => (GEOMETRY_MATERIAL_KINDS as readonly string[]).includes(item.kind)),
             'sheet',
-            'sperrholz-12',
+            'birch-12',
           )}
           materials={props.materials}
           disabled={disabled}

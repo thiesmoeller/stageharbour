@@ -5,7 +5,7 @@ import { sceneResizeDocument, resizedScene } from '../src/shared/sceneResize.js'
 import { layoutSchema, venueGeometrySchema, type Layout, type LayoutObject } from '../src/shared/layout.js';
 import { createLayoutPartIndex, resolveLayoutObjectDetails } from '../src/shared/layoutObjects.js';
 import { sceneLists } from '../src/shared/partLists.js';
-import { STARTER_LIBRARY, STARTER_PART_IDS } from '../src/shared/parts/starter/index.js';
+import { STARTER_LIBRARY, STARTER_PART_IDS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
 
 const index = createLayoutPartIndex(STARTER_LIBRARY);
 const venue = venueGeometrySchema.parse({
@@ -25,8 +25,8 @@ const ids = {
 
 function wall(): LayoutObject {
   return {
-    id: ids.wall, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 1 }, variant: 'plain',
-    values: { B: 1200, H: 2400, D: 28 }, x: 4000, y: 3000, rotation: 90,
+    id: ids.wall, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: STARTER_WALL.revision }, variant: 'plain',
+    values: { B: 1200, H: 2400, D: 33 }, x: 4000, y: 3000, rotation: 90,
   };
 }
 function deck(): LayoutObject {
@@ -72,7 +72,7 @@ test('Größe ziehen on a scene wall grows the dragged face and keeps the opposi
   const moved = objectOf(wider, ids.wall);
   assert.equal(moved.values?.B, 1400);
   assert.equal(moved.values?.H, 2400);
-  assert.equal(moved.values?.D, 28);
+  assert.equal(moved.values?.D, 33);
   assert.equal(moved.x, 4000);
   assert.equal(moved.y, 3100);
   assert.equal(moved.rotation, 90);

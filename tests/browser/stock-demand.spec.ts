@@ -18,7 +18,7 @@ test('stock pieces are assigned in the inspector and the venue visit reports sto
   await page.getByRole('button', { name: 'Bestandsstück anlegen' }).click();
   await expect(page.getByRole('row').filter({ hasText: label })).toBeVisible();
   await page.getByTestId('bestand-tab-counts').click();
-  const slabs = page.getByLabel('Stückzahl Betonplatte 400 × 400 × 50 mm', { exact: true });
+  const slabs = page.getByLabel('Stückzahl Beton Gehwegplatte 400 × 400 × 50 mm', { exact: true });
   await slabs.fill('1');
   const savedCount = page.waitForResponse(response => response.url().endsWith('/stock/counts') && response.request().method() === 'PUT');
   await page.getByRole('row').filter({ has: slabs }).getByRole('button', { name: 'Speichern' }).click();
@@ -52,8 +52,8 @@ test('stock pieces are assigned in the inspector and the venue visit reports sto
   const walls = demand.getByRole('row').filter({ hasText: 'Wandelement' });
   await expect(walls.getByRole('cell').nth(2)).toHaveText('2');
   await expect(walls.getByRole('cell').nth(3)).toHaveText('1');
-  const ballast = demand.getByRole('row').filter({ hasText: 'Betonplatte' });
-  await expect(ballast.getByRole('cell')).toHaveText(['Betonplatte 400 × 400 × 50 mm', '—', '2', '—', '1', '1']);
+  const ballast = demand.getByRole('row').filter({ hasText: 'Beton Gehwegplatte' });
+  await expect(ballast.getByRole('cell')).toHaveText(['Beton Gehwegplatte 400 × 400 × 50 mm', '—', '2', '—', '1', '1']);
   await expect(ballast).toHaveClass(/shortage/);
   expect(errors).toEqual([]);
 });

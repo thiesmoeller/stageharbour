@@ -263,10 +263,10 @@ export function FaceOpeningsSketcher({ definition, bodyKey, resolved, activeVari
     : openings.length ? 'Keine Öffnung ausgewählt.' : 'Noch keine Öffnung auf dieser Platte.';
 
   return <section className="designer-face-sketcher" data-testid="designer-face-sketcher" data-body={bodyKey}
-    data-openings={openings.length} aria-label="Öffnungen auf der Fläche">
+    data-openings={openings.length} aria-label="Loch in die Platte zeichnen">
     <header className="face-sketcher-bar">
       <div className="face-sketcher-title">
-        <strong>Öffnungen auf der Fläche</strong>
+        <strong>Loch in die Platte</strong>
         <span className="muted-inline">{body?.label ?? bodyKey}{solid ? ` · ${Math.round(solid.blank.width)} × ${Math.round(solid.blank.height)} mm` : ''}</span>
       </div>
       <div className="face-sketcher-tools" role="toolbar" aria-label="Zeichenwerkzeuge" data-testid="face-sketcher-toolbar">
@@ -286,7 +286,8 @@ export function FaceOpeningsSketcher({ definition, bodyKey, resolved, activeVari
       </div>
     </header>
     <p className="muted face-sketcher-help">
-      Fenster- und Türöffnungen direkt auf der Fläche der Platte zeichnen – ohne Formeln.
+      So schneidest du Fenster oder Türen in die Birke-Platte: Rechteck oder Bogen auf der Fläche ziehen.
+      Rahmen und Dreiecke bleiben; nur die Platte bekommt das Loch. (3D-Durchzug kommt mit dem Geometrie-Bausatz für Wände.)
       {disabled ? ' Nur Ansicht: Ihre Rolle darf Bauteile nicht ändern.' : ` ${hintText}`}
     </p>
     {solid ? <div className={`face-sketcher-canvas tool-${tool}${canDraw ? '' : ' readonly'}`} tabIndex={0} onKeyDown={onKeyDown}

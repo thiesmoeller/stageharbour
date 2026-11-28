@@ -4,6 +4,8 @@ status: accepted
 
 # Author Bauteile by editing geometry directly
 
+> Day-1 Podeste cutover (geometry-backed catalog Varianten, drop free Altbestand): [ADR 0015](0015-podeste-geometry-cutover.md).
+
 The Bühnentechnik-Designer should let a theatre technician draw, shape and save a reusable Bauteil in one 3D workspace. The current Designer offers direct manipulation through handles that change fields on boxes, beams and sheets. That works for known body types. Creating a new shape from scratch needs tools that can operate on the faces, edges and vertices the user just created. Editable geometry becomes the source of each Bauteil revision, and a lightweight representation of that revision is generated for placement in a Bühnenbild.
 
 ## The authoring workflow

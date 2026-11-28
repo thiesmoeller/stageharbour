@@ -127,7 +127,7 @@ function groupNormals(geometry: BufferGeometry, slot: number): Vector3[] {
 function sheetWith(holes: SheetHole[], overrides: Partial<PartDefinition> = {}): ResolvedPart {
   const resolved = resolvePart(panel({
     bodies: [{
-      kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', anchor: 'centre', at: [0, 0, 0],
+      kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', anchor: 'centre', at: [0, 0, 0],
       outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' }, holes,
     }],
     ...overrides,
@@ -200,7 +200,7 @@ test('sheet without holes: 24 vertices in three groups', () => {
   // Two caps of four corners, four edge quads.
   assert.equal(geometry.getAttribute('position').count, 8 + 16);
   assert.deepEqual(geometry.groups.map(group => [group.materialIndex, group.count / 3]), [[0, 8], [1, 2], [2, 2]]);
-  assertBounds(geometry, [{ x: -600, y: 0, z: -14 }, { x: 600, y: 2400, z: 14 }], 'wall');
+  assertBounds(geometry, [{ x: -600, y: 0, z: -16.5 }, { x: 600, y: 2400, z: -12.5 }], 'wall');
   // As in wallMeshGeometry: slot 0 is the edge, the front faces the audience (-Z).
   for (const normal of groupNormals(geometry, SHEET_SIDE_SLOTS.front)) assert.deepEqual(normal.toArray(), [0, 0, -1]);
   for (const normal of groupNormals(geometry, SHEET_SIDE_SLOTS.back)) assert.deepEqual(normal.toArray(), [0, 0, 1]);
@@ -208,7 +208,7 @@ test('sheet without holes: 24 vertices in three groups', () => {
   assert.equal(solidSideSlot(sheet, 'front'), 1);
   assert.equal(solidSideSlot(sheet, 'top'), undefined);
   assertWindingMatchesNormals(geometry, 'wall');
-  assert.ok(Math.abs(closedVolume(geometry, 'wall') - 1200 * 2400 * 28) < 10);
+  assert.ok(Math.abs(closedVolume(geometry, 'wall') - 1200 * 2400 * 4) < 10);
 });
 
 test('sheet UVs follow the wall panel convention', () => {
@@ -220,8 +220,8 @@ test('sheet UVs follow the wall panel convention', () => {
     const [nx, ny, nz] = [Math.abs(normals[i * 3]!), Math.abs(normals[i * 3 + 1]!), Math.abs(normals[i * 3 + 2]!)];
     // Same rule as applyWallPanelUVs, with the panel standing on y = 0 instead of centred.
     const expected = nz >= nx && nz >= ny ? [(x + 600) / 1200, y / 2400]
-      : ny >= nx ? [(x + 600) / 1200, (z + 14) / 28]
-        : [(z + 14) / 28, y / 2400];
+      : ny >= nx ? [(x + 600) / 1200, (z + 16.5) / 4]
+        : [(z + 16.5) / 4, y / 2400];
     assert.ok(Math.abs(uv[i * 2]! - expected[0]!) < 1e-6 && Math.abs(uv[i * 2 + 1]! - expected[1]!) < 1e-6, `vertex ${i}`);
   }
   const mm = attribute(buildSolidGeometry(solid(wall, 'platte'), { uv: 'mm' }), 'uv');
@@ -287,7 +287,7 @@ test('notched outlines, several holes and polygon outlines stay closed', () => {
     ['L-shaped deck', resolvePart(panel({
       parameters: [],
       bodies: [{
-        kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xz', at: [0, 400, 0],
+        kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xz', at: [0, 400, 0],
         // Includes a repeated corner and a point on a straight run; both are dropped on resolve.
         outline: { shape: 'polygon', points: [[0, 0], [1000, 0], [2000, 0], [2000, 1000], [1000, 1000], [1000, 1000], [1000, 2000], [0, 2000]] },
         holes: [{ shape: 'rect', key: 'klappe', x: 200, y: 200, width: 400, height: 400 }],
@@ -396,7 +396,7 @@ test('cut-outs in awkward positions resolve to clean outlines and closed meshes'
   ] satisfies SheetHole[][]) {
     const touching = resolvePart(panel({
       bodies: [{
-        kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+        kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
         outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' }, holes,
       }],
     }), {}, FIXTURE_CONTEXT);
@@ -437,7 +437,7 @@ test('random cut-outs: the sheet is the blank minus the cut-outs, and its mesh i
     });
     const resolved = resolvePart(panel({
       bodies: [{
-        kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+        kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
         outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' }, holes,
       }],
     }), {}, FIXTURE_CONTEXT);
@@ -469,32 +469,36 @@ test('a part geometry has one material slot per stock material and finishable fa
   const built = buildPartGeometry(deck);
   assertFinite(built.geometry);
   assertGroupsCover(built.geometry);
-  assert.deepEqual(built.slots, [
-    { index: 0, material: 'sperrholz-12' },
-    { index: 1, material: 'sperrholz-12', face: 'belag' },
-    { index: 2, material: 'buehnenrahmen-40x68' },
-    { index: 3, material: 'gummifuss-50' },
-    { index: 4, material: 'steckfuss-rohr-50' },
-  ]);
-  assert.deepEqual(built.geometry.groups.map(group => group.materialIndex), [0, 1, 2, 3, 4]);
-  // Deck sheet 24 vertices, four frame beams and eight leg solids of 24 each.
-  assert.equal(built.geometry.getAttribute('position').count, 24 * 13);
-  assert.equal(indices(built.geometry).length, 36 * 13);
-  // The walking surface is the front face of the lying sheet: two triangles facing up.
-  assert.equal(built.geometry.groups[1]!.count, 6);
-  for (const normal of groupNormals(built.geometry, 1)) assert.ok(Math.abs(normal.y - 1) < 1e-6);
+  // ADR 0015: plate+frame come from placementMesh; Steckfüße stay formula solids.
+  assert.ok(deck.placementMesh);
+  assert.deepEqual(built.slots[0], { index: 0, material: 'geometry' });
+  assert.ok(built.slots.some(slot => slot.material === 'gummifuss-50'));
+  assert.ok(built.slots.some(slot => slot.material === 'steckfuss-rohr-50'));
+  assert.equal(built.slots.filter(slot => slot.material === 'birch-12').length, 0);
+  assert.equal(built.slots.filter(slot => slot.material === 'buehnenrahmen-40x68').length, 0);
+  // Authored mesh + eight leg solids (4× gummi box + 4× tube as boxes of 24 verts).
+  const childOnly = buildPartGeometry({
+    solids: deck.solids.filter(solid => solid.path.length > 0),
+    faces: [],
+  });
+  assert.equal(
+    built.geometry.getAttribute('position').count,
+    deck.placementMesh!.positions.length / 3 + childOnly.geometry.getAttribute('position').count,
+  );
   assertBounds(built.geometry, [deck.bounds.min, deck.bounds.max], 'deck');
   assertWindingMatchesNormals(built.geometry, 'deck');
 
   const wall = buildPartGeometry(resolvePart(STARTER_WALL, { variant: 'doorLeft' }, STARTER_CONTEXT));
   assert.deepEqual(wall.slots, [
-    { index: 0, material: 'tischlerplatte-28', face: 'edge' },
-    { index: 1, material: 'tischlerplatte-28', face: 'front' },
-    { index: 2, material: 'tischlerplatte-28', face: 'back' },
-    { index: 3, material: 'tuerrahmen-25x50' },
-    { index: 4, material: 'holz-koerper' },
-    { index: 5, material: 'stoff-koerper' },
-    { index: 6, material: 'stoff-koerper', face: 'tuer/blatt' },
+    { index: 0, material: 'birch-4', face: 'edge' },
+    { index: 1, material: 'birch-4', face: 'front' },
+    { index: 2, material: 'birch-4', face: 'back' },
+    { index: 3, material: 'nadelholz-25x50' },
+    { index: 4, material: 'birch-4' },
+    { index: 5, material: 'tuerrahmen-25x50' },
+    { index: 6, material: 'holz-koerper' },
+    { index: 7, material: 'stoff-koerper' },
+    { index: 8, material: 'stoff-koerper', face: 'tuer/blatt' },
   ]);
 
   // A face for `all` sides is one slot; a face for one side wins over it.

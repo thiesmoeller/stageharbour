@@ -70,7 +70,7 @@ before(async () => {
     payload: { partId: STARTER_PART_IDS.wall, label: 'W-01', variantKey: 'doorLeft' } });
   assert.equal(piece.statusCode, 201, piece.body);
   pieceId = piece.json().id;
-  const count = await app.inject({ method: 'PUT', url: `${base}/stock/counts`, headers, payload: { materialKey: 'betonplatte-400', quantity: 3 } });
+  const count = await app.inject({ method: 'PUT', url: `${base}/stock/counts`, headers, payload: { materialKey: 'concrete-400', quantity: 3 } });
   assert.equal(count.statusCode, 200, count.body);
   await save(first, [wall('doorLeft', 2000, { stockItemId: pieceId }), brace(2000, 2)]);
   await save(second, [wall('doorLeft', 2000), wall('doorLeft', 3200), brace(2000, 2), brace(3200, 2)]);
@@ -83,7 +83,7 @@ test('stock demand per Bühnenbild, venue visit and production compares demand w
   const lists = scene.json<BuildLists>();
   const walls = lists.stock.rows.find(row => row.partId === STARTER_PART_IDS.wall)!;
   assert.deepEqual([walls.kind, walls.variantKey, walls.required, walls.assigned, walls.available, walls.shortage], ['item', 'doorLeft', 1, 1, 1, 0]);
-  const slabs = lists.stock.rows.find(row => row.materialKey === 'betonplatte-400')!;
+  const slabs = lists.stock.rows.find(row => row.materialKey === 'concrete-400')!;
   assert.deepEqual([slabs.required, slabs.available, slabs.shortage], [2, 3, 0]);
   assert.equal(lists.objects.find(row => row.partId === STARTER_PART_IDS.wall)?.stockItemLabel, 'W-01');
   assert.ok(lists.cutList.sheets.some(row => row.material === 'tischlerplatte-28'));
@@ -95,7 +95,7 @@ test('stock demand per Bühnenbild, venue visit and production compares demand w
   assert.deepEqual(shared.scenes.map(item => item.name).sort(), ['Erster Akt', 'Zweiter Akt']);
   const visitWalls = shared.stock.rows.find(row => row.partId === STARTER_PART_IDS.wall)!;
   assert.deepEqual([visitWalls.required, visitWalls.available, visitWalls.shortage], [2, 1, 1], 'the larger Bühnenbild sets the demand');
-  const visitSlabs = shared.stock.rows.find(row => row.materialKey === 'betonplatte-400')!;
+  const visitSlabs = shared.stock.rows.find(row => row.materialKey === 'concrete-400')!;
   assert.deepEqual([visitSlabs.required, visitSlabs.available, visitSlabs.shortage], [4, 3, 1]);
   assert.equal(shared.stock.warnings.filter(warning => warning.kind === 'shortage').length, 2);
 
@@ -103,7 +103,7 @@ test('stock demand per Bühnenbild, venue visit and production compares demand w
   assert.equal(production.statusCode, 200, production.body);
   const tour = production.json<ProductionStockDemand>();
   assert.deepEqual(tour.visits.map(item => item.venueName), ['Saal']);
-  assert.equal(tour.total.stock.rows.find(row => row.materialKey === 'betonplatte-400')?.required, 4);
+  assert.equal(tour.total.stock.rows.find(row => row.materialKey === 'concrete-400')?.required, 4);
 
   assert.equal((await app.inject({ url: `${base}/scenes/${randomUUID()}/stock-demand`, headers })).statusCode, 404);
   assert.equal((await app.inject({ url: `${base}/productions/${first.productionId}/venues/${randomUUID()}/stock-demand`, headers })).statusCode, 404);
@@ -176,5 +176,5 @@ test('the classic package export freezes v2 snapshots and renders the parts list
   assert.equal(file.statusCode, 200, file.body);
   const text = await pdfText(Buffer.from(file.rawPayload));
   assert.match(text, /Materialbedarf/);
-  assert.match(text, /Betonplatte/);
+  assert.match(text, /Beton Gehwegplatte/);
 });

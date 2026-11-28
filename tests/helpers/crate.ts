@@ -8,7 +8,7 @@ export function crate(serial: number, name = `Kiste ${serial}`, overrides: Parti
     id: testId(serial), revision: 1, name, category: 'Test',
     parameters: [{ key: 'B', label: 'Breite', type: 'length', default: 600, scope: 'variant', range: { min: 300, max: 1200 } }],
     variants: [{ key: 'klein', label: 'Klein', values: { B: 400 } }, { key: 'gross', label: 'Groß', values: { B: 900 } }],
-    bodies: [{ kind: 'beam', key: 'latte', material: 'latte-40x40', from: [0, 0, 0], to: ['B', 0, 0] }],
+    bodies: [{ kind: 'beam', key: 'latte', material: 'nadelholz-40x40', from: [0, 0, 0], to: ['B', 0, 0] }],
     traits: { stock: 'item' },
     ...overrides,
   };

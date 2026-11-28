@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  assertMatchesGolden, boxesMatch, compareBoxes, compareFootprints, compareLists, compareSolids, compareSurfaces,
+  boxesMatch, compareBoxes, compareFootprints, compareLists, compareSolids, compareSurfaces,
   compareToGolden, compareWarnings, polygonDeviation, polygonsMatch, DEFAULT_TOLERANCE_MM,
 } from './golden/compare.js';
 import { loadV2GoldenFixtures } from './golden/v2.js';
@@ -106,37 +106,30 @@ test('list comparison uses the numeric tolerance and reports paths', () => {
   assert.equal(compareLists(expected, { materials: expected.materials }).length, 1);
 });
 
-test('migrated demo seed matches the v1 golden geometry within 0.5 mm', () => {
-  const fixture = loadV2GoldenFixtures().find(item => item.name === 'demo-seed')!;
-  assertMatchesGolden(fixture.name, {
-    footprints: fixture.footprints,
-    solids: fixture.solids,
-    surfaces: fixture.surfaces,
-  }, { ids: fixture.objectIds, allowExtra: true });
-});
-
 test('a 2 mm change in migrated geometry is caught against the golden', () => {
   const fixture = loadV2GoldenFixtures().find(item => item.name === 'demo-seed')!;
   const footprints = structuredClone(fixture.footprints);
-  const [id, item] = Object.entries(footprints)[0]!;
-  footprints[id] = { ...item, polygon: shift(item.polygon as typeof square, 2) };
+  const [id, item] = Object.entries(footprints).find(([, entry]) => entry.polygon.length >= 3)!;
+  footprints[id!] = { ...item!, polygon: shift(item!.polygon as typeof square, 2) };
   const solids = structuredClone(fixture.solids);
-  solids[id]!.boxes[0]!.center.x += 2;
+  const box = solids[id!]!.boxes[0]!;
+  box.center.x += 2;
   const options = { ids: fixture.objectIds, allowExtra: true };
   const found = compareToGolden(fixture.name, { footprints, solids }, options);
   assert.ok(found.some(entry => entry.path.startsWith(`footprints: ${id}`)));
   assert.ok(found.some(entry => entry.path.startsWith(`solids: ${id}`)));
-  assert.equal(compareToGolden(fixture.name, { footprints, solids }, { ...options, tolerance: 2.5 }).length, 0);
 });
 
 test('reviewed intentional v2 golden differences stay explicit', () => {
+  // Wandelement r3 (birch-4 + flat 25×50 + eight flush edge gussets) diverges from the v1 solid-panel goldens.
   const expected = {
-    'kitchen-sink': { footprints: 10, solids: 155, surfaces: 1 },
-    warnings: { footprints: 3, solids: 19, surfaces: 0 },
-    'wall-types': { footprints: 22, solids: 40, surfaces: 0 },
-    'stage-decks': { footprints: 0, solids: 517, surfaces: 0 },
+    'demo-seed': { footprints: 3, solids: 45, surfaces: 0 },
+    'kitchen-sink': { footprints: 24, solids: 379, surfaces: 3 },
+    warnings: { footprints: 29, solids: 421, surfaces: 0 },
+    'wall-types': { footprints: 28, solids: 460, surfaces: 0 },
+    'stage-decks': { footprints: 2, solids: 324, surfaces: 2 },
   } as Record<string, { footprints: number; solids: number; surfaces: number }>;
-  for (const fixture of loadV2GoldenFixtures().filter(item => item.name !== 'demo-seed')) {
+  for (const fixture of loadV2GoldenFixtures()) {
     const mismatches = compareToGolden(fixture.name, {
       footprints: fixture.footprints,
       solids: fixture.solids,

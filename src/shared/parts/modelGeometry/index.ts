@@ -23,6 +23,7 @@ export {
   type OpenContour,
   type WorkPlane,
 } from './document.js';
+export { bakeResolvedSolidsToGeometry } from './bake.js';
 export {
   drawClosedOutline,
   drawOnFace,
