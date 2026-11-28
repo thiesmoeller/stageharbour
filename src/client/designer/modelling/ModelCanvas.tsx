@@ -31,6 +31,7 @@ import { solidFace, solidVertices, type ResolvedPart, type ResolvedSolid } from 
 import type { StageBounds } from '../../stage/cameraFraming.js';
 import { StageCanvas } from '../../stage/StageCanvas.js';
 import type { DesignerSelection } from '../draft.js';
+import { sheetRectOpening } from '../faceSketchView.js';
 import { resolvedGeometryKey } from '../geometryCache.js';
 import { sameSelection, solidSelection } from '../views.js';
 import {
@@ -127,6 +128,8 @@ export type ModelCanvasProps = {
   onDimension: (handle: Handle) => void;
   onInteract: (solid: ResolvedSolid) => void;
   defaultMaterials: { box: string; sheet: string };
+  /** Variante the 3D hole tool should bind to, when the part has named variants. */
+  activeVariant?: string;
 };
 
 const vec = (v: Vector3): Vec3 => ({ x: v.x, y: v.y, z: v.z });
@@ -241,7 +244,7 @@ type Drag =
   | { kind: 'window'; x0: number; y0: number; x1: number; y1: number };
 
 type Draw =
-  | { kind: 'rect'; anchor: Vec3; normal: Vec3; u: Vec3; homeNormal: Vec3; planeLock?: AxisName; opposite?: Vec3; square?: boolean; hostFaceId?: string }
+  | { kind: 'rect'; anchor: Vec3; normal: Vec3; u: Vec3; homeNormal: Vec3; planeLock?: AxisName; opposite?: Vec3; square?: boolean; hostFaceId?: string; hostSheetBody?: string }
   | { kind: 'circle'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; cursor?: Vec3; segments?: number; hostFaceId?: string }
   | { kind: 'ngon'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; sides: number; cursor?: Vec3; hostFaceId?: string }
   | { kind: 'line'; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; points: Vec3[]; cursor?: Vec3; hostFaceId?: string }
@@ -936,6 +939,20 @@ function ModelScene(props: ModelCanvasProps & {
     }
     const opposite = add(sketch.anchor, add(scale(sketch.u, along), scale(v, across)));
     const start = base ?? current.definition;
+    if (sketch.hostSheetBody && !usesEditableGeometry(start)) {
+      const solid = current.resolved?.solids.find(item =>
+        item.kind === 'sheet' && item.body === sketch.hostSheetBody && item.path.length === 0);
+      if (!solid || solid.kind !== 'sheet') return 'Die Platte für das Loch ist nicht mehr da.';
+      const cut = sheetRectOpening(start, solid, sketch.anchor, opposite, current.activeVariant);
+      if (!cut.ok) return cut.message;
+      current.onCommit({ definition: cut.definition, label: 'Loch · Rechteck' }, amend);
+      current.onStatus('Loch in der Platte. Maße stehen in den Öffnungsparametern.');
+      last.current = { kind: 'rect', startDefinition: start, draw: { ...sketch, opposite }, key: cut.key };
+      draw.current = undefined;
+      setOverlay({});
+      current.onReadout({ label: 'Maße', value: `${formatMm(Math.abs(along))};${formatMm(Math.abs(across))}` });
+      return undefined;
+    }
     const outcome = usesEditableGeometry(start)
       ? addGeometryRect(start, {
         corner: sketch.anchor, opposite, u: sketch.u, normal: sketch.normal,
@@ -1787,6 +1804,9 @@ function ModelScene(props: ModelCanvasProps & {
         if (!snap) return;
         const locked = pendingPlaneLock.current;
         const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
+        const sheetHost = !locked && !hostFaceId && hit.solid?.kind === 'sheet'
+          && (hit.side === 'front' || hit.side === 'back') && hit.solid.path.length === 0
+          ? hit.solid.body : undefined;
         const homeNormal = faceNormalOf(current.definition, hostFaceId)
           ?? drawingNormal(snap.kind === 'face' ? snap.normal : snap.normal);
         const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
@@ -1795,9 +1815,12 @@ function ModelScene(props: ModelCanvasProps & {
           kind: 'rect', anchor, normal, homeNormal, u: planeAxes(normal),
           ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
+          ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
           ? 'Öffnung: Gegenecke auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
+          : sheetHost
+            ? 'Loch: Gegenecke auf der Platte. Das Rechteck wird aus der Birke geschnitten.'
           : locked
             ? `Gegenecke in der Ebene (${drawingPlaneLockLabel(locked)}) — bleibt in der Luft.`
             : 'Gegenecke klicken oder Maße eintippen. Pfeiltasten: Ebene sperren (vor oder nach dem ersten Klick).');

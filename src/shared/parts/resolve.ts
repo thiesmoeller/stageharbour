@@ -448,8 +448,9 @@ function replaceStageDeckBodyCuts(
   };
   for (const module of modules) {
     const key = stageDeckCatalogKey(module.width, module.depth);
-    if (!key) continue;
-    const resolved = resolveNode(bodyOnly, { variant: key, values: { H: node.values.H } }, run, stack);
+    const height = node.values.H;
+    if (!key || typeof height !== 'number') continue;
+    const resolved = resolveNode(bodyOnly, { variant: key, values: { H: height } }, run, stack);
     node.beams.push(...resolved.beams);
     node.sheets.push(...resolved.sheets);
   }

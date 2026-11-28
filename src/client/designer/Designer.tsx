@@ -880,6 +880,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
               onUndo={() => stepHistory('undo')} onRedo={() => stepHistory('redo')} />
             <div className="designer-model-main" ref={modelMainRef}>
               <ModelCanvas workspaceId={workspaceId} assets={workspaceAssets.assets} definition={model} resolved={canvasResolved} surrounding={surrounding} frame={inPlace?.frame}
+                activeVariant={inPlace ? inPlace.variant : previewVariant}
                 materials={materials} selection={selection} multi={multi} tool={effectiveTool} readOnly={readOnly}
                 frameBounds={frame.bounds} frameRevision={frame.revision} label={`3D-Modell von ${model.name}`} controller={controller}
                 onSelect={select} onSelectMany={selectMany} onEnterChild={key => void enterChild(key)} onPreview={onPreview} onCommit={onCommit} onCancel={onCancel}
@@ -897,7 +898,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
           {modelLive && !modelLive.resolved && <p className="error-text" role="status">Die Vorschau zeigt den letzten gültigen Stand.</p>}
           {!sketchBodyKey && !model.geometry && model.bodies.some(body => body.kind === 'sheet') && (
             <p className="muted" data-testid="designer-opening-hint">
-              Loch schneiden: im 3D die Platte (z. B. „Birke 4 mm“) anwählen – dann erscheint der Flächenzeichner.
+              Loch schneiden: Rechteck-Werkzeug auf die Birke-Platte (Vorder- oder Rückseite) ziehen. Der Flächenzeichner erscheint, wenn die Platte angewählt ist.
             </p>
           )}
           {sketchBodyKey && <FaceOpeningsSketcher definition={model} bodyKey={sketchBodyKey} resolved={modelResolved}

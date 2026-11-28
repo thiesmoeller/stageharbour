@@ -11,6 +11,8 @@ import {
   uniqueKey, updateParameter, withParameterDomain, withParameterType,
 } from '../src/client/designer/draft.js';
 import { SharedGeometryCache, resolvedGeometryKey } from '../src/client/designer/geometryCache.js';
+import { sheetRectOpening } from '../src/client/designer/faceSketchView.js';
+import { add, quatAxes, scale } from '../src/shared/parts/math.js';
 
 test('formula fields show the evaluated number in the current variant and defaults', () => {
   const brace = resolvePart(STARTER_BRACE, { variant: 'hoch' }, STARTER_CONTEXT);
@@ -186,4 +188,25 @@ test('geometry is shared while used and disposed after it falls out of the idle 
   const table = resolvePart(STARTER_TABLE, {}, STARTER_CONTEXT);
   assert.equal(resolvedGeometryKey(table), resolvedGeometryKey(resolvePart(STARTER_TABLE, {}, STARTER_CONTEXT)));
   assert.notEqual(resolvedGeometryKey(table), resolvedGeometryKey(resolvePart(STARTER_TABLE, { values: { B: 1300 } }, STARTER_CONTEXT)));
+});
+
+test('a rectangle on the birch plate cuts a hole only on the active wall variant', () => {
+  const wall = resolvePart(STARTER_WALL, { variant: 'plain' }, STARTER_CONTEXT);
+  const plate = wall.solids.find(solid => solid.id === 'platte');
+  assert.ok(plate && plate.kind === 'sheet');
+  const axes = quatAxes(plate.rotation);
+  const at = (x: number, y: number) => add(plate.origin, add(scale(axes.x, x), scale(axes.y, y)));
+  const cut = sheetRectOpening(STARTER_WALL, plate, at(-200, 400), at(200, 1400), 'plain');
+  assert.equal(cut.ok, true);
+  if (!cut.ok) return;
+  const plain = resolvePart(cut.definition, { variant: 'plain' }, STARTER_CONTEXT);
+  const opening = plain.solids.find(solid => solid.id === 'platte');
+  assert.ok(opening && opening.kind === 'sheet');
+  if (!opening || opening.kind !== 'sheet') return;
+  assert.equal(opening.holes.length, 1);
+  const door = resolvePart(cut.definition, { variant: 'doorLeft' }, STARTER_CONTEXT);
+  const doorPlate = door.solids.find(solid => solid.id === 'platte');
+  assert.ok(doorPlate && doorPlate.kind === 'sheet');
+  if (!doorPlate || doorPlate.kind !== 'sheet') return;
+  assert.equal(doorPlate.openings.some(item => item.key === cut.key), false);
 });

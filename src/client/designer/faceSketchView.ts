@@ -1,6 +1,6 @@
-import type { Vec2 } from '../../shared/parts/math.js';
 import type { PartDefinition } from '../../shared/parts/definition.js';
-import type { ResolvedOpening, ResolvedSheet } from '../../shared/parts/resolve.js';
+import { dot, quatAxes, sub, type Vec2, type Vec3 } from '../../shared/parts/math.js';
+import type { ResolvedOpening, ResolvedSheet, ResolvedSolid } from '../../shared/parts/resolve.js';
 import {
   openingParameterKeys, openingVariantCondition, removeOpening, upsertOpening, type OpeningInput,
 } from '../../shared/parts/openingParams.js';
@@ -204,6 +204,40 @@ function pinOpeningRanges(definition: PartDefinition, holeKey: string): PartDefi
     ...definition,
     parameters: definition.parameters.map(parameter =>
       names.has(parameter.key) && parameter.range ? { ...parameter, range: { min: parameter.default, max: parameter.default } } : parameter),
+  };
+}
+
+/** Sheet-plane coordinates of a part-local point (origin is the sheet face origin). */
+export function sheetUV(solid: Extract<ResolvedSolid, { kind: 'sheet' }>, point: Vec3): Vec2 {
+  const axes = quatAxes(solid.rotation);
+  const delta = sub(point, solid.origin);
+  return { x: dot(delta, axes.x), y: dot(delta, axes.y) };
+}
+
+/**
+ * A rectangle drawn on a formula sheet in the 3D view becomes a hole on that plate.
+ * Named variants keep the hole on the active Variante only.
+ */
+export function sheetRectOpening(
+  definition: PartDefinition,
+  solid: Extract<ResolvedSolid, { kind: 'sheet' }>,
+  corner: Vec3,
+  opposite: Vec3,
+  activeVariant?: string,
+): { ok: true; definition: PartDefinition; key: string } | { ok: false; message: string } {
+  const a = sheetUV(solid, corner);
+  const b = sheetUV(solid, opposite);
+  const width = Math.abs(b.x - a.x);
+  const height = Math.abs(b.y - a.y);
+  if (width < 1 || height < 1) return { ok: false, message: 'Das Rechteck ist zu klein für ein Loch.' };
+  const key = newOpeningKey(definition, solid.body);
+  return {
+    ok: true,
+    key,
+    definition: writeOpening(definition, solid.body, key, {
+      shape: 'rect',
+      box: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width, height },
+    }, activeVariant),
   };
 }
 
