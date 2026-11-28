@@ -119,7 +119,9 @@ function changedParameters(before: PartDefinition, after: PartDefinition): strin
 }
 
 function frameOf(resolved: ResolvedPart | undefined): StageBounds {
-  return resolved?.solids.length ? previewBounds(resolved) : EMPTY_FRAME;
+  if (!resolved) return EMPTY_FRAME;
+  if (resolved.solids.length || resolved.placementMesh) return previewBounds(resolved);
+  return EMPTY_FRAME;
 }
 
 /** Bühnentechnik-Designer: parametric parts of the workspace library, modelled directly with live preview. */
@@ -270,7 +272,8 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     setFrame(current => ({ bounds: frameOf(resolved), revision: current.revision + 1, fitted: true }));
   }
 
-  const sketchBody = selection?.kind === 'body' ? model?.bodies.find(body => body.key === selection.key) : undefined;
+  const sketchBody = selection?.kind === 'body' && model && !model.geometry
+    ? model.bodies.find(body => body.key === selection.key) : undefined;
   const sketchBodyKey = sketchBody?.kind === 'sheet' ? sketchBody.key : undefined;
   useEffect(() => { setOpeningKey(undefined); }, [sketchBodyKey]);
 

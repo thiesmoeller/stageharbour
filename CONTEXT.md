@@ -57,7 +57,7 @@ A user-defined set of set pieces that move and rotate together around the centro
 _Avoid_: Auto-group
 
 **Bauteil** (part):
-A group-defined parametric stage element definition, authored in the **Bühnentechnik-Designer**. It is built from bodies of stock material, imported mesh elements and child parts, and declares parameters, variants, connectors and traits. Every stage element a group places is a placement of a Bauteil. Sheet bodies carry a planar outline: rectangle, circle (tessellated on resolve) or polygon.
+A reusable stage element defined by the group in the **Bühnentechnik-Designer** and placed in a **Bühnenbild**. It can contain several pieces and carry finishes, variants, stock information and connectors.
 _Avoid_: Asset, Element definition (alone)
 
 **Bauteil revision**:
@@ -119,7 +119,14 @@ Counted, unlabelled stock such as ballast plates or Steckfüße, with a unit and
 _Was_: Ballast stock
 
 **Bühnentechnik-Designer**:
-The workspace page at `#/designer` where a group authors its Bauteile: bodies, child parts, parameters, variants, connectors and traits, with live cut list and weight.
+The workspace where theatre technicians draw and shape Bauteile in 3D and prepare them for placement in a Bühnenbild.
+
+**Editable geometry**:
+The application-owned shape of a Bauteil revision: groups, bodies, faces, edges, vertices and supported curves in part-local millimetres. Direct modelling edits this document; a placement mesh is generated from it for the Bühnenbild. It is not a render triangle mesh and not a kernel-native dump.
+_Avoid_: Mesh (alone), B-rep (as the product term), CAD document
+
+**Placement mesh**:
+The indexed triangle mesh, bounds, plan outline and insertion point derived from a Bauteil revision for drawing and placing it in a Bühnenbild without loading the modelling kernel.
 
 **Attribut** (attribute):
 A field of a body or child part in the Bühnentechnik-Designer that the author made dynamic by giving it a formula, such as a height that follows `H` or a copy count that follows `ballast`. Plain drawn geometry has no attributes; the Attribute panel lists only these fields.

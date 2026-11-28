@@ -14,6 +14,7 @@ import {
   subtractPolygon, withWinding,
   type Bounds3, type Quat, type RigidTransform, type Vec2, type Vec3,
 } from './math.js';
+import { placementOf, type PlacementMesh } from './modelGeometry/index.js';
 import { repeatLevels } from './sites.js';
 
 /** What a placement supplies when a part is resolved. */
@@ -191,6 +192,11 @@ export type ResolvedPart = {
   planSymbol: NonNullable<PartTraits['planSymbol']>;
   /** All bodies of the part and its children, in part-local millimetres. */
   solids: ResolvedSolid[];
+  /**
+   * Indexed mesh from editable geometry (ADR 0014). Present when the definition stores a
+   * geometry document; the Scene Designer draws this without a modelling kernel.
+   */
+  placementMesh?: PlacementMesh;
   /**
    * Plan outline (x, y = part z): the convex hull of all solids projected to the floor,
    * counter-clockwise from the corner with the smallest y. Concave parts are over-covered.
@@ -1066,7 +1072,6 @@ function finish(node: Node, context: PartContext): ResolvedPart {
   const solids = node.solids;
   const byId = new Map(solids.map(solid => [solid.id, solid]));
   const vertices = solids.flatMap(solidVertices);
-  const bounds = boundsOf(vertices);
   const surfaces: ResolvedSurface[] = [];
   for (const id of node.surfaces) {
     const solid = byId.get(id)!;
@@ -1074,11 +1079,18 @@ function finish(node: Node, context: PartContext): ResolvedPart {
     if (surface) surfaces.push(surface);
     else issues.error('surface-not-horizontal', { body: solid.body }, 'ist als begehbare Fläche markiert, liegt aber nicht waagerecht.');
   }
-  if (!solids.length && !issues.list.some(item => item.severity === 'error')) {
+  const authored = definition.geometry ? placementOf(definition.geometry) : undefined;
+  if (!solids.length && !authored?.triangleCount && !issues.list.some(item => item.severity === 'error')) {
     issues.warning('empty-part', {}, 'In dieser Einstellung hat das Bauteil keinen Körper.');
   }
   const cuts = cutList(node);
   const weightKg = [...cuts.beams, ...cuts.sheets, ...cuts.hardware].reduce((sum, row) => sum + row.weightKg, 0);
+  const bounds = authored && (!vertices.length || authored.triangleCount > 0)
+    ? authored.bounds
+    : boundsOf(vertices);
+  const footprint = authored && authored.planOutline.length >= 3
+    ? authored.planOutline
+    : convexHull(vertices.map(point => ({ x: point.x, y: point.z })));
   const { id, revision } = definition;
   return {
     part: { id, revision }, name: definition.name, category: definition.category,
@@ -1086,7 +1098,8 @@ function finish(node: Node, context: PartContext): ResolvedPart {
     values: node.values, derived: node.derived,
     stock: definition.traits.stock, planSymbol: definition.traits.planSymbol ?? 'footprint',
     solids,
-    footprint: convexHull(vertices.map(point => ({ x: point.x, y: point.z }))),
+    ...(authored && authored.triangleCount > 0 ? { placementMesh: authored.mesh } : {}),
+    footprint,
     bounds: { min: snapVec3(bounds.min), max: snapVec3(bounds.max) },
     height: snap(bounds.max.y),
     faces: resolveFaces(node.faces, byId), surfaces, connectors: node.connectors,

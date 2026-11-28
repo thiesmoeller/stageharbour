@@ -51,8 +51,12 @@ function PartInstance({ item }: { item: ResolvedLayoutObject }) {
     [item.resolved],
   );
   const partGeometry = useMemo(
-    () => buildPartGeometry({ solids: meshSolids, faces: item.resolved.faces }),
-    [meshSolids, item.resolved.faces],
+    () => buildPartGeometry({
+      solids: meshSolids,
+      faces: item.resolved.faces,
+      placementMesh: item.resolved.placementMesh,
+    }),
+    [meshSolids, item.resolved.faces, item.resolved.placementMesh],
   );
   useEffect(() => () => partGeometry.geometry.dispose(), [partGeometry]);
 

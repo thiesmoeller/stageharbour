@@ -4,6 +4,10 @@ import {
   type PartMaterial, type PartParameter, type PartRef, type PartVariant,
 } from '../../shared/parts/definition.js';
 import type { PartIssueSubject } from '../../shared/parts/issues.js';
+import { emptyGeometryDocument } from '../../shared/parts/modelGeometry/document.js';
+import { usesEditableGeometry } from '../../shared/parts/modelGeometry/designerBridge.js';
+
+export { usesEditableGeometry };
 
 /** What the inspector edits and the views highlight. */
 export type DesignerSelection =
@@ -55,30 +59,17 @@ export function firstMaterialKey(materials: readonly PartMaterial[], kind: PartM
   return materials.find(material => material.kind === kind)?.key ?? fallback;
 }
 
-/** A small, valid starting point: a top sheet on four legs whose size the placement sets. */
-export function newPartDefinition(id: string, materials: readonly PartMaterial[]): PartDefinition {
-  const sheet = firstMaterialKey(materials, 'sheet', 'sperrholz-12');
-  const profile = firstMaterialKey(materials, 'profile', 'latte-40x40');
+/**
+ * Empty editable-geometry part (ADR 0014): draw in the 3D view from a blank document.
+ * Parametric starters remain available via „… als Kopie anlegen“ from the library.
+ */
+export function newPartDefinition(id: string, _materials: readonly PartMaterial[] = []): PartDefinition {
   return {
     id, revision: 1, name: 'Neues Bauteil', category: 'Eigene Bauteile',
-    parameters: [
-      { key: 'B', label: 'Breite', type: 'length', default: 1000, scope: 'placement', range: { min: 300, max: 3000, step: 10 } },
-      { key: 'T', label: 'Tiefe', type: 'length', default: 600, scope: 'placement', range: { min: 300, max: 2000, step: 10 } },
-      { key: 'H', label: 'Höhe', type: 'length', default: 500, scope: 'placement', range: { min: 100, max: 1500, step: 10 } },
-    ],
-    derived: [{ key: 'einzug', label: 'Beinachse ab Kante', formula: 40 }],
-    bodies: [
-      {
-        kind: 'sheet', key: 'platte', label: 'Platte', material: sheet, plane: 'xz', at: [0, 'H', 0],
-        outline: { shape: 'rect', x: '-B / 2', y: '-T / 2', width: 'B', height: 'T' },
-      },
-      {
-        kind: 'beam', key: 'bein', label: 'Bein', material: profile,
-        from: ['-(B / 2 - einzug)', 0, '-(T / 2 - einzug)'], to: ['-(B / 2 - einzug)', 'H - 20', '-(T / 2 - einzug)'],
-        repeat: [{ count: 2, step: ['B - 2 * einzug', 0, 0] }, { count: 2, step: [0, 0, 'T - 2 * einzug'] }],
-      },
-    ],
-    traits: { surface: { body: 'platte' }, stock: 'none' },
+    parameters: [],
+    bodies: [],
+    geometry: emptyGeometryDocument(),
+    traits: { stock: 'none' },
   };
 }
 

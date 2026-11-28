@@ -5,16 +5,21 @@ import { flushSync } from 'react-dom';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Html, Line } from '@react-three/drei';
 import {
-  EdgesGeometry, Matrix4, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3,
-  type BufferGeometry, type Group, type Intersection, type Object3D,
+  BufferGeometry, DoubleSide, EdgesGeometry, Float32BufferAttribute, Matrix4, MeshStandardMaterial, OrthographicCamera,
+  PerspectiveCamera, Quaternion, Raycaster, Uint32BufferAttribute, Vector2, Vector3,
+  type Group, type Intersection, type Object3D,
 } from 'three';
 import type { PartDefinition, PartFaceSide, PartMaterial } from '../../../shared/parts/definition.js';
 import {
   addBeam, addFaceFromCircle, addFaceFromRect, addSheetFromOutline, alignedSolidAxis, handleLocks, pushPullFace, pushPullNewBody,
   splitBody, type AddResult, type EditResult, type SelectionTargets,
 } from '../../../shared/parts/directEdit.js';
-import { BOX_SIDE_SLOTS, SHEET_SIDE_SLOTS, buildSolidGeometry } from '../../../shared/parts/geometry.js';
+import { BOX_SIDE_SLOTS, SHEET_SIDE_SLOTS, buildAuthoredGeometry, buildSolidGeometry } from '../../../shared/parts/geometry.js';
 import { handleForPick, partHandles, type Handle } from '../../../shared/parts/handles.js';
+import {
+  addGeometryOutline, addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceLoop,
+  geometryHandles, geometryPickSolids, pushPullGeometryFace, usesEditableGeometry,
+} from '../../../shared/parts/modelGeometry/designerBridge.js';
 import {
   AXIS_COLORS, AXIS_VECTORS, angleAbout, axisOf, inferenceCandidates, pointOnAxis, rayPlane, snapAlongAxis, snapAngle, snapPoint,
   type AxisName, type InferenceCandidates, type Ray, type Snap,
@@ -51,13 +56,27 @@ function handleForNewBody(
   solidId: string,
   side: PartFaceSide,
   towardCamera: Vec3,
+  point?: Vec3,
 ): Handle | undefined {
   const faces = handles.filter(item => item.solid === solidId && item.kind === 'face');
-  const exact = faces.find(item => item.side === side);
-  if (exact) return exact;
+  const exact = faces.filter(item => item.side === side);
+  if (exact.length === 1) return exact[0];
+  // Geometry faces all use side `front`; pick the face whose centre is nearest the hit.
+  if (exact.length > 1 && point) {
+    return exact.reduce((best, item) =>
+      (length(sub(item.position, point)) < length(sub(best.position, point)) ? item : best));
+  }
+  if (exact.length > 1) {
+    return exact.reduce((best, item) =>
+      (dot(item.axis, towardCamera) > dot(best.axis, towardCamera) ? item : best));
+  }
   if (!faces.length) return undefined;
   return faces.reduce((best, item) =>
     (dot(item.axis, towardCamera) > dot(best.axis, towardCamera) ? item : best));
+}
+
+function geometryFaceIdOf(handle: Handle): string | undefined {
+  return handle.name.startsWith('face:') ? handle.name.slice('face:'.length) : undefined;
 }
 
 const SIDE_OF_SLOT: Record<'box' | 'sheet', readonly PartFaceSide[]> = {
@@ -162,20 +181,27 @@ export function ModelCanvas(props: ModelCanvasProps) {
   const [marquee, setMarquee] = useState<Marquee | undefined>();
   const camera = useMemo(() => ({ mode: 'frame' as const, bounds: frameBounds }), [frameBounds]);
   const geometryKey = useMemo(() => resolved ? resolvedGeometryKey(resolved) : '', [resolved]);
-  const bounds = resolved?.solids.length
-    ? [resolved.bounds.min.x, resolved.bounds.min.y, resolved.bounds.min.z, resolved.bounds.max.x, resolved.bounds.max.y, resolved.bounds.max.z]
+  const drawable = usesEditableGeometry(props.definition)
+    ? geometryDrawableCount(props.definition)
+    : (resolved?.solids.length ?? 0);
+  const bounds = (resolved?.solids.length || resolved?.placementMesh)
+    ? [resolved!.bounds.min.x, resolved!.bounds.min.y, resolved!.bounds.min.z, resolved!.bounds.max.x, resolved!.bounds.max.y, resolved!.bounds.max.z]
       .map(value => Math.round(value * 10) / 10).join(',')
     : '';
   const selectedBounds = useMemo(() => {
     if (!resolved) return '';
+    if (usesEditableGeometry(props.definition) && resolved.placementMesh) {
+      const { min, max } = resolved.bounds;
+      return [min.x, min.y, min.z, max.x, max.y, max.z].map(value => Math.round(value * 10) / 10).join(',');
+    }
     const ids = selectedSolidIds(resolved, props.selection, props.multi);
     const vertices = resolved.solids.filter(solid => ids.has(solid.id)).flatMap(solidVertices);
     if (!vertices.length) return '';
     const { min, max } = boundsOf(vertices);
     return [min.x, min.y, min.z, max.x, max.y, max.z].map(value => Math.round(value * 10) / 10).join(',');
-  }, [resolved, props.selection, props.multi]);
+  }, [resolved, props.definition, props.selection, props.multi]);
   return <div ref={container} className={`designer-preview model-canvas tool-${props.tool}`} data-testid="designer-preview"
-    data-solids={resolved?.solids.length ?? 0} data-geometry={geometryKey} data-bounds={bounds} data-selected-bounds={selectedBounds}
+    data-solids={drawable} data-geometry={geometryKey} data-bounds={bounds} data-selected-bounds={selectedBounds}
     data-tool={props.tool} data-handles="[]">
     <CanvasBoundary resetKey={`${geometryKey}:${props.tool}`}>
       <div className="designer-canvas"><StageCanvas aria-label={props.label} theme="studio" quality="simple" bounds={frameBounds} camera={camera}
@@ -191,7 +217,13 @@ export function ModelCanvas(props: ModelCanvasProps) {
   </div>;
 }
 
-type Hover = { solid?: string; face?: { solid: ResolvedSolid; side: PartFaceSide; edge?: Handle }; locked?: string };
+type Hover = {
+  solid?: string;
+  face?: { solid: ResolvedSolid; side: PartFaceSide; edge?: Handle };
+  /** Geometry face id under the cursor or being pushed/pulled. */
+  geometryFace?: string;
+  locked?: string;
+};
 
 type Overlay = {
   snap?: Snap;
@@ -207,10 +239,10 @@ type Drag =
   | { kind: 'window'; x0: number; y0: number; x1: number; y1: number };
 
 type Draw =
-  | { kind: 'rect'; anchor: Vec3; normal: Vec3; u: Vec3; homeNormal: Vec3; planeLock?: AxisName; opposite?: Vec3; square?: boolean }
-  | { kind: 'circle'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; cursor?: Vec3; segments?: number }
-  | { kind: 'ngon'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; sides: number; cursor?: Vec3 }
-  | { kind: 'line'; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; points: Vec3[]; cursor?: Vec3 }
+  | { kind: 'rect'; anchor: Vec3; normal: Vec3; u: Vec3; homeNormal: Vec3; planeLock?: AxisName; opposite?: Vec3; square?: boolean; hostFaceId?: string }
+  | { kind: 'circle'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; cursor?: Vec3; segments?: number; hostFaceId?: string }
+  | { kind: 'ngon'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; sides: number; cursor?: Vec3; hostFaceId?: string }
+  | { kind: 'line'; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; points: Vec3[]; cursor?: Vec3; hostFaceId?: string }
   | {
     kind: 'split'; body: string; axis: Vec3; index: 0 | 1 | 2; option: number; options: SplitAxisOption[];
     center: Vec3; min: number; max: number; cut: number;
@@ -235,6 +267,21 @@ function drawingNormal(normal: Vec3 | undefined): Vec3 {
   if (!axis || !normal) return { x: 0, y: 1, z: 0 };
   const sign = Math.sign(dot(normal, AXIS_VECTORS[axis]));
   return scale(AXIS_VECTORS[axis], sign || 1);
+}
+
+/** Body face under the pointer — drawing here imprints an opening region. */
+function hostFaceForDraw(definition: PartDefinition, faceId: string | undefined): string | undefined {
+  if (!faceId || !definition.geometry) return undefined;
+  const face = definition.geometry.faces.find(item => item.id === faceId);
+  if (!face || face.role !== 'face') return undefined;
+  if (!definition.geometry.bodies.some(body => body.faceIds.includes(faceId))) return undefined;
+  return faceId;
+}
+
+function faceNormalOf(definition: PartDefinition, faceId: string | undefined): Vec3 | undefined {
+  if (!faceId || !definition.geometry) return undefined;
+  const face = definition.geometry.faces.find(item => item.id === faceId);
+  return face ? { ...face.normal } : undefined;
 }
 
 type SplitAxisOption = { index: 0 | 1 | 2; axis: Vec3; label: string };
@@ -360,8 +407,18 @@ function ModelScene(props: ModelCanvasProps & {
   const meshes = useRef(new Map<string, Object3D>());
   const previewing = useRef<Set<string>>(new Set());
 
-  const handles = useMemo(() => resolved ? partHandles(definition, resolved) : [], [definition, resolved]);
-  const selectedIds = useMemo(() => selectedSolidIds(resolved, selection, multi), [resolved, selection, multi]);
+  const handles = useMemo(() => {
+    if (usesEditableGeometry(definition)) return geometryHandles(definition);
+    return resolved ? partHandles(definition, resolved) : [];
+  }, [definition, resolved]);
+  const selectedIds = useMemo(() => {
+    const ids = selectedSolidIds(resolved, selection, multi);
+    if (usesEditableGeometry(definition)) {
+      if (selection?.kind === 'body') ids.add(selection.key);
+      for (const key of multi) ids.add(key);
+    }
+    return ids;
+  }, [definition, resolved, selection, multi]);
   const handlesRef = useRef(handles); handlesRef.current = handles;
   const view = useRef({ cameraObject, size, controls, invalidate });
   view.current = { cameraObject, size, controls, invalidate };
@@ -402,13 +459,26 @@ function ModelScene(props: ModelCanvasProps & {
     for (const hit of hits) {
       const id = (hit.object.userData.solidId ?? hit.object.parent?.userData.solidId) as string | undefined;
       if (!id || exclude?.has(id) || !hit.face) continue;
+      if (usesEditableGeometry(latest.current.definition)) {
+        const faceId = (hit.object.userData.faceId ?? hit.object.parent?.userData.faceId) as string | undefined;
+        const solid = {
+          id, path: [] as string[], body: id, index: [] as number[],
+          part: { id: latest.current.definition.id, revision: latest.current.definition.revision },
+          material: 'geometry', kind: 'box' as const,
+          center: toLocal(hit.point), size: { x: 1, y: 1, z: 1 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+        };
+        return {
+          solid, side: 'front' as PartFaceSide, point: toLocal(hit.point), normal: vec(hit.face.normal), ray,
+          ...(faceId ? { faceId } : {}),
+        };
+      }
       const solid = latest.current.resolved?.solids.find(item => item.id === id);
       if (!solid) continue;
       const slots = SIDE_OF_SLOT[solid.kind === 'sheet' ? 'sheet' : 'box'];
       const side = slots[groupSlot(hit)] ?? 'all';
-      return { solid, side, point: toLocal(hit.point), normal: vec(hit.face.normal), ray };
+      return { solid, side, point: toLocal(hit.point), normal: vec(hit.face.normal), ray, faceId: undefined as string | undefined };
     }
-    return { ray };
+    return { ray, faceId: undefined as string | undefined };
   }
 
   /** Millimetres one screen pixel spans at a model point. */
@@ -567,17 +637,21 @@ function ModelScene(props: ModelCanvasProps & {
   function pushPullEdit(
     definition: PartDefinition, resolved: ResolvedPart, handle: Handle, distance: number, copy: boolean,
   ): EditResult {
+    if (usesEditableGeometry(definition)) {
+      return pushPullGeometryFace(definition, handle, distance, copy);
+    }
     return copy ? pushPullNewBody(definition, resolved, handle, distance) : pushPullFace(definition, resolved, handle, distance);
   }
   const moveLabel = (delta: Vec3) => `Abstand ${formatMm(length(delta))} mm`;
   const copyModifier = (event: { ctrlKey: boolean; metaKey: boolean }) => event.ctrlKey || event.metaKey;
 
-  /** Live overlay for an in-progress Drücken/Ziehen (mesh scale or Ctrl+Neu ghost). */
+  /** Live overlay for an in-progress Drücken/Ziehen (mesh scale or Ctrl+Neu / geometry extrude ghost). */
   function paintPushPull(state: Drag & { kind: 'pushpull' }, snap?: Snap) {
     const measure = state.handle.measure;
     const collapses = measure !== undefined && measure.value + state.delta <= 1e-3;
     const preview = !state.copy && !collapses ? pushPullPreviewScale(state.handle, state.delta) : undefined;
-    const valid = !collapses && (preview !== undefined || Math.abs(state.delta) >= 1);
+    const geometryMode = usesEditableGeometry(state.startDefinition);
+    const valid = !collapses && (preview !== undefined || Math.abs(state.delta) >= 1 || (geometryMode && Math.abs(state.delta) >= 1));
     const tip = add(state.handle.position, scale(state.handle.axis, state.delta));
     const text = state.copy
       ? `Neu ${formatMm(state.delta)} mm`
@@ -587,20 +661,43 @@ function ModelScene(props: ModelCanvasProps & {
     const ghostSolid = state.copy && state.handle.kind === 'face' && state.handle.side
       ? state.startResolved.solids.find(item => item.id === state.handle.solid)
       : undefined;
-    const ghostLines = ghostSolid && state.handle.side && Math.abs(state.delta) >= 1
+    const parametricGhost = ghostSolid && state.handle.side && Math.abs(state.delta) >= 1
       ? pushPullNewBodyPreview(state.handle.axis, state.delta, solidFace(ghostSolid, state.handle.side))
         .map(line => ({ ...line, color: '#286a62', dashed: true as const }))
       : [];
+    const parametricSolid = !geometryMode && state.handle.kind === 'face' && state.handle.side
+      ? state.startResolved.solids.find(item => item.id === state.handle.solid)
+      : undefined;
+    const loop = geometryMode
+      ? geometryFaceLoop(state.startDefinition, state.handle)
+      : (parametricSolid && state.handle.side ? faceLoop(parametricSolid, state.handle.side) : undefined);
+    const faceRing = loop && loop.length >= 3
+      ? [{ points: [...loop, loop[0]!], color: HIGHLIGHT, width: 3.5 }]
+      : [];
+    const geometryGhost = geometryMode && loop && Math.abs(state.delta) >= 1
+      ? geometryExtrudePreview(loop, state.handle.axis, state.delta)
+        .map(line => ({ ...line, color: '#286a62', dashed: true as const, width: 2 }))
+      : [];
+    const activeFace = geometryMode ? geometryFaceIdOf(state.handle) : undefined;
+    updateHover({
+      solid: state.handle.solid,
+      ...(activeFace ? { geometryFace: activeFace } : {}),
+      ...(!geometryMode && parametricSolid && state.handle.side
+        ? { face: { solid: parametricSolid, side: state.handle.side } }
+        : {}),
+    });
     latest.current.onReadout({
       label: state.copy ? 'Neu' : (measure?.label ?? 'Abstand'),
-      value: formatMm(state.copy || !measure ? state.delta : measure.value + state.delta),
+      value: formatMm(state.copy || !measure || geometryMode ? state.delta : measure.value + state.delta),
     });
     setOverlay({
       ...(snap ? { snap } : {}),
       label: { at: tip, text, locked: !valid },
       lines: [
+        ...faceRing,
         { points: [state.handle.position, tip], color: '#b77c37', dashed: true },
-        ...ghostLines,
+        ...parametricGhost,
+        ...geometryGhost,
       ],
     });
   }
@@ -753,10 +850,23 @@ function ModelScene(props: ModelCanvasProps & {
     }
     const opposite = add(sketch.anchor, add(scale(sketch.u, along), scale(v, across)));
     const start = base ?? current.definition;
-    const outcome = addFaceFromRect(start, { corner: sketch.anchor, opposite, u: sketch.u, normal: sketch.normal }, current.defaultMaterials.sheet);
+    const outcome = usesEditableGeometry(start)
+      ? addGeometryRect(start, {
+        corner: sketch.anchor, opposite, u: sketch.u, normal: sketch.normal,
+        ...(sketch.hostFaceId ? { hostFaceId: sketch.hostFaceId } : {}),
+      })
+      : addFaceFromRect(start, { corner: sketch.anchor, opposite, u: sketch.u, normal: sketch.normal }, current.defaultMaterials.sheet);
     if (!outcome.ok) return outcome.message;
     const isSquare = Math.abs(Math.abs(along) - Math.abs(across)) < 1e-6;
-    current.onCommit({ definition: outcome.definition, select: { kind: 'body', key: outcome.key }, label: isSquare ? 'Quadrat' : 'Rechteck' }, amend);
+    const label = sketch.hostFaceId
+      ? (isSquare ? 'Öffnung · Quadrat' : 'Öffnung · Rechteck')
+      : (isSquare ? 'Quadrat' : 'Rechteck');
+    current.onCommit({
+      definition: outcome.definition,
+      select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
+      label,
+    }, amend);
+    if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
     last.current = { kind: 'rect', startDefinition: start, draw: { ...sketch, opposite, square: isSquare }, key: outcome.key };
     draw.current = undefined;
     setOverlay({});
@@ -774,13 +884,24 @@ function ModelScene(props: ModelCanvasProps & {
   ): string | undefined {
     const current = latest.current;
     const start = base ?? current.definition;
-    const outcome = addFaceFromCircle(
-      start,
-      { centre: sketch.centre, radius: Math.abs(radius), normal: sketch.normal, ...(segments !== undefined ? { segments } : {}) },
-      current.defaultMaterials.sheet,
-    );
+    const outcome = usesEditableGeometry(start)
+      ? addGeometryOutline(start, {
+        points: regularPolygonPoints(sketch.centre, Math.abs(radius), segments ?? 24, sketch.normal),
+        normal: sketch.normal,
+        ...(sketch.hostFaceId ? { hostFaceId: sketch.hostFaceId } : {}),
+      })
+      : addFaceFromCircle(
+        start,
+        { centre: sketch.centre, radius: Math.abs(radius), normal: sketch.normal, ...(segments !== undefined ? { segments } : {}) },
+        current.defaultMaterials.sheet,
+      );
     if (!outcome.ok) return outcome.message;
-    current.onCommit({ definition: outcome.definition, select: { kind: 'body', key: outcome.key }, label: 'Kreis' }, amend);
+    current.onCommit({
+      definition: outcome.definition,
+      select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
+      label: sketch.hostFaceId ? 'Öffnung · Kreis' : 'Kreis',
+    }, amend);
+    if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
     last.current = {
       kind: 'circle', startDefinition: start,
       draw: { ...sketch, cursor: add(sketch.centre, scale(planeAxes(sketch.normal), Math.abs(radius))), segments },
@@ -799,9 +920,19 @@ function ModelScene(props: ModelCanvasProps & {
     const current = latest.current;
     const start = base ?? current.definition;
     const points = regularPolygonPoints(sketch.centre, Math.abs(radius), sketch.sides, sketch.normal);
-    const outcome = addSheetFromOutline(start, { points, normal: sketch.normal }, current.defaultMaterials.sheet);
+    const outcome = usesEditableGeometry(start)
+      ? addGeometryOutline(start, {
+        points, normal: sketch.normal,
+        ...(sketch.hostFaceId ? { hostFaceId: sketch.hostFaceId } : {}),
+      })
+      : addSheetFromOutline(start, { points, normal: sketch.normal }, current.defaultMaterials.sheet);
     if (!outcome.ok) return outcome.message;
-    current.onCommit({ definition: outcome.definition, select: { kind: 'body', key: outcome.key }, label: 'Vieleck' }, amend);
+    current.onCommit({
+      definition: outcome.definition,
+      select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
+      label: sketch.hostFaceId ? 'Öffnung · Vieleck' : 'Vieleck',
+    }, amend);
+    if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
     last.current = {
       kind: 'ngon', startDefinition: start,
       draw: { ...sketch, cursor: add(sketch.centre, scale(planeAxes(sketch.normal), Math.abs(radius))) },
@@ -846,9 +977,19 @@ function ModelScene(props: ModelCanvasProps & {
 
   function finishLine(sketch: Draw & { kind: 'line' }) {
     const current = latest.current;
-    const outcome = addSheetFromOutline(current.definition, { points: sketch.points, normal: sketch.normal }, current.defaultMaterials.sheet);
+    const outcome = usesEditableGeometry(current.definition)
+      ? addGeometryOutline(current.definition, {
+        points: sketch.points, normal: sketch.normal,
+        ...(sketch.hostFaceId ? { hostFaceId: sketch.hostFaceId } : {}),
+      })
+      : addSheetFromOutline(current.definition, { points: sketch.points, normal: sketch.normal }, current.defaultMaterials.sheet);
     if (!outcome.ok) { current.onStatus(outcome.message); return; }
-    current.onCommit({ definition: outcome.definition, select: { kind: 'body', key: outcome.key }, label: 'Linie' }, false);
+    current.onCommit({
+      definition: outcome.definition,
+      select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
+      label: sketch.hostFaceId ? 'Öffnung · Umriss' : 'Linie',
+    }, false);
+    if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
     draw.current = undefined;
     setOverlay({});
   }
@@ -1189,8 +1330,22 @@ function ModelScene(props: ModelCanvasProps & {
         if (active === 'pushpull' && !solid.path.length) {
           const handle = handleForPick(handlesRef.current, solid.id, hit.side!, hit.point!);
           const locks = handle && current.resolved ? handleLocks(current.definition, current.resolved, handle) : [];
-          updateHover({ solid: solid.id, face: { solid, side: hit.side!, ...(handle?.kind === 'edge' ? { edge: handle } : {}) }, ...(locks.length ? { locked: locks[0]!.formula } : {}) });
-        } else updateHover({ solid: solid.id });
+          const geometryFace = handle ? geometryFaceIdOf(handle) : undefined;
+          updateHover({
+            solid: solid.id,
+            ...(geometryFace ? { geometryFace } : {}),
+            face: { solid, side: hit.side!, ...(handle?.kind === 'edge' ? { edge: handle } : {}) },
+            ...(locks.length ? { locked: locks[0]!.formula } : {}),
+          });
+        } else {
+          const handle = hit.side
+            ? handleForPick(handlesRef.current, solid.id, hit.side, hit.point!)
+            : undefined;
+          updateHover({
+            solid: solid.id,
+            ...(handle ? { geometryFace: geometryFaceIdOf(handle) } : {}),
+          });
+        }
       }
     }
 
@@ -1298,7 +1453,7 @@ function ModelScene(props: ModelCanvasProps & {
             const cam = view.current.cameraObject;
             const towardCamera = scale(normalize(sub(toLocal(cam.getWorldDirection(new Vector3()).add(cam.position)), toLocal(cam.position.clone()))), -1);
             const handle = copy
-              ? handleForNewBody(handlesRef.current, solid.id, hit.side, towardCamera)
+              ? handleForNewBody(handlesRef.current, solid.id, hit.side, towardCamera, hit.point)
               : handleForPick(handlesRef.current, solid.id, hit.side, hit.point!);
             if (handle && handle.kind !== 'point' && handle.kind !== 'rotation') {
               if (copy && handle.kind !== 'face') {
@@ -1353,7 +1508,7 @@ function ModelScene(props: ModelCanvasProps & {
           const towardCamera = scale(cameraDirection, -1);
           // Ctrl+Neu: map rim hits on the thin Neu-Tischplatte to the face facing the camera.
           const handle = copy
-            ? handleForNewBody(handlesRef.current, solid.id, hit.side, towardCamera)
+            ? handleForNewBody(handlesRef.current, solid.id, hit.side, towardCamera, hit.point)
             : handleForPick(handlesRef.current, solid.id, hit.side, hit.point!);
           if (!handle || handle.kind === 'point' || handle.kind === 'rotation') return;
           if (copy && handle.kind !== 'face') {
@@ -1467,11 +1622,21 @@ function ModelScene(props: ModelCanvasProps & {
           if (message) current.onStatus(message);
           return;
         }
-        const { snap } = snapFor(event);
+        const { snap, hit } = snapFor(event);
         if (!snap) return;
-        const normal = drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
-        draw.current = { kind: 'rect', anchor: snap.point, normal, homeNormal: normal, u: planeAxes(normal) };
-        current.onStatus('Gegenecke klicken oder Maße eintippen. Pfeiltasten sperren die Ebene (senkrecht = in die Luft).');
+        const hostFaceId = hostFaceForDraw(current.definition, hit.faceId);
+        const normal = faceNormalOf(current.definition, hostFaceId)
+          ?? drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
+        const anchor = hostFaceId
+          ? inPlane(snap.point, { origin: snap.point, normal })
+          : snap.point;
+        draw.current = {
+          kind: 'rect', anchor, normal, homeNormal: normal, u: planeAxes(normal),
+          ...(hostFaceId ? { hostFaceId } : {}),
+        };
+        current.onStatus(hostFaceId
+          ? 'Öffnung: Gegenecke auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
+          : 'Gegenecke klicken oder Maße eintippen. Pfeiltasten sperren die Ebene (senkrecht = in die Luft).');
         updateDrawOverlay(snap);
         return;
       }
@@ -1485,11 +1650,21 @@ function ModelScene(props: ModelCanvasProps & {
           if (message) current.onStatus(message);
           return;
         }
-        const { snap } = snapFor(event);
+        const { snap, hit } = snapFor(event);
         if (!snap) return;
-        const normal = drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
-        draw.current = { kind: 'circle', centre: snap.point, normal, homeNormal: normal };
-        current.onStatus('Radius klicken oder eintippen. Pfeiltasten sperren die Ebene.');
+        const hostFaceId = hostFaceForDraw(current.definition, hit.faceId);
+        const normal = faceNormalOf(current.definition, hostFaceId)
+          ?? drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
+        const centre = hostFaceId
+          ? inPlane(snap.point, { origin: snap.point, normal })
+          : snap.point;
+        draw.current = {
+          kind: 'circle', centre, normal, homeNormal: normal,
+          ...(hostFaceId ? { hostFaceId } : {}),
+        };
+        current.onStatus(hostFaceId
+          ? 'Öffnung: Radius auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
+          : 'Radius klicken oder eintippen. Pfeiltasten sperren die Ebene.');
         updateDrawOverlay(snap);
         return;
       }
@@ -1503,11 +1678,21 @@ function ModelScene(props: ModelCanvasProps & {
           if (message) current.onStatus(message);
           return;
         }
-        const { snap } = snapFor(event);
+        const { snap, hit } = snapFor(event);
         if (!snap) return;
-        const normal = drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
-        draw.current = { kind: 'ngon', centre: snap.point, normal, homeNormal: normal, sides: polygonSides.current };
-        current.onStatus(`${polygonSides.current}-Eck: Radius klicken. Pfeiltasten sperren die Ebene.`);
+        const hostFaceId = hostFaceForDraw(current.definition, hit.faceId);
+        const normal = faceNormalOf(current.definition, hostFaceId)
+          ?? drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
+        const centre = hostFaceId
+          ? inPlane(snap.point, { origin: snap.point, normal })
+          : snap.point;
+        draw.current = {
+          kind: 'ngon', centre, normal, homeNormal: normal, sides: polygonSides.current,
+          ...(hostFaceId ? { hostFaceId } : {}),
+        };
+        current.onStatus(hostFaceId
+          ? `Öffnung: ${polygonSides.current}-Eck-Radius auf der Fläche. Danach Drücken/Ziehen.`
+          : `${polygonSides.current}-Eck: Radius klicken. Pfeiltasten sperren die Ebene.`);
         updateDrawOverlay(snap);
         return;
       }
@@ -1521,11 +1706,21 @@ function ModelScene(props: ModelCanvasProps & {
           updateDrawOverlay(snap);
           return;
         }
-        const { snap } = snapFor(event);
+        const { snap, hit } = snapFor(event);
         if (!snap) return;
-        const normal = drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
-        draw.current = { kind: 'line', normal, homeNormal: normal, points: [snap.point] };
-        current.onStatus('Nächsten Punkt klicken. Pfeiltasten sperren die Ebene. Schließen erzeugt die Fläche.');
+        const hostFaceId = hostFaceForDraw(current.definition, hit.faceId);
+        const normal = faceNormalOf(current.definition, hostFaceId)
+          ?? drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
+        const start = hostFaceId
+          ? inPlane(snap.point, { origin: snap.point, normal })
+          : snap.point;
+        draw.current = {
+          kind: 'line', normal, homeNormal: normal, points: [start],
+          ...(hostFaceId ? { hostFaceId } : {}),
+        };
+        current.onStatus(hostFaceId
+          ? 'Öffnung: Punkte auf der Fläche. Schließen, dann Drücken/Ziehen durchdrücken.'
+          : 'Nächsten Punkt klicken. Pfeiltasten sperren die Ebene. Schließen erzeugt die Fläche.');
         updateDrawOverlay(snap);
         return;
       }
@@ -1660,10 +1855,15 @@ function ModelScene(props: ModelCanvasProps & {
     </group>}
     <group scale={MM}>
       <group ref={model} matrixAutoUpdate={false} matrix={frameMatrix}>
-        {resolved?.solids.map(solid => <SolidMesh workspaceId={props.workspaceId} assets={props.assets} key={solid.id} solid={solid} color={colors.get(solid.material) ?? FALLBACK_COLOR}
+        {usesEditableGeometry(definition) && <GeometryMeshes definition={definition} resolved={resolved}
+          materials={materials} colors={colors}
+          hoveredBody={hover.solid} hoveredFace={hover.geometryFace}
+          selected={selection?.kind === 'body' ? selection.key : undefined}
+          register={(id, object) => { if (object) meshes.current.set(id, object); else meshes.current.delete(id); }} />}
+        {!usesEditableGeometry(definition) && resolved?.solids.map(solid => <SolidMesh workspaceId={props.workspaceId} assets={props.assets} key={solid.id} solid={solid} color={colors.get(solid.material) ?? FALLBACK_COLOR}
           selected={selectedIds.has(solid.id)} hovered={hover.solid === solid.id}
           register={object => { if (object) meshes.current.set(solid.id, object); else meshes.current.delete(solid.id); }} />)}
-        {hover.face && <FaceOutline solid={hover.face.solid} side={hover.face.side} edge={hover.face.edge} locked={!!hover.locked} />}
+        {hover.face && !usesEditableGeometry(definition) && <FaceOutline solid={hover.face.solid} side={hover.face.side} edge={hover.face.edge} locked={!!hover.locked} />}
         {overlay.lines?.map((line, index) => <Line key={index} points={line.points.map(point => [point.x, point.y, point.z] as [number, number, number])}
           color={line.color} lineWidth={line.width ?? 1.5} dashed={line.dashed} dashSize={20} gapSize={12} depthTest={false} renderOrder={5} />)}
         {overlay.snap && <Html portal={props.overlay as MutableRefObject<HTMLElement>} position={[overlay.snap.point.x, overlay.snap.point.y, overlay.snap.point.z]} zIndexRange={[20, 10]}
@@ -1714,6 +1914,106 @@ function ReferenceGrid() {
     <Line points={[[0, 0, 0], [0, 3, 0]]} color={AXIS_COLORS.y} lineWidth={1.5} />
     <Line points={[[0, 0.001, 0], [-5, 0.001, 0]]} color={AXIS_COLORS.x} lineWidth={1} dashed dashSize={0.05} gapSize={0.05} />
     <Line points={[[0, 0.001, 0], [0, 0.001, -5]]} color={AXIS_COLORS.z} lineWidth={1} dashed dashSize={0.05} gapSize={0.05} />
+  </group>;
+}
+
+function GeometryMeshes({ definition, resolved, materials: _materials, colors, hoveredBody, hoveredFace, selected, register }: {
+  definition: PartDefinition;
+  resolved: ResolvedPart | undefined;
+  materials: readonly PartMaterial[];
+  colors: Map<string, string>;
+  hoveredBody?: string;
+  hoveredFace?: string;
+  selected?: string;
+  register: (id: string, object: Object3D | null) => void;
+}) {
+  const picks = useMemo(() => geometryPickSolids(definition), [definition]);
+  const hasBodies = (definition.geometry?.bodies.length ?? 0) > 0;
+  const bodyMaterial = useMemo(() => {
+    const map = new Map<string, string | undefined>();
+    for (const body of definition.geometry?.bodies ?? []) map.set(body.id, body.material);
+    return map;
+  }, [definition.geometry?.bodies]);
+  const authored = useMemo(() => {
+    if (!hasBodies || !resolved?.placementMesh?.indices.length) return undefined;
+    return buildAuthoredGeometry(resolved.placementMesh);
+  }, [hasBodies, resolved?.placementMesh]);
+  useEffect(() => () => authored?.geometry.dispose(), [authored]);
+  // Single fill when bodies share no distinct materials; otherwise faces carry colour.
+  const sharedMaterial = useMemo(() => {
+    const keys = [...new Set([...bodyMaterial.values()].filter((key): key is string => !!key))];
+    if (keys.length !== 1) return undefined;
+    return keys[0];
+  }, [bodyMaterial]);
+  const display = useMemo(() => new MeshStandardMaterial({
+    color: (sharedMaterial && colors.get(sharedMaterial)) || FALLBACK_COLOR,
+    roughness: 0.82, metalness: 0, side: DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+  }), [colors, sharedMaterial]);
+  useEffect(() => () => display.dispose(), [display]);
+
+  return <>
+    {authored && (
+      <mesh geometry={authored.geometry} material={display} castShadow receiveShadow raycast={() => null} dispose={null} />
+    )}
+    {picks.map(pickSolid => {
+      const role = definition.geometry?.faces.find(face => face.id === pickSolid.faceId)?.role;
+      const region = role === 'region';
+      const active = hoveredFace === pickSolid.faceId;
+      const bodyHit = hoveredBody === pickSolid.id || selected === pickSolid.id || selected === pickSolid.faceId;
+      const matKey = bodyMaterial.get(pickSolid.id);
+      return <GeometryFaceMesh key={pickSolid.faceId} pick={pickSolid}
+        fill={!hasBodies || active || region}
+        color={active || region ? HIGHLIGHT : ((matKey && colors.get(matKey)) || FALLBACK_COLOR)}
+        highlighted={active || bodyHit || region}
+        emphasized={active || region}
+        register={object => register(pickSolid.faceId, object)} />;
+    })}
+  </>;
+}
+
+function GeometryFaceMesh({ pick, fill, color, highlighted, emphasized, register }: {
+  pick: ReturnType<typeof geometryPickSolids>[number];
+  fill: boolean;
+  color: string;
+  highlighted: boolean;
+  emphasized: boolean;
+  register: (object: Object3D | null) => void;
+}) {
+  const built = useMemo(() => {
+    const geo = new BufferGeometry();
+    // Lift a hair along the normal so floor faces do not z-fight the ground grid / authored mesh.
+    const lift = emphasized ? 0.8 : 0.4;
+    const n = pick.normal;
+    const lifted = pick.positions.slice();
+    for (let i = 0; i < lifted.length; i += 3) {
+      lifted[i]! += n.x * lift;
+      lifted[i + 1]! += n.y * lift;
+      lifted[i + 2]! += n.z * lift;
+    }
+    geo.setAttribute('position', new Float32BufferAttribute(lifted, 3));
+    geo.setIndex(new Uint32BufferAttribute(new Uint32Array(pick.indices), 1));
+    geo.computeVertexNormals();
+    return geo;
+  }, [pick, emphasized]);
+  useEffect(() => () => built.dispose(), [built]);
+  const edges = useMemo(() => new EdgesGeometry(built, 20), [built]);
+  useEffect(() => () => edges.dispose(), [edges]);
+  const material = useMemo(() => new MeshStandardMaterial({
+    color,
+    roughness: 0.82, metalness: 0, side: DoubleSide,
+    transparent: !fill || emphasized || highlighted,
+    opacity: emphasized ? 0.72 : fill ? (highlighted ? 0.92 : 0.88) : (highlighted ? 0.22 : 0.02),
+    depthWrite: fill && !emphasized,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+  }), [fill, color, highlighted, emphasized]);
+  useEffect(() => () => material.dispose(), [material]);
+  return <group ref={register} userData={{ solidId: pick.id, faceId: pick.faceId }}>
+    <mesh geometry={built} material={material} userData={{ solidId: pick.id, faceId: pick.faceId }}
+      castShadow={fill && !emphasized} receiveShadow={fill && !emphasized} dispose={null} />
+    <lineSegments geometry={edges} raycast={() => null} dispose={null}>
+      <lineBasicMaterial color={emphasized || highlighted ? '#9a5b12' : '#33434e'} transparent opacity={emphasized ? 1 : 0.75} />
+    </lineSegments>
   </group>;
 }
 

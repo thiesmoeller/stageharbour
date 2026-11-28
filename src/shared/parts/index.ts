@@ -1,6 +1,7 @@
 /**
  * Parametric part kernel. Pure and server-safe: nothing exported here imports three.js.
  * Mesh generation lives in `./geometry.js` and is imported from there by code that draws.
+ * Editable geometry (ADR 0014) lives in `./modelGeometry/` and is re-exported here.
  */
 export * from './formula.js';
 export * from './issues.js';
@@ -16,6 +17,7 @@ export * from './catalog.js';
 export * from './catalogPlans.js';
 export * from './libraryExchange.js';
 export * from './stock.js';
+export * from './modelGeometry/index.js';
 export {
   FLUSH_EPS_MM, QUAT_IDENTITY, VEC3_ZERO,
   applyTransform, boundsOf, convexHull, polygonArea, polygonBounds, polygonPerimeter, pointInPolygon,

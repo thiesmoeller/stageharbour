@@ -1916,7 +1916,7 @@
         {
           "severity": "error",
           "code": "empty-part",
-          "message": "Bauteil: Ein Bauteil braucht mindestens einen Körper oder ein Unterbauteil."
+          "message": "Bauteil: Ein Bauteil braucht mindestens einen Körper, ein Unterbauteil oder bearbeitbare Geometrie."
         }
       ]
     }
@@ -7980,7 +7980,7 @@
     "request": "GET /api/schemas/part-library.schema.json",
     "status": 200,
     "body": {
-      "sha256": "511483e4e57be7fa6be7df4aa5d71e46e1015c327f177fa570f72e9622c06d7b"
+      "sha256": "cd5e249034aeb0b74cea4fe7cb9b1832a6fe4770871b00fe404cb80b4b5e90b5"
     }
   },
   {

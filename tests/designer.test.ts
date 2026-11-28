@@ -110,17 +110,25 @@ test('solids of child parts select the child; views paint back to front', () => 
   assert.ok(empty.viewBox.width > 0);
 });
 
-test('a new part is a valid definition and new bodies get free keys', () => {
+test('a new part is an empty geometry document and new bodies get free keys', () => {
   const definition = newPartDefinition(randomUUID(), STARTER_MATERIALS);
   const checked = validateDefinition(definition, STARTER_CONTEXT);
   assert.equal(checked.ok, true, checked.issues.map(item => item.message).join('\n'));
+  assert.ok(definition.geometry);
+  assert.equal(definition.bodies.length, 0);
   const resolved = resolvePartConfiguration(definition, {}, STARTER_CONTEXT);
-  assert.equal(resolved.solids.length, 5);
-  assert.equal(resolved.cutList.beams[0]!.count, 4);
-  const body = newBody('sheet', definition, STARTER_MATERIALS);
+  assert.equal(resolved.solids.length, 0);
+  const withSheet = {
+    ...definition,
+    bodies: [{
+      kind: 'sheet' as const, key: 'platte', material: 'sperrholz-12', plane: 'xz' as const, at: [0, 0, 0] as [number, number, number],
+      outline: { shape: 'rect' as const, x: -100, y: -100, width: 200, height: 200 },
+    }],
+  };
+  const body = newBody('sheet', withSheet, STARTER_MATERIALS);
   assert.equal(body.key, 'platte-2');
   assert.equal(body.material, 'sperrholz-12');
-  assert.equal(newBody('box', definition, STARTER_MATERIALS).material, 'aluminium-koerper');
+  assert.equal(newBody('box', withSheet, STARTER_MATERIALS).material, 'aluminium-koerper');
   assert.equal(uniqueKey('bein', ['bein', 'bein-2']), 'bein-3');
 });
 

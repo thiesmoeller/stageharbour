@@ -3,6 +3,7 @@ import type { Asset } from '../assets.js';
 import { surfaceFinishSchema } from '../surfaces.js';
 import { FORMULA_MAX_LENGTH, FormulaError, formulaIdentifiers, isFormulaFunction, parseFormula } from './formula.js';
 import { formulaIssue, issue, type PartIssue } from './issues.js';
+import { geometryDocumentSchema } from './modelGeometry/document.js';
 import { definitionFormulaSites, repeatLevels, siteSubject } from './sites.js';
 
 export const PART_SCHEMA_VERSION = 1;
@@ -360,7 +361,16 @@ export const partDefinitionShapeSchema = z.strictObject({
   variants: z.array(variantSchema).max(PART_LIMITS.variants).optional(),
   /** Named formulas, evaluated in order. */
   derived: z.array(derivedSchema).max(PART_LIMITS.derived).optional(),
+  /**
+   * Parametric bodies (box / beam / sheet / mesh). May be empty when `geometry` carries the
+   * authored shape (ADR 0014). Existing revisions keep bodies as the sole source.
+   */
   bodies: z.array(bodySchema).max(PART_LIMITS.bodies),
+  /**
+   * Editable geometry document (ADR 0014). When present it is the source of the shape for
+   * further Designer edits and for the placement mesh; formula bodies remain for parametric parts.
+   */
+  geometry: geometryDocumentSchema.optional(),
   children: z.array(childSchema).max(PART_LIMITS.children).optional(),
   connectors: z.array(connectorSchema).max(PART_LIMITS.connectors).optional(),
   traits: traitsSchema,
@@ -651,8 +661,11 @@ export function definitionConsistencyIssues(definition: PartDefinition): Consist
     }
   });
 
-  if (!definition.bodies.length && !(definition.children ?? []).length) {
-    report(['bodies'], issue('error', 'empty-part', {}, 'Ein Bauteil braucht mindestens einen Körper oder ein Unterbauteil.'));
+  // An empty geometry document is a valid blank for ADR 0014 authoring; save still works once
+  // the crew has drawn something useful, but the structure itself is not an empty-part error.
+  const hasGeometryField = definition.geometry !== undefined;
+  if (!definition.bodies.length && !(definition.children ?? []).length && !hasGeometryField) {
+    report(['bodies'], issue('error', 'empty-part', {}, 'Ein Bauteil braucht mindestens einen Körper, ein Unterbauteil oder bearbeitbare Geometrie.'));
   }
   return found;
 }

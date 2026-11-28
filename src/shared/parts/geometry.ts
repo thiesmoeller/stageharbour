@@ -279,11 +279,54 @@ export type PartGeometrySlot = {
 export type PartGeometry = { geometry: BufferGeometry; slots: PartGeometrySlot[] };
 
 /**
+ * Indexed mesh from editable geometry (ADR 0014). One material slot; finishes attach later
+ * via stable face ids on the geometry document, not triangle indices.
+ */
+export function buildAuthoredGeometry(
+  mesh: NonNullable<ResolvedPart['placementMesh']>,
+  material = 'geometry',
+): PartGeometry {
+  const positions = mesh.positions;
+  const nCount = positions.length / 3;
+  const accum = Array.from({ length: nCount }, () => ({ x: 0, y: 0, z: 0 }));
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const ia = mesh.indices[i]!, ib = mesh.indices[i + 1]!, ic = mesh.indices[i + 2]!;
+    const ax = positions[ia * 3]!, ay = positions[ia * 3 + 1]!, az = positions[ia * 3 + 2]!;
+    const bx = positions[ib * 3]!, by = positions[ib * 3 + 1]!, bz = positions[ib * 3 + 2]!;
+    const cx = positions[ic * 3]!, cy = positions[ic * 3 + 1]!, cz = positions[ic * 3 + 2]!;
+    const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+    const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+    const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    for (const idx of [ia, ib, ic]) {
+      accum[idx]!.x += nx; accum[idx]!.y += ny; accum[idx]!.z += nz;
+    }
+  }
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  for (const n of accum) {
+    const len = Math.hypot(n.x, n.y, n.z) || 1;
+    normals.push(n.x / len, n.y / len, n.z / len);
+    uvs.push(0, 0);
+  }
+  return {
+    geometry: toGeometry(positions, normals, uvs, [{ indices: [...mesh.indices], slot: 0 }]),
+    slots: [{ index: 0, material }],
+  };
+}
+
+/**
  * All solids of a resolved (or placed) part merged into one geometry. Triangles are grouped
  * by stock material; sides named by a `faces` trait get a group of their own so a finish
  * can replace the material there. A face for one side takes precedence over an `all` face.
+ * When `placementMesh` is set (ADR 0014 geometry document), that mesh is used instead.
  */
-export function buildPartGeometry(part: Pick<ResolvedPart, 'solids' | 'faces'>, options: GeometryOptions = {}): PartGeometry {
+export function buildPartGeometry(
+  part: Pick<ResolvedPart, 'solids' | 'faces' | 'placementMesh'>,
+  options: GeometryOptions = {},
+): PartGeometry {
+  if (part.placementMesh && part.placementMesh.indices.length > 0) {
+    return buildAuthoredGeometry(part.placementMesh);
+  }
   const faceOf = new Map<string, string>();
   for (const face of part.faces) {
     const key = `${face.solid}|${face.side}`;
