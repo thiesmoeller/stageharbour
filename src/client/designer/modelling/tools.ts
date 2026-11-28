@@ -1,21 +1,42 @@
 /** Modelling tools of the Designer's tool rail, with single-key shortcuts where the tool has one. */
 export const MODEL_TOOLS = [
-  { id: 'select', label: 'Auswählen', key: ' ', keyLabel: 'Leertaste', hint: 'Anklicken wählt. Umschalt fügt hinzu, Strg schaltet um. Strg+A wählt alles. Ziehen von links wählt innen, von rechts schneidet. Doppelklick öffnet eine Gruppe.' },
+  { id: 'select', label: 'Auswählen', key: ' ', keyLabel: 'Leertaste', hint: 'Anklicken wählt. Umschalt fügt hinzu, Strg schaltet um. Strg+A wählt alles. Ziehen von links wählt innen, von rechts schneidet. Doppelklick öffnet eine Gruppe. Strg+Rechtsklick öffnet das Werkzeug-Kreismenü.' },
   { id: 'move', label: 'Verschieben', key: 'm', keyLabel: 'M', hint: 'Bezugspunkt aus der Inferenz (Ecke, Mitte, …) klicken, dann Zielpunkt. Pfeiltasten oder Umschalt sperren eine Achse. Strg beim Ziel kopiert.' },
-  { id: 'rotate', label: 'Drehen', key: 'q', keyLabel: 'Q', hint: 'Drehpunkt aus der Inferenz, dann Start- und Endpunkt. Pfeiltasten wählen die Achse: rot X, grün Y, blau Z. Strg beim Endpunkt kopiert.' },
+  { id: 'rotate', label: 'Drehen', key: 'q', keyLabel: 'Q', hint: 'Körper wählen. Drehpunkt aus der Inferenz (Mittelpunkt/Ecke — Label erscheint). Dann Hebel: Start- und Endpunkt. Pfeiltasten = Achse (rot X, grün Y, blau Z). Winkel eintippen geht auch. Strg kopiert.' },
   { id: 'pushpull', label: 'Drücken/Ziehen', key: 'p', keyLabel: 'P', hint: 'Fläche oder Öffnungsbereich anklicken, dann die neue Lage. Auf einer Öffnung: in den Körper drücken (Maß = Tiefe, Materialstärke = durch). Doppelklick wiederholt den letzten Abstand. Strg erzeugt einen neuen Körper von der Fläche.' },
-  { id: 'split', label: 'Teilen', key: 'k', keyLabel: 'K', hint: 'Quader oder rechteckige Platte anklicken. Pfeiltasten blättern durch alle Schnittrichtungen (bei gezogenen Platten inkl. Stärke/Höhe). Lage klicken oder Abstand eintippen.' },
-  { id: 'rect', label: 'Rechteck', key: 'r', keyLabel: 'R', hint: 'Zwei Ecken auf Boden oder Fläche. Auf einem Körper entsteht eine Öffnung — danach mit Drücken/Ziehen durchdrücken. Pfeiltasten sperren die Ebene. „1200;600“ und Enter. Umschalt sperrt ein Quadrat.' },
-  { id: 'line', label: 'Linie', key: 'l', keyLabel: 'L', hint: 'Punkte nacheinander klicken. Auf einem Körper: Öffnungsumriss. Schließen erzeugt die Fläche. Rücktaste nimmt den letzten Punkt zurück.' },
-  { id: 'circle', label: 'Kreis', key: 'c', keyLabel: 'C', hint: 'Mittelpunkt, dann Radius. Auf einem Körper entsteht eine Öffnung. Radius eintippen; optional „Radius;Segmente“.' },
-  { id: 'polygon', label: 'Vieleck', key: 'v', keyLabel: 'V', hint: 'Mittelpunkt, dann Radius. Auf einem Körper entsteht eine Öffnung. Seitenanzahl in Maße (Standard 6), zum Beispiel „500“ oder „500;8“.' },
-  { id: 'beam', label: 'Latte', key: 'b', keyLabel: 'B', hint: 'Anfang und Ende klicken; Länge eintippen und Enter.' },
+  { id: 'split', label: 'Teilen', key: 'k', keyLabel: 'K', hint: 'Körper anklicken. Pfeiltasten blättern durch die Schnittrichtungen. Lage klicken oder Abstand eintippen. Zum Teilen einer Fläche statt des Körpers: Linie von Kante zu Kante.' },
+  { id: 'rect', label: 'Rechteck', key: 'r', keyLabel: 'R', hint: 'Zwei Ecken. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick): Rechts = rot/X, Links = blau/Z, Hoch = grün/Y — so bleibt die Zeichnung in der Luft statt am Boden. Auf einem Körper = Öffnung. „1200;600“ und Enter. Umschalt = Quadrat.' },
+  { id: 'line', label: 'Linie', key: 'l', keyLabel: 'L', hint: 'Punkte nacheinander. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick). Auf einem Körper: Kante-zu-Kante teilt; Schließen = Öffnung. Rücktaste nimmt den letzten Punkt zurück.' },
+  { id: 'circle', label: 'Kreis', key: 'c', keyLabel: 'C', hint: 'Mittelpunkt, dann Radius. Pfeiltasten sperren die Ebene. Auf einem Körper = Öffnung. Optional „Radius;Segmente“.' },
+  { id: 'polygon', label: 'Vieleck', key: 'v', keyLabel: 'V', hint: 'Mittelpunkt, dann Radius. Pfeiltasten sperren die Ebene. Auf einem Körper = Öffnung. Seiten in Maße, z. B. „500;8“.' },
   { id: 'tape', label: 'Maßband', key: 't', keyLabel: 'T', hint: 'Zwei Punkte klicken, um den Abstand zu messen.' },
   { id: 'interact', label: 'Ausprobieren', key: 'i', keyLabel: 'I', hint: 'Bauteil anklicken schaltet seine Zustände (Tür auf/zu) – ohne zu speichern.' },
 ] as const;
 
 export type ModelToolId = (typeof MODEL_TOOLS)[number]['id'];
-export const DRAWING_TOOLS: readonly ModelToolId[] = ['move', 'rotate', 'pushpull', 'split', 'rect', 'line', 'circle', 'polygon', 'beam'];
+export const DRAWING_TOOLS: readonly ModelToolId[] = ['move', 'rotate', 'pushpull', 'split', 'rect', 'line', 'circle', 'polygon'];
+
+/** Icons shared by the tool rail and the Ctrl+RMB pie menu. */
+export const MODEL_TOOL_ICONS: Record<ModelToolId, string> = {
+  select: '↖', move: '✥', rotate: '⟳', pushpull: '⇳', split: '✂', rect: '▭', line: '╱', circle: '○', polygon: '⬠', tape: '⟷', interact: '☝',
+};
+
+/**
+ * Pie order (12 o’clock, clockwise): edit tools first, then draw — so Drehen and
+ * Drücken/Ziehen sit next to each other for fast Ctrl+RMB flicks.
+ */
+export const PIE_TOOLS: readonly ModelToolId[] = [
+  'select', 'move', 'rotate', 'pushpull', 'split', 'rect', 'line', 'circle', 'polygon', 'tape', 'interact',
+];
+
+/** Short labels on the pie where the full tool name would wrap into neighbours. */
+export const PIE_TOOL_LABELS: Partial<Record<ModelToolId, string>> = {
+  pushpull: 'Drücken',
+  interact: 'Probe',
+};
+
+/** Tools that stay available in read-only mode (also on the pie). */
+export const VIEW_TOOLS: readonly ModelToolId[] = ['select', 'tape', 'interact'];
 
 export function toolForKey(key: string): ModelToolId | undefined {
   const lower = key.toLowerCase();

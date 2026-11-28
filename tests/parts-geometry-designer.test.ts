@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newPartDefinition } from '../src/client/designer/draft.js';
 import { createPartContext } from '../src/shared/parts/definition.js';
+import { handleForGeometryFace, handleForPick } from '../src/shared/parts/handles.js';
 import {
-  addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceLoop, geometryHandles,
-  imprintGeometryOutline, pushPullGeometryFace, setGeometryBodyMaterial, usesEditableGeometry,
+  addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceBoundaryCandidates,
+  geometryFaceLoop, geometryHandles, geometryInferenceCandidates, imprintGeometryOutline,
+  moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection, setGeometryBodyMaterial,
+  splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
 } from '../src/shared/parts/modelGeometry/designerBridge.js';
 import { resolvePart } from '../src/shared/parts/resolve.js';
 import { fixtureId } from './helpers/partsFixtures.js';
@@ -162,6 +165,141 @@ test('polygon on a body face then push through cuts a hole', () => {
     if (x > -80 && x < 80 && z > -60 && z < 60) insideHole++;
   }
   assert.equal(insideHole, 0, 'hole must be empty on the top face');
+});
+
+test('centred opening pick prefers the region handle over the host face', () => {
+  let definition = newPartDefinition(fixtureId(1415), []);
+  const drawn = addGeometryRect(definition, {
+    corner: { x: -500, y: 0, z: -400 },
+    opposite: { x: 500, y: 0, z: 400 },
+    u: { x: 1, y: 0, z: 0 },
+    normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(drawn.ok);
+  definition = drawn.definition;
+  const slab = pushPullGeometryFace(definition, geometryHandles(definition)[0]!, 18);
+  assert.ok(slab.ok);
+  definition = slab.definition;
+  const top = geometryHandles(definition).find(h => Math.abs(h.axis.y - 1) < 1e-3)!;
+  const hostFaceId = top.name.slice('face:'.length);
+  // Opening centred on the top face so handle positions coincide.
+  const imprint = imprintGeometryOutline(definition, {
+    hostFaceId,
+    points: [
+      { x: -50, y: 18, z: -40 },
+      { x: 50, y: 18, z: -40 },
+      { x: 50, y: 18, z: 40 },
+      { x: -50, y: 18, z: 40 },
+    ],
+  });
+  assert.ok(imprint.ok);
+  definition = imprint.definition;
+  const handles = geometryHandles(definition);
+  const centre = { x: 0, y: 18.5, z: 0 };
+  const byProximity = handleForPick(handles, top.solid, 'front', centre);
+  assert.equal(byProximity?.name, top.name, 'proximity alone grabs the host when centres coincide');
+  const byFace = handleForGeometryFace(handles, top.solid, 'front', centre, imprint.key);
+  assert.equal(byFace?.name, `face:${imprint.key}`, 'face id selects the opening region');
+  const cut = pushPullGeometryFace(definition, byFace!, 18);
+  assert.ok(cut.ok, cut.ok ? '' : cut.message);
+  assert.ok((cut.definition.geometry!.faces.find(f => f.id === hostFaceId)?.holes.length ?? 0) >= 1);
+});
+
+test('geometry inference exposes edge midpoints of a body', () => {
+  let definition = newPartDefinition(fixtureId(1417), []);
+  const drawn = addGeometryRect(definition, {
+    corner: { x: 0, y: 0, z: 0 },
+    opposite: { x: 200, y: 0, z: 100 },
+    u: { x: 1, y: 0, z: 0 },
+    normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(drawn.ok);
+  definition = drawn.definition;
+  const slab = pushPullGeometryFace(definition, geometryHandles(definition)[0]!, 18);
+  assert.ok(slab.ok);
+  definition = slab.definition;
+  const candidates = geometryInferenceCandidates(definition);
+  assert.ok(candidates.edges.length >= 12, 'box has twelve edges');
+  assert.ok(candidates.points.some(p => p.kind === 'midpoint'));
+  const top = geometryHandles(definition).find(h => Math.abs(h.axis.y - 1) < 1e-3)!;
+  const boundary = geometryFaceBoundaryCandidates(definition, top.name.slice('face:'.length));
+  assert.equal(boundary.edges.length, 4);
+  assert.ok(boundary.points.some(p => p.kind === 'midpoint' && Math.abs(p.point.x - 100) < 1e-3));
+});
+
+test('geometry body rotates about a midpoint pivot', () => {
+  let definition = newPartDefinition(fixtureId(1419), []);
+  const drawn = addGeometryRect(definition, {
+    corner: { x: 0, y: 0, z: 0 },
+    opposite: { x: 200, y: 0, z: 100 },
+    u: { x: 1, y: 0, z: 0 },
+    normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(drawn.ok);
+  definition = drawn.definition;
+  const slab = pushPullGeometryFace(definition, geometryHandles(definition)[0]!, 18);
+  assert.ok(slab.ok);
+  definition = slab.definition;
+  const bodyId = definition.geometry!.bodies[0]!.id;
+  const pivot = { x: 100, y: 0, z: 50 };
+  const turned = rotateGeometrySelection(definition, [bodyId], { x: 0, y: 1, z: 0 }, 90, pivot);
+  assert.ok(turned.ok, turned.ok ? '' : turned.message);
+  const xs = turned.definition.geometry!.bodies[0]!.vertexIds.map(id =>
+    turned.definition.geometry!.vertices.find(v => v.id === id)!.position.x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 90, 'footprint swapped after 90° about Y');
+  const moved = moveGeometrySelection(turned.definition, [bodyId], { x: 0, y: 10, z: 0 });
+  assert.ok(moved.ok);
+  const ys = moved.definition.geometry!.bodies[0]!.vertexIds.map(id =>
+    moved.definition.geometry!.vertices.find(v => v.id === id)!.position.y);
+  assert.ok(Math.min(...ys) >= 9.9);
+});
+
+test('Teilen splits a geometry body into two', () => {
+  let definition = newPartDefinition(fixtureId(1418), []);
+  const drawn = addGeometryRect(definition, {
+    corner: { x: 0, y: 0, z: 0 },
+    opposite: { x: 400, y: 0, z: 200 },
+    u: { x: 1, y: 0, z: 0 },
+    normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(drawn.ok);
+  definition = drawn.definition;
+  const slab = pushPullGeometryFace(definition, geometryHandles(definition)[0]!, 18);
+  assert.ok(slab.ok);
+  definition = slab.definition;
+  const bodyId = definition.geometry!.bodies[0]!.id;
+  const split = splitGeometryBodyAt(definition, bodyId, { x: 1, y: 0, z: 0 }, { x: 150, y: 9, z: 100 });
+  assert.ok(split.ok, split.ok ? '' : split.message);
+  assert.equal(split.definition.geometry!.bodies.length, 2);
+});
+
+test('open line across a body face splits it via the designer bridge', () => {
+  let definition = newPartDefinition(fixtureId(1416), []);
+  const drawn = addGeometryRect(definition, {
+    corner: { x: 0, y: 0, z: 0 },
+    opposite: { x: 200, y: 0, z: 100 },
+    u: { x: 1, y: 0, z: 0 },
+    normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(drawn.ok);
+  definition = drawn.definition;
+  const slab = pushPullGeometryFace(definition, geometryHandles(definition)[0]!, 18);
+  assert.ok(slab.ok);
+  definition = slab.definition;
+  const top = geometryHandles(definition).find(h => Math.abs(h.axis.y - 1) < 1e-3)!;
+  const hostFaceId = top.name.slice('face:'.length);
+  const facesBefore = definition.geometry!.bodies[0]!.faceIds.length;
+  const split = splitGeometryFaceByPolyline(definition, {
+    hostFaceId,
+    points: [
+      { x: 100, y: 18, z: 0 },
+      { x: 100, y: 18, z: 100 },
+    ],
+  });
+  assert.ok(split.ok, split.ok ? '' : split.message);
+  definition = split.definition;
+  assert.equal(definition.geometry!.bodies[0]!.faceIds.length, facesBefore + 1);
+  assert.equal(definition.geometry!.faces.some(f => f.id === hostFaceId), false);
 });
 
 test('geometry extrude preview draws a prism ghost for a loose face pull', () => {

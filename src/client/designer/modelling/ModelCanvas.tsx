@@ -11,14 +11,16 @@ import {
 } from 'three';
 import type { PartDefinition, PartFaceSide, PartMaterial } from '../../../shared/parts/definition.js';
 import {
-  addBeam, addFaceFromCircle, addFaceFromRect, addSheetFromOutline, alignedSolidAxis, handleLocks, pushPullFace, pushPullNewBody,
+  addFaceFromCircle, addFaceFromRect, addSheetFromOutline, alignedSolidAxis, handleLocks, pushPullFace, pushPullNewBody,
   splitBody, type AddResult, type EditResult, type SelectionTargets,
 } from '../../../shared/parts/directEdit.js';
 import { BOX_SIDE_SLOTS, SHEET_SIDE_SLOTS, buildAuthoredGeometry, buildSolidGeometry } from '../../../shared/parts/geometry.js';
-import { handleForPick, partHandles, type Handle } from '../../../shared/parts/handles.js';
+import { handleForGeometryFace, partHandles, type Handle } from '../../../shared/parts/handles.js';
 import {
-  addGeometryOutline, addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceLoop,
-  geometryHandles, geometryPickSolids, pushPullGeometryFace, usesEditableGeometry,
+  addGeometryOutline, addGeometryRect, geometryBodyBounds, geometryDrawableCount, geometryExtrudePreview,
+  geometryFaceBoundaryCandidates, geometryFaceLoop, geometryHandles, geometryInferenceCandidates,
+  geometryPickSolids, moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection,
+  splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
 } from '../../../shared/parts/modelGeometry/designerBridge.js';
 import {
   AXIS_COLORS, AXIS_VECTORS, angleAbout, axisOf, inferenceCandidates, pointOnAxis, rayPlane, snapAlongAxis, snapAngle, snapPoint,
@@ -124,7 +126,7 @@ export type ModelCanvasProps = {
   onReadout: (readout: ValueReadout | undefined) => void;
   onDimension: (handle: Handle) => void;
   onInteract: (solid: ResolvedSolid) => void;
-  defaultMaterials: { box: string; sheet: string; beam: string };
+  defaultMaterials: { box: string; sheet: string };
 };
 
 const vec = (v: Vector3): Vec3 => ({ x: v.x, y: v.y, z: v.z });
@@ -234,7 +236,7 @@ type Overlay = {
 
 type Drag =
   | { kind: 'move'; targets: SelectionTargets; previewIds: Set<string>; start: Vec3; startDefinition: PartDefinition; startResolved: ResolvedPart; candidates: InferenceCandidates; axis?: AxisName; shiftLocked?: boolean; delta: Vec3; moved: boolean; pointer: { x: number; y: number }; exclude: Set<string>; copy: boolean }
-  | { kind: 'rotate'; targets: SelectionTargets; previewIds: Set<string>; phase: 'from' | 'to'; pivot: Vec3; axis: Vec3; home: Vec3; from: Vec3; startDefinition: PartDefinition; startResolved: ResolvedPart; angle: number; moved: boolean; pointer: { x: number; y: number }; copy: boolean }
+  | { kind: 'rotate'; targets: SelectionTargets; previewIds: Set<string>; phase: 'from' | 'to'; pivot: Vec3; axis: Vec3; home: Vec3; from: Vec3; startDefinition: PartDefinition; startResolved: ResolvedPart; candidates: InferenceCandidates; angle: number; moved: boolean; pointer: { x: number; y: number }; copy: boolean }
   | { kind: 'pushpull'; handle: Handle; origin: Vec3; startDefinition: PartDefinition; startResolved: ResolvedPart; candidates: InferenceCandidates; plane: { origin: Vec3; normal: Vec3 }; delta: number; moved: boolean; pointer: { x: number; y: number }; copy: boolean }
   | { kind: 'window'; x0: number; y0: number; x1: number; y1: number };
 
@@ -248,7 +250,6 @@ type Draw =
     center: Vec3; min: number; max: number; cut: number;
     u: Vec3; v: Vec3; halfU: number; halfV: number;
   }
-  | { kind: 'beam'; from: Vec3; cursor?: Vec3 }
   | { kind: 'tape'; from: Vec3; cursor?: Vec3; done?: boolean };
 
 /** What the value box changes after a gesture ended: the step is redone from its start with the typed value. */
@@ -259,8 +260,6 @@ type LastStep =
   | { kind: 'rect'; startDefinition: PartDefinition; draw: Draw & { kind: 'rect' }; key: string }
   | { kind: 'circle'; startDefinition: PartDefinition; draw: Draw & { kind: 'circle' }; radius: number; key: string }
   | { kind: 'ngon'; startDefinition: PartDefinition; draw: Draw & { kind: 'ngon' }; radius: number; key: string }
-  | { kind: 'beam'; startDefinition: PartDefinition; from: Vec3; direction: Vec3; key: string }
-
 /** The part axis a face normal stands on, or the floor normal for a slanted face. */
 function drawingNormal(normal: Vec3 | undefined): Vec3 {
   const axis = normal && axisOf(normal, 0.999);
@@ -355,6 +354,57 @@ function splitDraft(solid: ResolvedSolid, preferred: Vec3): (Draw & { kind: 'spl
   return splitDraftFromOption(solid, options, best);
 }
 
+/** Teilen draft for editable geometry: uses the body's real AABB (not the 1 mm pick stub). */
+function geometrySplitDraft(
+  definition: PartDefinition,
+  bodyId: string,
+  preferred: Vec3,
+  optionIndex?: number,
+  cut = 0,
+): (Draw & { kind: 'split' }) | { error: string } {
+  const bounds = geometryBodyBounds(definition, bodyId);
+  if (!bounds) return { error: 'Körper nicht gefunden.' };
+  const size = [bounds.size.x, bounds.size.y, bounds.size.z] as const;
+  const labels = ['Breite (X)', 'Höhe (Y)', 'Tiefe (Z)'] as const;
+  const options: SplitAxisOption[] = ([0, 1, 2] as const)
+    .filter(i => size[i]! >= 2)
+    .map(i => ({
+      index: i,
+      axis: i === 0 ? { x: 1, y: 0, z: 0 } : i === 1 ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 },
+      label: labels[i]!,
+    }));
+  if (!options.length) return { error: 'Der Körper ist zu dünn zum Teilen.' };
+  let best = 0;
+  if (optionIndex !== undefined) {
+    best = ((optionIndex % options.length) + options.length) % options.length;
+  } else {
+    const n = normalize(preferred);
+    let bestScore = -1;
+    options.forEach((option, index) => {
+      const score = Math.abs(dot(n, option.axis));
+      if (score > bestScore) { bestScore = score; best = index; }
+    });
+  }
+  const option = options[best]!;
+  const extent = size[option.index]!;
+  const half = extent / 2;
+  const others = ([0, 1, 2] as const).filter(i => i !== option.index) as [0 | 1 | 2, 0 | 1 | 2];
+  const axisOfIndex = (i: 0 | 1 | 2): Vec3 =>
+    (i === 0 ? { x: 1, y: 0, z: 0 } : i === 1 ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 });
+  const clamped = Math.min(half - 1, Math.max(-half + 1, cut));
+  return {
+    kind: 'split', body: bodyId, axis: option.axis, index: option.index,
+    option: best, options, center: bounds.center,
+    min: -half, max: half, cut: clamped,
+    u: axisOfIndex(others[0]), v: axisOfIndex(others[1]),
+    halfU: size[others[0]]! / 2, halfV: size[others[1]]! / 2,
+  };
+}
+
+function mergeInference(a: InferenceCandidates, b: InferenceCandidates): InferenceCandidates {
+  return { points: [...a.points, ...b.points], edges: [...a.edges, ...b.edges] };
+}
+
 function splitStatus(sketch: Draw & { kind: 'split' }): string {
   const current = sketch.options[sketch.option]!;
   return `Schnitt: ${current.label} (${sketch.option + 1}/${sketch.options.length}). Pfeiltasten wechseln. Lage klicken oder Abstand eintippen.`;
@@ -403,6 +453,11 @@ function ModelScene(props: ModelCanvasProps & {
   const lastPushPull = useRef<number | undefined>(undefined);
   /** Vieleck side count for the next centre→radius gesture (default 6). */
   const polygonSides = useRef(6);
+  /**
+   * Arrow-key plane lock before the first click (SketchUp-style “draw in the air”).
+   * Cleared when the sketch ends or the tool changes.
+   */
+  const pendingPlaneLock = useRef<AxisName | undefined>(undefined);
   const hoverRef = useRef<Hover>({});
   const meshes = useRef(new Map<string, Object3D>());
   const previewing = useRef<Set<string>>(new Set());
@@ -434,6 +489,7 @@ function ModelScene(props: ModelCanvasProps & {
   // A new tool starts clean.
   useEffect(() => {
     draw.current = undefined;
+    pendingPlaneLock.current = undefined;
     setOverlay({});
     latest.current.onStatus(MODEL_TOOLS.find(item => item.id === tool)?.hint);
     latest.current.onReadout(undefined);
@@ -510,6 +566,20 @@ function ModelScene(props: ModelCanvasProps & {
 
   function solidIdsForTargets(part: ResolvedPart, targets: SelectionTargets): Set<string> {
     const ids = new Set<string>();
+    if (usesEditableGeometry(latest.current.definition)) {
+      const doc = latest.current.definition.geometry;
+      for (const bodyId of targets.bodies) {
+        const body = doc?.bodies.find(item => item.id === bodyId);
+        if (!body) { ids.add(bodyId); continue; }
+        for (const faceId of body.faceIds) ids.add(faceId);
+        for (const face of doc?.faces ?? []) {
+          if (face.role === 'region' && face.parentFaceId && body.faceIds.includes(face.parentFaceId)) {
+            ids.add(face.id);
+          }
+        }
+      }
+      return ids;
+    }
     for (const solid of part.solids) {
       const child = childKeyOf(solid);
       if (child && targets.children.includes(child)) ids.add(solid.id);
@@ -629,9 +699,23 @@ function ModelScene(props: ModelCanvasProps & {
   }
 
   function moveEdit(state: Drag & { kind: 'move' }, delta: Vec3, copy = state.copy): EditResult {
+    if (usesEditableGeometry(state.startDefinition)) {
+      if (copy) return { ok: false, reason: 'invalid', message: 'Kopieren beim Verschieben gibt es für Geometrie-Körper noch nicht.' };
+      const moved = moveGeometrySelection(state.startDefinition, state.targets.bodies, delta);
+      if (!moved.ok) return { ok: false, reason: moved.reason, message: moved.message };
+      return { ok: true, definition: moved.definition, parameters: moved.parameters };
+    }
     return rigidMove(state.startDefinition, state.startResolved, state.targets, delta, copy);
   }
   function rotateEdit(state: Drag & { kind: 'rotate' }, angle: number, copy = state.copy): EditResult {
+    if (usesEditableGeometry(state.startDefinition)) {
+      if (copy) return { ok: false, reason: 'invalid', message: 'Kopieren beim Drehen gibt es für Geometrie-Körper noch nicht.' };
+      const turned = rotateGeometrySelection(
+        state.startDefinition, state.targets.bodies, state.axis, angle, state.pivot,
+      );
+      if (!turned.ok) return { ok: false, reason: turned.reason, message: turned.message };
+      return { ok: true, definition: turned.definition, parameters: turned.parameters };
+    }
     return rigidRotate(state.startDefinition, state.startResolved, state.targets, state.axis, angle, state.pivot, copy);
   }
   function pushPullEdit(
@@ -648,14 +732,18 @@ function ModelScene(props: ModelCanvasProps & {
   /** Live overlay for an in-progress Drücken/Ziehen (mesh scale or Ctrl+Neu / geometry extrude ghost). */
   function paintPushPull(state: Drag & { kind: 'pushpull' }, snap?: Snap) {
     const measure = state.handle.measure;
-    const collapses = measure !== undefined && measure.value + state.delta <= 1e-3;
-    const preview = !state.copy && !collapses ? pushPullPreviewScale(state.handle, state.delta) : undefined;
     const geometryMode = usesEditableGeometry(state.startDefinition);
-    const valid = !collapses && (preview !== undefined || Math.abs(state.delta) >= 1 || (geometryMode && Math.abs(state.delta) >= 1));
+    // Parametric sheets/boxes: refuse collapsing through zero thickness. Geometry faces (incl.
+    // vertical walls and loose faces with measure 0) must allow both directions like SketchUp.
+    const collapses = !geometryMode && measure !== undefined && measure.value + state.delta <= 1e-3;
+    const preview = !state.copy && !collapses ? pushPullPreviewScale(state.handle, state.delta) : undefined;
+    const valid = !collapses && (preview !== undefined || Math.abs(state.delta) >= 1);
     const tip = add(state.handle.position, scale(state.handle.axis, state.delta));
     const text = state.copy
       ? `Neu ${formatMm(state.delta)} mm`
-      : measure ? `${measure.label} ${formatMm(measure.value + state.delta)} mm` : `${formatMm(state.delta)} mm`;
+      : geometryMode
+        ? `${measure?.label ?? 'Abstand'} ${formatMm(state.delta)} mm`
+        : measure ? `${measure.label} ${formatMm(measure.value + state.delta)} mm` : `${formatMm(state.delta)} mm`;
     if (preview) applyMeshPreview(new Set([state.handle.solid]), scaleAlongAxisMatrix(preview.axis, preview.factor, preview.pivot));
     else clearMeshPreview();
     const ghostSolid = state.copy && state.handle.kind === 'face' && state.handle.side
@@ -751,10 +839,6 @@ function ModelScene(props: ModelCanvasProps & {
           current.onReadout({ label: 'Seiten', value: `${first}` });
           return undefined;
         }
-        if (sketch?.kind === 'beam') {
-          const direction = sketch.cursor && length(sub(sketch.cursor, sketch.from)) > 0 ? normalize(sub(sketch.cursor, sketch.from)) : { x: 1, y: 0, z: 0 };
-          return finishBeam(sketch.from, add(sketch.from, scale(direction, first)), false);
-        }
         if (sketch?.kind === 'split') {
           // Typed value = Abstand von der negativen Seite (min) entlang der Schnittachse.
           const fromMin = first;
@@ -769,7 +853,8 @@ function ModelScene(props: ModelCanvasProps & {
           return undefined;
         }
         if (running?.kind === 'pushpull') {
-          const distance = running.copy || !running.handle.measure
+          // Geometry: typed value is the signed travel (both directions). Parametric: absolute size.
+          const distance = running.copy || !running.handle.measure || usesEditableGeometry(running.startDefinition)
             ? first
             : first - running.handle.measure.value;
           const outcome = pushPullEdit(running.startDefinition, running.startResolved, running.handle, distance, running.copy);
@@ -791,7 +876,9 @@ function ModelScene(props: ModelCanvasProps & {
         if (!step) return 'Erst eine Bearbeitung beginnen; dann setzt die Eingabe ihr Maß.';
         if (step.kind === 'pushpull') {
           const { handle, startDefinition, startResolved, copy } = step.target;
-          const distance = copy || !handle.measure ? first : first - handle.measure.value;
+          const distance = copy || !handle.measure || usesEditableGeometry(startDefinition)
+            ? first
+            : first - handle.measure.value;
           const outcome = pushPullEdit(startDefinition, startResolved, handle, distance, copy);
           if (!outcome.ok) return outcome.message;
           current.onCommit({ definition: outcome.definition, label: copy ? 'Drücken/Ziehen (neu)' : 'Drücken/Ziehen' }, true);
@@ -829,7 +916,6 @@ function ModelScene(props: ModelCanvasProps & {
           if (radius < 1) return 'Vieleck: Radius in mm eingeben, optional Radius;Seiten.';
           return finishNgon(step.draw, radius, true, step.startDefinition);
         }
-        if (step.kind === 'beam') return finishBeam(step.from, add(step.from, scale(step.direction, first)), true, step.startDefinition);
         return undefined;
       },
     };
@@ -944,23 +1030,24 @@ function ModelScene(props: ModelCanvasProps & {
     return undefined;
   }
 
-  function finishBeam(from: Vec3, to: Vec3, amend: boolean, base?: PartDefinition): string | undefined {
-    const current = latest.current;
-    const start = base ?? current.definition;
-    const outcome = addBeam(start, from, to, current.defaultMaterials.beam);
-    if (!outcome.ok) return outcome.message;
-    current.onCommit({ definition: outcome.definition, select: { kind: 'body', key: outcome.key }, label: 'Latte' }, amend);
-    last.current = { kind: 'beam', startDefinition: start, from, direction: normalize(sub(to, from)), key: outcome.key };
-    draw.current = amend ? undefined : { kind: 'beam', from: to };
-    current.onReadout({ label: 'Länge', value: formatMm(length(sub(to, from))) });
-    updateDrawOverlay();
-    return undefined;
-  }
-
   function finishSplit(sketch: Draw & { kind: 'split' }): string | undefined {
     const current = latest.current;
-    if (!current.resolved) return 'Kein Modell geladen.';
     const point = add(sketch.center, scale(sketch.axis, sketch.cut));
+    if (usesEditableGeometry(current.definition)) {
+      const outcome = splitGeometryBodyAt(current.definition, sketch.body, sketch.axis, point);
+      if (!outcome.ok) return outcome.message;
+      current.onCommit({
+        definition: outcome.definition,
+        select: { kind: 'body', key: outcome.keys[0]! },
+        label: 'Teilen',
+      }, false);
+      draw.current = undefined;
+      setOverlay({});
+      current.onReadout(undefined);
+      current.onStatus('Körper geteilt.');
+      return undefined;
+    }
+    if (!current.resolved) return 'Kein Modell geladen.';
     const outcome = splitBody(current.definition, current.resolved, sketch.body, sketch.axis, point);
     if (!outcome.ok) return outcome.message;
     current.onCommit({
@@ -975,8 +1062,20 @@ function ModelScene(props: ModelCanvasProps & {
     return undefined;
   }
 
-  function finishLine(sketch: Draw & { kind: 'line' }) {
+  function finishLine(sketch: Draw & { kind: 'line' }, closed: boolean) {
     const current = latest.current;
+    if (usesEditableGeometry(current.definition) && sketch.hostFaceId && !closed) {
+      const outcome = splitGeometryFaceByPolyline(current.definition, {
+        hostFaceId: sketch.hostFaceId,
+        points: sketch.points,
+      });
+      if (!outcome.ok) { current.onStatus(outcome.message); return; }
+      current.onCommit({ definition: outcome.definition, label: 'Fläche teilen' }, false);
+      current.onStatus('Fläche geteilt.');
+      draw.current = undefined;
+      setOverlay({});
+      return;
+    }
     const outcome = usesEditableGeometry(current.definition)
       ? addGeometryOutline(current.definition, {
         points: sketch.points, normal: sketch.normal,
@@ -1094,11 +1193,11 @@ function ModelScene(props: ModelCanvasProps & {
         latest.current.onReadout({ label: 'Länge', value: formatMm(length(sub(sketch.cursor, from))) });
       }
     }
-    if ((sketch.kind === 'beam' || sketch.kind === 'tape') && sketch.cursor) {
-      lines.push({ points: [sketch.from, sketch.cursor], color: sketch.kind === 'tape' ? '#7a4fb5' : '#286a62', dashed: sketch.kind === 'tape', width: 2 });
+    if (sketch.kind === 'tape' && sketch.cursor) {
+      lines.push({ points: [sketch.from, sketch.cursor], color: '#7a4fb5', dashed: true, width: 2 });
       const distance = length(sub(sketch.cursor, sketch.from));
       label = { at: sketch.cursor, text: `${formatMm(distance)} mm` };
-      latest.current.onReadout({ label: sketch.kind === 'tape' ? 'Abstand' : 'Länge', value: formatMm(distance) });
+      latest.current.onReadout({ label: 'Abstand', value: formatMm(distance) });
     }
     if (sketch.kind === 'split') {
       const points = splitPlanePoints(sketch);
@@ -1126,16 +1225,48 @@ function ModelScene(props: ModelCanvasProps & {
       plane?: { origin: Vec3; normal: Vec3 },
       exclude?: ReadonlySet<string>,
       cached?: InferenceCandidates,
+      preferFaceId?: string,
+      projectCandidates = false,
     ) {
       const hit = pick(event.clientX, event.clientY, exclude);
-      const base = hit.solid ? hit.point! : rayPlane(hit.ray, plane?.origin ?? { x: 0, y: 0, z: 0 }, plane?.normal ?? { x: 0, y: 1, z: 0 }) ?? hit.ray.origin;
+      const constrainToPlane = !!plane;
+      const drawPlane = plane ?? (
+        pendingPlaneLock.current
+          ? { origin: from ?? { x: 0, y: 0, z: 0 }, normal: drawingPlaneNormal(pendingPlaneLock.current) }
+          : undefined
+      );
+      const base = hit.solid && !constrainToPlane && !pendingPlaneLock.current
+        ? hit.point!
+        : rayPlane(hit.ray, drawPlane?.origin ?? { x: 0, y: 0, z: 0 }, drawPlane?.normal ?? { x: 0, y: 1, z: 0 }) ?? hit.ray.origin;
       const tolerance = SNAP_PIXELS * pixelMm(base);
-      const candidates = cached ?? inferenceCandidates(latest.current.resolved ?? { solids: [] }, exclude);
+      const current = latest.current;
+      let candidates = cached ?? inferenceCandidates(current.resolved ?? { solids: [] }, exclude);
+      if (!cached && usesEditableGeometry(current.definition)) {
+        const faceId = preferFaceId ?? hit.faceId;
+        const boundary = faceId
+          ? geometryFaceBoundaryCandidates(current.definition, faceId)
+          : { points: [], edges: [] };
+        const allGeo = geometryInferenceCandidates(current.definition);
+        // Face boundary first so midpoints/endpoints of the drawn-on face win ties.
+        candidates = mergeInference(boundary, mergeInference(allGeo, candidates));
+      }
+      const locked = constrainToPlane || !!pendingPlaneLock.current;
       const snap = snapPoint({
-        candidates, ray: hit.ray, tolerance, from, plane, bypass: event.altKey,
-        ...(hit.solid && !plane ? { hit: { point: hit.point!, normal: hit.normal!, solid: hit.solid.id } } : {}),
+        candidates, ray: hit.ray, tolerance, from, bypass: event.altKey,
+        ...(drawPlane ? { plane: drawPlane } : {}),
+        ...(locked ? { constrainToPlane: true } : {}),
+        ...(projectCandidates ? { projectCandidates: true } : {}),
+        ...(hit.solid && hit.point && hit.normal
+          ? { hit: { point: hit.point, normal: hit.normal, solid: hit.solid.id } }
+          : {}),
       });
       return { snap, hit };
+    }
+
+    /** Rotate lever: snap in the rotation plane, projecting geometry onto it. */
+    function snapRotateLever(event: PointerEvent, state: Drag & { kind: 'rotate' }) {
+      const plane = { origin: state.pivot, normal: state.axis };
+      return snapFor(event, state.pivot, plane, undefined, state.candidates, undefined, true);
     }
     /** A snapped point kept in the drawing plane. */
     function inPlane(point: Vec3, plane: { origin: Vec3; normal: Vec3 }): Vec3 {
@@ -1149,6 +1280,7 @@ function ModelScene(props: ModelCanvasProps & {
       const addKey = (key: string) => {
         if (current.definition.children?.some(child => child.key === key)) children.add(key);
         else if (current.definition.bodies.some(body => body.key === key)) bodies.add(key);
+        else if (current.definition.geometry?.bodies.some(body => body.id === key)) bodies.add(key);
       };
       if (current.selection?.kind === 'body' || current.selection?.kind === 'child') addKey(current.selection.key);
       for (const key of current.multi) addKey(key);
@@ -1184,9 +1316,19 @@ function ModelScene(props: ModelCanvasProps & {
       }
       if (state) {
         if (state.kind === 'rotate' && state.phase === 'from') {
-          const { ray } = rayAt(event.clientX, event.clientY);
-          const onPlane = rayPlane(ray, state.pivot, state.axis);
-          if (onPlane) setOverlay({ pivot: state.pivot, lines: [{ points: [state.pivot, onPlane], color: AXIS_COLORS[axisOf(state.axis) ?? 'y'] }], label: { at: onPlane, text: 'Start' } });
+          const { snap } = snapRotateLever(event, state);
+          const plane = { origin: state.pivot, normal: state.axis };
+          const onPlane = snap
+            ? inPlane(snap.point, plane)
+            : rayPlane(rayAt(event.clientX, event.clientY).ray, state.pivot, state.axis);
+          if (onPlane) {
+            setOverlay({
+              ...(snap ? { snap } : {}),
+              pivot: state.pivot,
+              lines: [{ points: [state.pivot, onPlane], color: AXIS_COLORS[axisOf(state.axis) ?? 'y'] }],
+              label: { at: onPlane, text: snap?.label ?? 'Start' },
+            });
+          }
           return;
         }
         if (!state.moved && Math.hypot(event.clientX - state.pointer.x, event.clientY - state.pointer.y) < CLICK_PIXELS) return;
@@ -1205,7 +1347,8 @@ function ModelScene(props: ModelCanvasProps & {
           // Sticky from pointer modifiers; keydown also latches (see onKey) when Ctrl is tapped without moving.
           if (copyModifier(event)) latchCopy(state);
           const measure = state.handle.measure;
-          const collapses = measure !== undefined && measure.value + delta <= 1e-3;
+          const geometryMode = usesEditableGeometry(state.startDefinition);
+          const collapses = !geometryMode && measure !== undefined && measure.value + delta <= 1e-3;
           const preview = !state.copy && !collapses ? pushPullPreviewScale(state.handle, delta) : undefined;
           const valid = !collapses && (preview !== undefined || Math.abs(delta) >= 1);
           // Keep the last valid delta so a tiny jitter cannot wipe a usable pull before the second click.
@@ -1242,8 +1385,9 @@ function ModelScene(props: ModelCanvasProps & {
           setOverlay({ ...(snap ? { snap } : {}), lines: [{ points: [state.start, point], color, dashed: true }], label: { at: point, text: moveLabel(delta) } });
           return;
         }
+        if (state.kind !== 'rotate') return;
         const plane = { origin: state.pivot, normal: state.axis };
-        const { snap } = snapFor(event, state.pivot, plane);
+        const { snap } = snapRotateLever(event, state);
         const onPlane = snap
           ? inPlane(snap.point, plane)
           : rayPlane(rayAt(event.clientX, event.clientY).ray, state.pivot, state.axis);
@@ -1255,14 +1399,15 @@ function ModelScene(props: ModelCanvasProps & {
         current.onStatus(undefined);
         current.onReadout({ label: state.copy ? 'Kopie' : 'Winkel', value: `${angle}` });
         const axisName = axisOf(state.axis) ?? 'y';
+        const leverColor = snap?.axis ? AXIS_COLORS[snap.axis] : AXIS_COLORS[axisName];
         setOverlay({
           ...(snap ? { snap } : {}),
           pivot: state.pivot,
           lines: [
             { points: [state.pivot, add(state.pivot, state.from)], color: '#9aa6ad', dashed: true },
-            { points: [state.pivot, onPlane], color: AXIS_COLORS[axisName] },
+            { points: [state.pivot, onPlane], color: leverColor },
           ],
-          label: { at: onPlane, text: `${angle}°` },
+          label: { at: onPlane, text: snap && snap.kind !== 'grid' ? `${snap.label} · ${angle}°` : `${angle}°` },
         });
         return;
       }
@@ -1283,7 +1428,7 @@ function ModelScene(props: ModelCanvasProps & {
         updateDrawOverlay();
         return;
       }
-      if (active === 'rect' || active === 'line' || active === 'polygon' || active === 'circle' || active === 'beam' || active === 'tape') {
+      if (active === 'rect' || active === 'line' || active === 'polygon' || active === 'circle' || active === 'tape') {
         if (current.readOnly && active !== 'tape') return;
         const plane = sketch && (sketch.kind === 'rect' || sketch.kind === 'line' || sketch.kind === 'circle' || sketch.kind === 'ngon')
           ? {
@@ -1298,7 +1443,8 @@ function ModelScene(props: ModelCanvasProps & {
             : sketch && 'from' in sketch ? sketch.from
               : sketch && (sketch.kind === 'circle' || sketch.kind === 'ngon') ? sketch.centre
                 : undefined;
-        const { snap } = snapFor(event, from, plane);
+        const preferFace = sketch && 'hostFaceId' in sketch ? sketch.hostFaceId : undefined;
+        const { snap } = snapFor(event, from, plane, undefined, undefined, preferFace);
         if (!snap) return;
         const point = plane ? inPlane(snap.point, plane) : snap.point;
         if (sketch?.kind === 'rect') {
@@ -1313,7 +1459,7 @@ function ModelScene(props: ModelCanvasProps & {
           if (!locked.square) current.onStatus('Gegenecke klicken oder Maße eintippen, zum Beispiel 1200;600.');
         } else if (sketch?.kind === 'line') sketch.cursor = point;
         else if (sketch && (sketch.kind === 'circle' || sketch.kind === 'ngon')) sketch.cursor = point;
-        else if (sketch && (sketch.kind === 'beam' || (sketch.kind === 'tape' && !sketch.done))) sketch.cursor = point;
+        else if (sketch && sketch.kind === 'tape' && !sketch.done) sketch.cursor = point;
         updateDrawOverlay(snap);
         return;
       }
@@ -1328,7 +1474,7 @@ function ModelScene(props: ModelCanvasProps & {
         if (!hit.solid) { updateHover({}); return; }
         const solid = hit.solid;
         if (active === 'pushpull' && !solid.path.length) {
-          const handle = handleForPick(handlesRef.current, solid.id, hit.side!, hit.point!);
+          const handle = handleForGeometryFace(handlesRef.current, solid.id, hit.side!, hit.point!, hit.faceId);
           const locks = handle && current.resolved ? handleLocks(current.definition, current.resolved, handle) : [];
           const geometryFace = handle ? geometryFaceIdOf(handle) : undefined;
           updateHover({
@@ -1339,7 +1485,7 @@ function ModelScene(props: ModelCanvasProps & {
           });
         } else {
           const handle = hit.side
-            ? handleForPick(handlesRef.current, solid.id, hit.side, hit.point!)
+            ? handleForGeometryFace(handlesRef.current, solid.id, hit.side, hit.point!, hit.faceId)
             : undefined;
           updateHover({
             solid: solid.id,
@@ -1399,14 +1545,16 @@ function ModelScene(props: ModelCanvasProps & {
         if (running && running.kind !== 'window') {
           if (active === 'rotate' && running.kind === 'rotate' && running.phase === 'from') {
             const plane = { origin: running.pivot, normal: running.axis };
-            const { snap } = snapFor(event, running.pivot, plane);
+            const { snap } = snapRotateLever(event, running);
             const onPlane = snap ? inPlane(snap.point, plane) : rayPlane(rayAt(event.clientX, event.clientY).ray, running.pivot, running.axis);
             if (onPlane) running.from = sub(onPlane, running.pivot);
             if (length(running.from) < 1e-6) running.from = { x: 1, y: 0, z: 0 };
             running.phase = 'to';
             running.moved = false;
             running.pointer = { x: event.clientX, y: event.clientY };
-            current.onStatus('Endpunkt der Drehung klicken oder Winkel eintippen.');
+            current.onStatus(snap && snap.kind !== 'grid'
+              ? `${snap.label}: Endpunkt der Drehung (Achse/Mittelpunkt für 90°) oder Winkel eintippen.`
+              : 'Endpunkt der Drehung klicken — Achse oder Mittelpunkt für exakte Winkel, oder Winkel eintippen.');
             return;
           }
           // Double-click a face repeats the last Drücken/Ziehen distance.
@@ -1454,7 +1602,7 @@ function ModelScene(props: ModelCanvasProps & {
             const towardCamera = scale(normalize(sub(toLocal(cam.getWorldDirection(new Vector3()).add(cam.position)), toLocal(cam.position.clone()))), -1);
             const handle = copy
               ? handleForNewBody(handlesRef.current, solid.id, hit.side, towardCamera, hit.point)
-              : handleForPick(handlesRef.current, solid.id, hit.side, hit.point!);
+              : handleForGeometryFace(handlesRef.current, solid.id, hit.side, hit.point!, hit.faceId);
             if (handle && handle.kind !== 'point' && handle.kind !== 'rotation') {
               if (copy && handle.kind !== 'face') {
                 current.onStatus('Neuer Körper nur von einer Fläche — bitte die Fläche anklicken, nicht die Kante.');
@@ -1509,7 +1657,7 @@ function ModelScene(props: ModelCanvasProps & {
           // Ctrl+Neu: map rim hits on the thin Neu-Tischplatte to the face facing the camera.
           const handle = copy
             ? handleForNewBody(handlesRef.current, solid.id, hit.side, towardCamera, hit.point)
-            : handleForPick(handlesRef.current, solid.id, hit.side, hit.point!);
+            : handleForGeometryFace(handlesRef.current, solid.id, hit.side, hit.point!, hit.faceId);
           if (!handle || handle.kind === 'point' || handle.kind === 'rotation') return;
           if (copy && handle.kind !== 'face') {
             current.onStatus('Neuer Körper nur von einer Fläche — bitte die Fläche anklicken, nicht die Kante.');
@@ -1529,9 +1677,12 @@ function ModelScene(props: ModelCanvasProps & {
             candidates: inferenceCandidates(model, exclude), plane: { origin: hit.point!, normal },
             delta: 0, moved: false, pointer, copy,
           };
+          const regionCut = !copy && handle.label === 'Öffnung';
           current.onStatus(copy
             ? 'Neuer Körper: Lage anklicken oder Maß eintippen.'
-            : 'Neue Lage anklicken oder Maß eintippen und Enter. Strg (auch nachträglich) erzeugt einen neuen Körper.');
+            : regionCut
+              ? 'Öffnung: Tiefe eintippen oder ziehen (Materialstärke = durch). Enter bestätigt.'
+              : 'Neue Lage anklicken oder Maß eintippen und Enter. Strg (auch nachträglich) erzeugt einen neuen Körper.');
           return;
         }
         if (active === 'move') {
@@ -1550,16 +1701,24 @@ function ModelScene(props: ModelCanvasProps & {
         }
         if (active === 'rotate') {
           const { snap } = snapFor(event);
-          if (!snap) { current.onStatus('Drehpunkt aus der Inferenz wählen.'); return; }
+          if (!snap) { current.onStatus('Drehpunkt aus der Inferenz wählen (Ecke, Mittelpunkt, …).'); return; }
           const axisName = solid ? (axisOf(hit.normal ?? { x: 0, y: 1, z: 0 }, 0.9) ?? 'y') : 'y';
           const axis = AXIS_VECTORS[axisName];
           const targets = targetsFor(solid);
-          if (!targets.bodies.length && !targets.children.length) { current.onStatus('Erst etwas auswählen.'); return; }
+          if (!targets.bodies.length && !targets.children.length) {
+            current.onStatus('Körper anklicken oder zuvor auswählen, dann Drehpunkt (z. B. Mittelpunkt).');
+            return;
+          }
+          let candidates = inferenceCandidates(model, exclude);
+          if (usesEditableGeometry(current.definition)) {
+            candidates = mergeInference(geometryInferenceCandidates(current.definition), candidates);
+          }
           drag.current = {
             kind: 'rotate', targets, previewIds: solidIdsForTargets(model, targets), phase: 'from', pivot: snap.point, axis, home: axis,
-            from: { x: 1, y: 0, z: 0 }, startDefinition: current.definition, startResolved: model, angle: 0, moved: false, pointer, copy: false,
+            from: { x: 1, y: 0, z: 0 }, startDefinition: current.definition, startResolved: model, candidates,
+            angle: 0, moved: false, pointer, copy: false,
           };
-          current.onStatus(`${snap.label}: Startpunkt der Drehung klicken. Pfeiltasten wählen die Achse.`);
+          current.onStatus(`${snap.label}: Hebel-Start klicken, dann Endpunkt (Achse/Mittelpunkt → 90°). Pfeiltasten = Achse.`);
           return;
         }
       }
@@ -1595,8 +1754,10 @@ function ModelScene(props: ModelCanvasProps & {
           return;
         }
         const hit = pick(event.clientX, event.clientY);
-        if (!hit.solid) { current.onStatus('Quader oder rechteckige Platte anklicken.'); return; }
-        const draft = splitDraft(hit.solid, hit.normal ?? { x: 0, y: 1, z: 0 });
+        if (!hit.solid) { current.onStatus('Körper anklicken.'); return; }
+        const draft = usesEditableGeometry(current.definition)
+          ? geometrySplitDraft(current.definition, hit.solid.id, hit.normal ?? { x: 0, y: 1, z: 0 })
+          : splitDraft(hit.solid, hit.normal ?? { x: 0, y: 1, z: 0 });
         if ('error' in draft) { current.onStatus(draft.error); return; }
         draw.current = draft;
         current.onStatus(splitStatus(draft));
@@ -1624,19 +1785,22 @@ function ModelScene(props: ModelCanvasProps & {
         }
         const { snap, hit } = snapFor(event);
         if (!snap) return;
-        const hostFaceId = hostFaceForDraw(current.definition, hit.faceId);
-        const normal = faceNormalOf(current.definition, hostFaceId)
-          ?? drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
-        const anchor = hostFaceId
-          ? inPlane(snap.point, { origin: snap.point, normal })
-          : snap.point;
+        const locked = pendingPlaneLock.current;
+        const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
+        const homeNormal = faceNormalOf(current.definition, hostFaceId)
+          ?? drawingNormal(snap.kind === 'face' ? snap.normal : snap.normal);
+        const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
+        const anchor = inPlane(snap.point, { origin: snap.point, normal });
         draw.current = {
-          kind: 'rect', anchor, normal, homeNormal: normal, u: planeAxes(normal),
+          kind: 'rect', anchor, normal, homeNormal, u: planeAxes(normal),
+          ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
         };
         current.onStatus(hostFaceId
           ? 'Öffnung: Gegenecke auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
-          : 'Gegenecke klicken oder Maße eintippen. Pfeiltasten sperren die Ebene (senkrecht = in die Luft).');
+          : locked
+            ? `Gegenecke in der Ebene (${drawingPlaneLockLabel(locked)}) — bleibt in der Luft.`
+            : 'Gegenecke klicken oder Maße eintippen. Pfeiltasten: Ebene sperren (vor oder nach dem ersten Klick).');
         updateDrawOverlay(snap);
         return;
       }
@@ -1652,19 +1816,20 @@ function ModelScene(props: ModelCanvasProps & {
         }
         const { snap, hit } = snapFor(event);
         if (!snap) return;
-        const hostFaceId = hostFaceForDraw(current.definition, hit.faceId);
-        const normal = faceNormalOf(current.definition, hostFaceId)
-          ?? drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
-        const centre = hostFaceId
-          ? inPlane(snap.point, { origin: snap.point, normal })
-          : snap.point;
+        const locked = pendingPlaneLock.current;
+        const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
+        const homeNormal = faceNormalOf(current.definition, hostFaceId)
+          ?? drawingNormal(snap.kind === 'face' ? snap.normal : snap.normal);
+        const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
+        const centre = inPlane(snap.point, { origin: snap.point, normal });
         draw.current = {
-          kind: 'circle', centre, normal, homeNormal: normal,
+          kind: 'circle', centre, normal, homeNormal,
+          ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
         };
         current.onStatus(hostFaceId
           ? 'Öffnung: Radius auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
-          : 'Radius klicken oder eintippen. Pfeiltasten sperren die Ebene.');
+          : 'Radius klicken oder eintippen. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick).');
         updateDrawOverlay(snap);
         return;
       }
@@ -1680,14 +1845,15 @@ function ModelScene(props: ModelCanvasProps & {
         }
         const { snap, hit } = snapFor(event);
         if (!snap) return;
-        const hostFaceId = hostFaceForDraw(current.definition, hit.faceId);
-        const normal = faceNormalOf(current.definition, hostFaceId)
-          ?? drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
-        const centre = hostFaceId
-          ? inPlane(snap.point, { origin: snap.point, normal })
-          : snap.point;
+        const locked = pendingPlaneLock.current;
+        const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
+        const homeNormal = faceNormalOf(current.definition, hostFaceId)
+          ?? drawingNormal(snap.kind === 'face' ? snap.normal : snap.normal);
+        const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
+        const centre = inPlane(snap.point, { origin: snap.point, normal });
         draw.current = {
-          kind: 'ngon', centre, normal, homeNormal: normal, sides: polygonSides.current,
+          kind: 'ngon', centre, normal, homeNormal, sides: polygonSides.current,
+          ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
         };
         current.onStatus(hostFaceId
@@ -1700,41 +1866,55 @@ function ModelScene(props: ModelCanvasProps & {
         if (sketch?.kind === 'line') {
           const plane = { origin: sketch.points[0]!, normal: sketch.normal };
           const first = screenOf(sketch.points[0]!);
-          if (sketch.points.length >= 3 && Math.hypot(first.x - event.clientX, first.y - event.clientY) <= SNAP_PIXELS) { finishLine(sketch); return; }
-          const { snap } = snapFor(event, sketch.points[sketch.points.length - 1], plane);
-          if (snap) sketch.points.push(inPlane(snap.point, plane));
+          if (sketch.points.length >= 3 && Math.hypot(first.x - event.clientX, first.y - event.clientY) <= SNAP_PIXELS) {
+            finishLine(sketch, true);
+            return;
+          }
+          const { snap } = snapFor(
+            event,
+            sketch.points[sketch.points.length - 1],
+            plane,
+            undefined,
+            undefined,
+            sketch.hostFaceId,
+          );
+          if (snap) {
+            sketch.points.push(inPlane(snap.point, plane));
+            // Edge-to-edge cut: second point on a face finishes the open split immediately.
+            if (sketch.hostFaceId && sketch.points.length === 2 && usesEditableGeometry(current.definition)) {
+              const trial = splitGeometryFaceByPolyline(current.definition, {
+                hostFaceId: sketch.hostFaceId,
+                points: sketch.points,
+              });
+              if (trial.ok) {
+                finishLine(sketch, false);
+                return;
+              }
+              current.onStatus(trial.message);
+            }
+          }
           updateDrawOverlay(snap);
           return;
         }
         const { snap, hit } = snapFor(event);
         if (!snap) return;
-        const hostFaceId = hostFaceForDraw(current.definition, hit.faceId);
-        const normal = faceNormalOf(current.definition, hostFaceId)
-          ?? drawingNormal(snap.kind === 'face' ? snap.normal : undefined);
-        const start = hostFaceId
-          ? inPlane(snap.point, { origin: snap.point, normal })
-          : snap.point;
+        const locked = pendingPlaneLock.current;
+        const hostFaceId = locked ? undefined : hostFaceForDraw(current.definition, hit.faceId);
+        const homeNormal = faceNormalOf(current.definition, hostFaceId)
+          ?? drawingNormal(snap.kind === 'face' ? snap.normal : hit.normal)
+          ?? drawingNormal(undefined);
+        const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
+        const start = inPlane(snap.point, { origin: hit.point ?? snap.point, normal });
         draw.current = {
-          kind: 'line', normal, homeNormal: normal, points: [start],
+          kind: 'line', normal, homeNormal, points: [start],
+          ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
         };
         current.onStatus(hostFaceId
-          ? 'Öffnung: Punkte auf der Fläche. Schließen, dann Drücken/Ziehen durchdrücken.'
+          ? 'Zweiten Punkt auf der gegenüberliegenden Kante (oder Mittelpunkt). Schließen = Öffnung.'
           : 'Nächsten Punkt klicken. Pfeiltasten sperren die Ebene. Schließen erzeugt die Fläche.');
         updateDrawOverlay(snap);
         return;
-      }
-      if (active === 'beam') {
-        const { snap } = snapFor(event, sketch?.kind === 'beam' ? sketch.from : undefined);
-        if (!snap) return;
-        if (sketch?.kind === 'beam') {
-          const message = finishBeam(sketch.from, snap.point, false);
-          if (message) current.onStatus(message);
-          return;
-        }
-        draw.current = { kind: 'beam', from: snap.point };
-        current.onStatus('Ende klicken oder Länge eintippen. Esc beendet.');
-        updateDrawOverlay(snap);
       }
     }
 
@@ -1750,7 +1930,14 @@ function ModelScene(props: ModelCanvasProps & {
       const state = drag.current;
       if (event.key === 'Escape') {
         if (state) { event.preventDefault(); event.stopImmediatePropagation(); endDrag(true); return; }
-        if (draw.current) { event.preventDefault(); event.stopImmediatePropagation(); draw.current = undefined; setOverlay({}); latest.current.onStatus(undefined); }
+        if (draw.current || pendingPlaneLock.current) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          draw.current = undefined;
+          pendingPlaneLock.current = undefined;
+          setOverlay({});
+          latest.current.onStatus(undefined);
+        }
         return;
       }
       // Latch Ctrl/Meta on keydown so a tap without pointer-move still enables Neu/Kopie.
@@ -1776,37 +1963,59 @@ function ModelScene(props: ModelCanvasProps & {
       const sketch = draw.current;
       if (sketch?.kind === 'split' && event.key.startsWith('Arrow') && !isTypingTarget(event.target)) {
         event.preventDefault();
+        const step = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 1;
+        if (usesEditableGeometry(latest.current.definition)) {
+          const draft = geometrySplitDraft(
+            latest.current.definition, sketch.body, sketch.axis, sketch.option + step, 0,
+          );
+          if ('error' in draft) return;
+          draw.current = draft;
+          latest.current.onStatus(splitStatus(draft));
+          updateDrawOverlay();
+          return;
+        }
         const solid = latest.current.resolved?.solids.find(item => item.body === sketch.body && !item.path.length);
         if (!solid || (solid.kind !== 'box' && solid.kind !== 'sheet')) return;
-        const step = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 1;
         const draft = splitDraftFromOption(solid, sketch.options, sketch.option + step, sketch.cut);
         draw.current = draft;
         latest.current.onStatus(splitStatus(draft));
         updateDrawOverlay();
         return;
       }
-      if (
-        sketch
-        && (sketch.kind === 'rect' || sketch.kind === 'circle' || sketch.kind === 'ngon' || sketch.kind === 'line')
-        && event.key.startsWith('Arrow')
-        && !isTypingTarget(event.target)
-      ) {
+      if (event.key.startsWith('Arrow') && !isTypingTarget(event.target)) {
         const next = axisFromArrowKey(event.key);
-        if (!next) return;
-        event.preventDefault();
-        const lock = sketch.planeLock === next ? undefined : next;
-        sketch.planeLock = lock;
-        sketch.normal = lock ? drawingPlaneNormal(lock) : sketch.homeNormal;
-        if (sketch.kind === 'rect') sketch.u = planeAxes(sketch.normal);
-        latest.current.onStatus(lock
-          ? `Ebene: ${drawingPlaneLockLabel(lock)}. Nochmal dieselbe Pfeiltaste löst.`
-          : 'Ebene gelöst — wieder Boden oder Startfläche.');
-        updateDrawOverlay();
-        return;
+        const drawTool = latest.current.tool === 'rect' || latest.current.tool === 'line'
+          || latest.current.tool === 'circle' || latest.current.tool === 'polygon';
+        if (next && sketch && (sketch.kind === 'rect' || sketch.kind === 'circle' || sketch.kind === 'ngon' || sketch.kind === 'line')) {
+          event.preventDefault();
+          const lock = sketch.planeLock === next ? undefined : next;
+          sketch.planeLock = lock;
+          pendingPlaneLock.current = lock;
+          sketch.normal = lock ? drawingPlaneNormal(lock) : sketch.homeNormal;
+          if (sketch.kind === 'rect') sketch.u = planeAxes(sketch.normal);
+          latest.current.onStatus(lock
+            ? `Ebene: ${drawingPlaneLockLabel(lock)}. Gegenecke bleibt in dieser Ebene (nicht Boden). Nochmal dieselbe Taste löst.`
+            : 'Ebene gelöst — wieder Boden oder Startfläche.');
+          updateDrawOverlay();
+          return;
+        }
+        // Before the first click: lock the drawing plane so the first point is already “in the air”.
+        if (next && !sketch && drawTool && !drag.current) {
+          event.preventDefault();
+          const lock = pendingPlaneLock.current === next ? undefined : next;
+          pendingPlaneLock.current = lock;
+          latest.current.onStatus(lock
+            ? `Ebene: ${drawingPlaneLockLabel(lock)}. Ersten Punkt klicken — liegt in dieser Ebene, nicht am Boden.`
+            : 'Ebenensperre aus. Erster Punkt wieder auf Boden oder Fläche.');
+          return;
+        }
       }
       if (sketch?.kind === 'line' && (event.key === 'Enter' || event.key === 'Backspace') && !(event.target instanceof HTMLInputElement)) {
         event.preventDefault();
-        if (event.key === 'Enter' && sketch.points.length >= 3) finishLine(sketch);
+        if (event.key === 'Enter') {
+          if (sketch.hostFaceId && sketch.points.length >= 2) finishLine(sketch, false);
+          else if (sketch.points.length >= 3) finishLine(sketch, true);
+        }
         if (event.key === 'Backspace') { sketch.points.pop(); if (!sketch.points.length) draw.current = undefined; updateDrawOverlay(); }
       }
     }

@@ -52,6 +52,23 @@ test('on a face the point stays in the face plane, on the grid', () => {
   assert.deepEqual(snap && { point: snap.point, label: snap.label, solid: snap.solid }, { point: { x: 50, y: 300, z: 21 }, label: 'Auf Fläche', solid: 'a' });
 });
 
+test('constrainToPlane ignores a ground face hit so a vertical drawing stays in the air', () => {
+  const wallPlane = { origin: { x: 0, y: 1000, z: 0 }, normal: { x: 0, y: 0, z: 1 } };
+  const target = { x: 100, y: 1500, z: 0 };
+  const stolen = snapPoint({
+    candidates: { points: [], edges: [] },
+    ray: rayTo(target),
+    plane: wallPlane,
+    // Floor under the ray would previously yank the second corner down.
+    hit: { point: { x: 100, y: 0, z: 50 }, normal: { x: 0, y: 1, z: 0 }, solid: 'ground' },
+    tolerance: 5,
+    constrainToPlane: true,
+  });
+  assert.equal(stolen?.kind, 'grid');
+  assert.ok(Math.abs(stolen!.point.z) < 1e-6);
+  assert.ok(Math.abs(stolen!.point.y - 1500) < 2, `expected ~1500 high, got ${stolen!.point.y}`);
+});
+
 test('without a hit the point lies on the floor grid; Alt keeps the exact pointer point', () => {
   const target = { x: -1234.56, y: 0, z: 987.65 };
   const snap = snapPoint({ candidates, ray: rayTo(target), tolerance: 5 });
@@ -101,8 +118,27 @@ test('angles pull to 15° notches, else whole degrees; axisOf and angleAbout', (
   assert.equal(snapAngle(44), 45);
   assert.equal(snapAngle(38.6), 39);
   assert.equal(snapAngle(-1.9), 0);
+  assert.equal(snapAngle(86), 90, '±90° pulls within 5°');
   assert.equal(snapAngle(38.6, true), 38.6);
   assert.equal(axisOf({ x: 0, y: -2, z: 0 }), 'y');
   assert.equal(axisOf({ x: 1, y: 1, z: 0 }), undefined);
   assert.ok(Math.abs(angleAbout({ x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }) - 90) < 1e-9);
+});
+
+test('rotate lever snaps project off-plane midpoints onto the rotation plane', () => {
+  const pivot = { x: 0, y: 100, z: 0 };
+  const plane = { origin: pivot, normal: { x: 0, y: 1, z: 0 } };
+  const mid = { x: 200, y: 50, z: 0 }; // 50 mm below the rotation plane
+  const snap = snapPoint({
+    candidates: { points: [{ point: mid, kind: 'midpoint', solid: 'a' }], edges: [] },
+    ray: rayTo({ x: 200, y: 100, z: 0 }),
+    from: pivot,
+    plane,
+    constrainToPlane: true,
+    projectCandidates: true,
+    tolerance: 15,
+  });
+  assert.equal(snap?.kind, 'midpoint');
+  assert.deepEqual(snap?.point, { x: 200, y: 100, z: 0 });
+  assert.equal(snap?.label, 'Mittelpunkt');
 });

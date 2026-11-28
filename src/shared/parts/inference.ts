@@ -116,6 +116,16 @@ export type SnapInput = {
   hit?: SurfaceHit;
   /** Where the point lies without a hit; the floor by default. */
   plane?: { origin: Vec3; normal: Vec3 };
+  /**
+   * When true, stay on `plane`: ignore ground/other face hits that would yank the
+   * cursor off a vertical drawing plane (SketchUp-style “draw in the air”).
+   */
+  constrainToPlane?: boolean;
+  /**
+   * With `constrainToPlane`: project endpoints/midpoints/edges onto the plane before
+   * testing (rotate levers — geometry rarely lies exactly in the rotation plane).
+   */
+  projectCandidates?: boolean;
   /** Start of the running operation, for axis locks. */
   from?: Vec3;
   /** Snap radius in millimetres at the pointer's depth. */
@@ -126,35 +136,70 @@ export type SnapInput = {
 };
 
 const PRIORITY: Readonly<Record<InferencePoint['kind'], number>> = { endpoint: 0, origin: 0.1, midpoint: 0.2 };
+const EPS = 1e-6;
+/** How far a point may leave the drawing plane and still count as on it (mm). */
+const PLANE_SNAP_EPS = 1.5;
+
+function onDrawingPlane(point: Vec3, plane: { origin: Vec3; normal: Vec3 }, eps = PLANE_SNAP_EPS): boolean {
+  return Math.abs(dot(sub(point, plane.origin), normalize(plane.normal))) <= eps;
+}
+
+function projectOntoPlane(point: Vec3, plane: { origin: Vec3; normal: Vec3 }): Vec3 {
+  const n = normalize(plane.normal);
+  return sub(point, scale(n, dot(sub(point, plane.origin), n)));
+}
 
 export function snapPoint(input: SnapInput): Snap | undefined {
   const { ray, tolerance, hit } = input;
   const grid = input.grid ?? GRID_MM;
   const plane = input.plane ?? { origin: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 } };
+  const locked = !!input.constrainToPlane;
+  const project = locked && !!input.projectCandidates;
   const onPlane = () => rayPlane(ray, plane.origin, plane.normal);
   if (input.bypass) {
-    const point = hit?.point ?? onPlane();
-    return point && { point, kind: 'free', label: SNAP_LABELS.free, ...(hit ? { solid: hit.solid, normal: hit.normal } : {}) };
+    const point = (locked ? onPlane() : undefined) ?? hit?.point ?? onPlane();
+    return point && { point, kind: 'free', label: SNAP_LABELS.free, ...(hit && !locked ? { solid: hit.solid, normal: hit.normal } : {}) };
   }
 
-  let bestPoint: { candidate: InferencePoint; score: number } | undefined;
+  let bestPoint: { point: Vec3; candidate: InferencePoint; score: number } | undefined;
   for (const candidate of input.candidates.points) {
-    const distance = rayDistance(ray, candidate.point);
+    const point = project ? projectOntoPlane(candidate.point, plane)
+      : candidate.point;
+    if (locked && !project && !onDrawingPlane(candidate.point, plane)) continue;
+    const distance = rayDistance(ray, point);
     if (distance > tolerance) continue;
-    const score = distance / tolerance + PRIORITY[candidate.kind];
-    if (!bestPoint || score < bestPoint.score) bestPoint = { candidate, score };
+    // Prefer points that already lay in the plane slightly over pure projections.
+    const off = project && !onDrawingPlane(candidate.point, plane) ? 0.05 : 0;
+    const score = distance / tolerance + PRIORITY[candidate.kind] + off;
+    if (!bestPoint || score < bestPoint.score) bestPoint = { point, candidate, score };
   }
   if (bestPoint) {
-    const { candidate } = bestPoint;
-    return { point: candidate.point, kind: candidate.kind, label: SNAP_LABELS[candidate.kind], ...(candidate.solid ? { solid: candidate.solid } : {}) };
+    const { candidate, point } = bestPoint;
+    return { point, kind: candidate.kind, label: SNAP_LABELS[candidate.kind], ...(candidate.solid ? { solid: candidate.solid } : {}) };
   }
 
   if (input.from) {
     let bestAxis: { axis: AxisName; point: Vec3; distance: number } | undefined;
     for (const axis of ['x', 'y', 'z'] as const) {
-      const found = closestOnLine(ray, input.from, AXIS_VECTORS[axis]);
-      if (found.distance <= tolerance && (!bestAxis || found.distance < bestAxis.distance)) {
-        bestAxis = { axis, point: add(input.from, scale(AXIS_VECTORS[axis], snapToGrid(found.t, grid))), distance: found.distance };
+      // Prefer the axis as it lies in the drawing/rotation plane (ray ∩ plane ∩ axis).
+      const inPlaneHit = locked ? (() => {
+        const cursor = onPlane();
+        if (!cursor) return undefined;
+        const along = dot(sub(cursor, input.from!), AXIS_VECTORS[axis]);
+        const point = add(input.from!, scale(AXIS_VECTORS[axis], snapToGrid(along, grid)));
+        if (!onDrawingPlane(point, plane)) return undefined;
+        return { point, distance: length(sub(cursor, point)) };
+      })() : undefined;
+      const found = inPlaneHit ?? (() => {
+        const hit = closestOnLine(ray, input.from!, AXIS_VECTORS[axis]);
+        if (hit.distance > tolerance) return undefined;
+        const point = add(input.from!, scale(AXIS_VECTORS[axis], snapToGrid(hit.t, grid)));
+        if (locked && !onDrawingPlane(point, plane)) return undefined;
+        return { point, distance: hit.distance };
+      })();
+      if (!found || found.distance > tolerance) continue;
+      if (!bestAxis || found.distance < bestAxis.distance) {
+        bestAxis = { axis, point: found.point, distance: found.distance };
       }
     }
     if (bestAxis) return { point: bestAxis.point, kind: 'axis', label: AXIS_LABELS[bestAxis.axis], axis: bestAxis.axis };
@@ -162,19 +207,36 @@ export function snapPoint(input: SnapInput): Snap | undefined {
 
   let bestEdge: { edge: InferenceEdge; point: Vec3; distance: number } | undefined;
   for (const edge of input.candidates.edges) {
-    const found = closestOnSegment(ray, edge.a, edge.b);
-    if (found.distance <= tolerance && (!bestEdge || found.distance < bestEdge.distance)) bestEdge = { edge, ...found };
+    const a = project ? projectOntoPlane(edge.a, plane) : edge.a;
+    const b = project ? projectOntoPlane(edge.b, plane) : edge.b;
+    if (locked && !project && (!onDrawingPlane(edge.a, plane) || !onDrawingPlane(edge.b, plane))) continue;
+    if (project && length(sub(a, b)) < EPS) continue;
+    const found = closestOnSegment(ray, a, b);
+    if (found.distance <= tolerance && (!bestEdge || found.distance < bestEdge.distance)) {
+      bestEdge = { edge, point: found.point, distance: found.distance };
+    }
   }
   if (bestEdge) {
-    const { a, b } = bestEdge.edge;
+    const a = project ? projectOntoPlane(bestEdge.edge.a, plane) : bestEdge.edge.a;
+    const b = project ? projectOntoPlane(bestEdge.edge.b, plane) : bestEdge.edge.b;
     const span = length(sub(b, a));
     const along = span > 0 ? snapToGrid(dot(sub(bestEdge.point, a), normalize(sub(b, a))), grid) : 0;
     const point = span > 0 ? add(a, scale(normalize(sub(b, a)), Math.max(0, Math.min(span, along)))) : a;
     return { point, kind: 'edge', label: SNAP_LABELS.edge, solid: bestEdge.edge.solid };
   }
 
+  // Face hit only when it lies on the drawing plane (or we are not constrained).
   if (hit) {
-    return { point: gridInPlane(hit.point, hit.point, normalize(hit.normal), grid), kind: 'face', label: SNAP_LABELS.face, ...(hit.solid ? { solid: hit.solid } : {}), normal: hit.normal };
+    const faceNormal = normalize(hit.normal);
+    const planeNormal = normalize(plane.normal);
+    const parallel = Math.abs(dot(faceNormal, planeNormal)) >= 0.9;
+    if (!locked || (parallel && onDrawingPlane(hit.point, plane))) {
+      return {
+        point: gridInPlane(hit.point, hit.point, faceNormal, grid),
+        kind: 'face', label: SNAP_LABELS.face,
+        ...(hit.solid ? { solid: hit.solid } : {}), normal: hit.normal,
+      };
+    }
   }
   const point = onPlane();
   return point && { point: gridInPlane(point, plane.origin, normalize(plane.normal), grid), kind: 'grid', label: SNAP_LABELS.grid, normal: plane.normal };
@@ -226,11 +288,15 @@ export function snapAlongAxis(input: AxisSnapInput): { delta: number; snap?: Sna
   return { delta: Math.round(deltaMm * 1e6) / 1e6, ...(used && snap ? { snap } : {}) };
 }
 
-/** Rotation angle: multiples of 15° pull within 2.5°, else whole degrees; Alt keeps it free. */
+/**
+ * Rotation angle: multiples of 15° pull within 2.5° (5° for ±90/180 so precise turns
+ * stick), else whole degrees; Alt keeps it free.
+ */
 export function snapAngle(degrees: number, bypass = false): number {
   if (bypass) return degrees;
   const notch = Math.round(degrees / 15) * 15;
-  if (Math.abs(degrees - notch) <= 2.5) return notch === 0 ? 0 : notch;
+  const pull = Math.abs(notch) % 90 === 0 ? 5 : 2.5;
+  if (Math.abs(degrees - notch) <= pull) return notch === 0 ? 0 : notch;
   return Math.round(degrees);
 }
 

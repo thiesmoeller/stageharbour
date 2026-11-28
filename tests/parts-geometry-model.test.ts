@@ -12,6 +12,7 @@ import {
   bodyEdges,
   bodyFaces,
   commitGesture,
+  documentValid,
   drawClosedOutline,
   drawOnFace,
   emptyGeometryDocument,
@@ -22,6 +23,8 @@ import {
   placementOf,
   pushPullRegion,
   rotateEdge,
+  splitFaceByPolyline,
+  splitGeometryBody,
   startSession,
   undoGesture,
   type GeometryDocument,
@@ -277,4 +280,89 @@ test('geometry Bauteil resolves to a placement mesh; a new revision leaves the o
   assert.deepEqual(stillOld.part.revision, 1);
   assert.ok(Math.abs(stillOld.bounds.max.x - resolved1.bounds.max.x) < 1e-6);
   assert.ok(Math.abs(resolved2.bounds.max.x - resolved1.bounds.max.x) > 50);
+});
+
+test('open polyline across a body face splits it into two coplanar faces', () => {
+  let doc = emptyGeometryDocument();
+  const drawn = ok(drawClosedOutline(doc, {
+    plane: FLOOR,
+    points: [
+      { x: 0, y: 0, z: 0 },
+      { x: 200, y: 0, z: 0 },
+      { x: 200, y: 0, z: 100 },
+      { x: 0, y: 0, z: 100 },
+    ],
+  }));
+  doc = drawn.document;
+  const extruded = ok(extrudeFace(doc, drawn.faceId!, 18));
+  doc = extruded.document;
+  const body = bodyOf(doc);
+  const top = bodyFaces(doc, body).find(f => f.normal.y > 0.9)!;
+  assert.ok(top);
+  const facesBefore = body.faceIds.length;
+
+  // Midpoints of the two long edges (z=0 and z=100) at y=18.
+  const split = ok(splitFaceByPolyline(doc, top.id, [
+    { x: 100, y: 18, z: 0 },
+    { x: 100, y: 18, z: 100 },
+  ]));
+  doc = split.document;
+  const bodyAfter = bodyOf(doc);
+  assert.equal(bodyAfter.faceIds.length, facesBefore + 1, 'one face becomes two');
+  assert.equal(doc.faces.some(f => f.id === top.id), false, 'original face removed');
+  const tops = bodyFaces(doc, bodyAfter).filter(f => f.normal.y > 0.9);
+  assert.equal(tops.length, 2);
+  for (const face of tops) {
+    assert.equal(face.role, 'face');
+    assert.ok(face.outer.edgeIds.length >= 3);
+  }
+  assert.equal(documentValid(doc).ok, true);
+});
+
+test('polyline that does not reach both boundaries is refused', () => {
+  let doc = emptyGeometryDocument();
+  const drawn = ok(drawClosedOutline(doc, {
+    plane: FLOOR,
+    points: [
+      { x: 0, y: 0, z: 0 },
+      { x: 200, y: 0, z: 0 },
+      { x: 200, y: 0, z: 100 },
+      { x: 0, y: 0, z: 100 },
+    ],
+  }));
+  const extruded = ok(extrudeFace(drawn.document, drawn.faceId!, 18));
+  doc = extruded.document;
+  const top = bodyFaces(doc, bodyOf(doc)).find(f => f.normal.y > 0.9)!;
+  const refused = splitFaceByPolyline(doc, top.id, [
+    { x: 50, y: 18, z: 50 },
+    { x: 150, y: 18, z: 50 },
+  ]);
+  assert.equal(refused.ok, false);
+});
+
+test('splitGeometryBody cuts an extruded box into two independent bodies', () => {
+  let doc = emptyGeometryDocument();
+  const drawn = ok(drawClosedOutline(doc, {
+    plane: FLOOR,
+    points: [
+      { x: 0, y: 0, z: 0 },
+      { x: 400, y: 0, z: 0 },
+      { x: 400, y: 0, z: 200 },
+      { x: 0, y: 0, z: 200 },
+    ],
+  }));
+  const extruded = ok(extrudeFace(drawn.document, drawn.faceId!, 18));
+  doc = extruded.document;
+  const bodyId = bodyOf(doc).id;
+  const split = ok(splitGeometryBody(doc, bodyId, { x: 1, y: 0, z: 0 }, { x: 150, y: 9, z: 100 }));
+  doc = split.document;
+  assert.equal(doc.bodies.length, 2);
+  assert.equal(doc.faces.filter(f => f.role === 'face').length, 12);
+  assert.ok(documentValid(doc).ok);
+  const widths = doc.bodies.map(b => {
+    const xs = b.vertexIds.map(id => doc.vertices.find(v => v.id === id)!.position.x);
+    return Math.max(...xs) - Math.min(...xs);
+  }).sort((a, b) => a - b);
+  assert.ok(Math.abs(widths[0]! - 150) < 1e-3);
+  assert.ok(Math.abs(widths[1]! - 250) < 1e-3);
 });

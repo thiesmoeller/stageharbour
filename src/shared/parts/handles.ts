@@ -319,3 +319,23 @@ export function handleForPick(handles: readonly Handle[], solid: string, side: P
     return distance < bestDistance ? handle : best;
   });
 }
+
+/**
+ * Prefer the handle for a known geometry face id (region or body face). Falls back to
+ * `handleForPick` so parametric solids and misses still resolve by proximity.
+ * Needed when a centred Öffnung and its host face share the same handle position.
+ */
+export function handleForGeometryFace(
+  handles: readonly Handle[],
+  solid: string,
+  side: PartFaceSide,
+  point: Vec3,
+  faceId: string | undefined,
+): Handle | undefined {
+  if (faceId) {
+    const named = handles.find(handle =>
+      handle.solid === solid && handle.kind === 'face' && handle.name === `face:${faceId}`);
+    if (named) return named;
+  }
+  return handleForPick(handles, solid, side, point);
+}

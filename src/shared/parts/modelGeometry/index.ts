@@ -30,15 +30,22 @@ export {
   extrudeNewBodyFromFace,
   moveEdge,
   moveVertex,
+  bodyBounds,
+  moveGeometryBodies,
   pushPullBodyFace,
   pushPullRegion,
   rotateEdge,
+  rotateGeometryBodies,
+  splitFaceByPolyline,
+  splitGeometryBody,
   type DrawResult,
   type EditFailure,
   type ExtrudeResult,
   type ImprintResult,
   type MoveResult,
   type PushPullResult,
+  type SplitBodyGeomResult,
+  type SplitFaceResult,
 } from './edit.js';
 export {
   placementOf,
@@ -46,6 +53,7 @@ export {
   type PlacementMesh,
 } from './placement.js';
 export { documentValid, loopPositions, polygonNormal } from './validate.js';
+export { repairSelfIntersectingPolygon3, repairSelfIntersectingRing } from './polygonRepair.js';
 export {
   cancelPreview,
   commitGesture,
@@ -72,11 +80,19 @@ export {
   geometryOf,
   GEOMETRY_MATERIAL_KINDS,
   geometryPickSolids,
+  geometryBodyBounds,
+  geometryFaceBoundaryCandidates,
+  geometryInferenceCandidates,
   imprintGeometryOutline,
+  moveGeometrySelection,
   pushPullGeometryFace,
+  rotateGeometrySelection,
   setGeometryBodyMaterial,
+  splitGeometryBodyAt,
+  splitGeometryFaceByPolyline,
   usesEditableGeometry,
   withGeometry,
   type GeometryDrawResult,
   type GeometryPushPullResult,
+  type GeometrySplitBodyResult,
 } from './designerBridge.js';

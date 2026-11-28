@@ -33,7 +33,8 @@ import { childFrame, solidOfChild } from './modelling/childFrame.js';
 import { emptyHistory, record, redo, undo, type History } from './modelling/history.js';
 import { ModelCanvas, type ModelEdit, type ToolController, type ValueReadout } from './modelling/ModelCanvas.js';
 import { ToolRail } from './modelling/ToolRail.js';
-import { DRAWING_TOOLS, isTypingTarget, toolForKey, type ModelToolId } from './modelling/tools.js';
+import { ToolPieMenu } from './modelling/ToolPieMenu.js';
+import { DRAWING_TOOLS, isTypingTarget, toolForKey, VIEW_TOOLS, type ModelToolId } from './modelling/tools.js';
 import { ValueBox, type ValueBoxHandle } from './modelling/ValueBox.js';
 import './designer.css';
 
@@ -61,7 +62,6 @@ type InPlace = {
 /** Only the live check runs while typing; saving checks every combination. */
 const LIVE_CHECK = { maxCombinationsPerVariant: 8, maxCombinations: 48 } as const;
 const MAX_CHILD_DEPTH = 8;
-const VIEW_TOOLS: readonly ModelToolId[] = ['select', 'tape', 'interact'];
 /** Working volume when no solids are on screen — wide enough for the 1 m ground handles. */
 const EMPTY_FRAME: StageBounds = { min: [-2, 0, -2], max: [2, 1.5, 2] };
 
@@ -161,6 +161,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   const gestureStart = useRef<PartDefinition | undefined>(undefined);
   const controller = useRef<ToolController | null>(null);
   const valueBox = useRef<ValueBoxHandle>(null);
+  const modelMainRef = useRef<HTMLDivElement>(null);
 
   const refreshLibrary = useCallback(async () => {
     try {
@@ -721,7 +722,6 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   const defaultMaterials = useMemo(() => ({
     box: firstMaterialKey(materials.filter(item => BODY_MATERIAL_KINDS.box.includes(item.kind)), 'hardware', 'gummifuss-50'),
     sheet: firstMaterialKey(materials, 'sheet', 'sperrholz-12'),
-    beam: firstMaterialKey(materials, 'profile', 'latte-40x40'),
   }), [materials]);
   const surrounding = useMemo(() => {
     if (!inPlace || !resolved) return undefined;
@@ -878,7 +878,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
             <ToolRail tool={effectiveTool} onTool={setTool} readOnly={readOnly}
               canUndo={history.past.length > 0} canRedo={history.future.length > 0}
               onUndo={() => stepHistory('undo')} onRedo={() => stepHistory('redo')} />
-            <div className="designer-model-main">
+            <div className="designer-model-main" ref={modelMainRef}>
               <ModelCanvas workspaceId={workspaceId} assets={workspaceAssets.assets} definition={model} resolved={canvasResolved} surrounding={surrounding} frame={inPlace?.frame}
                 materials={materials} selection={selection} multi={multi} tool={effectiveTool} readOnly={readOnly}
                 frameBounds={frame.bounds} frameRevision={frame.revision} label={`3D-Modell von ${model.name}`} controller={controller}
@@ -886,6 +886,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
                 onStatus={setModelStatus} onReadout={setReadout}
                 onDimension={handle => { setPromote(handle); setSelection({ kind: 'body', key: handle.body }); setMulti([]); setTab('attributes'); }}
                 onInteract={interact} defaultMaterials={defaultMaterials} />
+              <ToolPieMenu hostRef={modelMainRef} tool={effectiveTool} readOnly={readOnly} onTool={setTool} />
               <div className="designer-model-footer">
                 <ValueBox ref={valueBox} readout={readout} status={modelStatus} disabled={readOnly}
                   onApply={values => controller.current ? controller.current.applyValue(values) : 'Kein Werkzeug nimmt Maße an.'} />

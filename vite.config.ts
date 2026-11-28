@@ -10,6 +10,12 @@ export default defineConfig(({ mode }) => {
     base,
     plugins: [react()],
     build: { outDir: 'dist/web', emptyOutDir: true },
-    server: { port: webPort, strictPort: true, proxy: { '/api': `http://127.0.0.1:${apiPort}` } },
+    server: {
+      port: webPort,
+      strictPort: true,
+      proxy: { '/api': `http://127.0.0.1:${apiPort}` },
+      // Agent/test writes under docs/ and scripts/ must not invalidate the running app.
+      watch: { ignored: ['**/docs/**', '**/scripts/**', '**/tests/**', '**/.agents/**'] },
+    },
   };
 });

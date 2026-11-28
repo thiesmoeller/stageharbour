@@ -1,11 +1,12 @@
 import {
-  add, cross, dot, length, normalize, quatFromAxisAngle, rotate as rotateVec, scale, sub, type Vec3,
+  add, boundsOf, cross, dot, length, normalize, quatFromAxisAngle, rotate as rotateVec, scale, sub, type Vec3,
 } from '../math.js';
 import {
   allocId, bodyEdges, bodyFaces, cloneDocument,
   type GeometryBody, type GeometryDocument, type GeometryEdge, type GeometryFace, type GeometryId,
   type GeometryVertex, type WorkPlane,
 } from './document.js';
+import { repairSelfIntersectingPolygon3 } from './polygonRepair.js';
 import { documentValid, loopPositions, pointsPlanar, polygonNormal } from './validate.js';
 
 export type EditFailure = { ok: false; message: string };
@@ -15,6 +16,12 @@ export type MoveResult = { ok: true; document: GeometryDocument } | EditFailure;
 export type ImprintResult = { ok: true; document: GeometryDocument; regionId: GeometryId } | EditFailure;
 export type PushPullResult =
   | { ok: true; document: GeometryDocument; kind: 'through' | 'blind' | 'extrude' }
+  | EditFailure;
+export type SplitFaceResult =
+  | { ok: true; document: GeometryDocument; faceIds: [GeometryId, GeometryId] }
+  | EditFailure;
+export type SplitBodyGeomResult =
+  | { ok: true; document: GeometryDocument; bodyIds: [GeometryId, GeometryId] }
   | EditFailure;
 
 const EPS = 1e-6;
@@ -107,10 +114,13 @@ export function drawClosedOutline(
   }
   if (input.points.length < 3) return fail('Eine geschlossene Fläche braucht mindestens drei Punkte.');
   if (!pointsPlanar(input.points)) return fail('Die Punkte liegen nicht in einer Ebene.');
-  const loop = loopFromPoints(doc, input.points);
-  if (!loop) return fail('Umriss ungültig.');
   const normal = polygonNormal(input.points);
-  if (dot(normal, input.plane.normal) < 0) {
+  const planeNormal = length(normal) > EPS ? normal : input.plane.normal;
+  // Stars and other self-crossing outlines → simple non-zero fill boundary.
+  const outline = repairSelfIntersectingPolygon3(input.points, planeNormal) ?? input.points;
+  const loop = loopFromPoints(doc, outline);
+  if (!loop) return fail('Umriss ungültig.');
+  if (dot(polygonNormal(outline), input.plane.normal) < 0) {
     // Match the work-plane normal orientation.
     loop.edgeIds.reverse();
     loop.reversed.reverse();
@@ -122,7 +132,7 @@ export function drawClosedOutline(
     outer: loop,
     holes: [],
     normal: length(normal) > EPS && dot(normal, input.plane.normal) >= 0 ? normal : { ...input.plane.normal },
-    origin: { ...input.points[0]! },
+    origin: { ...outline[0]! },
     role: 'face',
   });
   return { ok: true, document: doc, faceId };
@@ -539,6 +549,271 @@ export function rotateEdge(
   return commit(doc);
 }
 
+function distancePointToSegment(point: Vec3, a: Vec3, b: Vec3): number {
+  const ab = sub(b, a);
+  const span = dot(ab, ab);
+  const t = span > 0 ? Math.min(1, Math.max(0, dot(sub(point, a), ab) / span)) : 0;
+  const closest = add(a, scale(ab, t));
+  return Math.hypot(point.x - closest.x, point.y - closest.y, point.z - closest.z);
+}
+
+function closestOnSegment(point: Vec3, a: Vec3, b: Vec3): Vec3 {
+  const ab = sub(b, a);
+  const span = dot(ab, ab);
+  const t = span > 0 ? Math.min(1, Math.max(0, dot(sub(point, a), ab) / span)) : 0;
+  return add(a, scale(ab, t));
+}
+
+function edgeWalkReversed(e: GeometryEdge, from: GeometryId, to: GeometryId): boolean {
+  if (e.vertexIds[0] === from && e.vertexIds[1] === to) return false;
+  if (e.vertexIds[0] === to && e.vertexIds[1] === from) return true;
+  return false;
+}
+
+type BoundaryAttach =
+  | { kind: 'vertex'; vertexId: GeometryId }
+  | { kind: 'edge'; edgeId: GeometryId; at: Vec3 };
+
+function attachToOuterBoundary(doc: GeometryDocument, f: GeometryFace, point: Vec3): BoundaryAttach | undefined {
+  const vids = loopVertexIds(doc, f.outer);
+  for (const vid of vids) {
+    const v = vertex(doc, vid);
+    if (v && near(v.position, point)) return { kind: 'vertex', vertexId: vid };
+  }
+  for (const eid of f.outer.edgeIds) {
+    const e = edge(doc, eid);
+    if (!e) continue;
+    const a = vertex(doc, e.vertexIds[0])?.position;
+    const b = vertex(doc, e.vertexIds[1])?.position;
+    if (!a || !b) continue;
+    if (distancePointToSegment(point, a, b) > PLAN_EPS) continue;
+    const at = closestOnSegment(point, a, b);
+    if (near(at, a)) return { kind: 'vertex', vertexId: e.vertexIds[0] };
+    if (near(at, b)) return { kind: 'vertex', vertexId: e.vertexIds[1] };
+    return { kind: 'edge', edgeId: eid, at };
+  }
+  return undefined;
+}
+
+/** Replace `oldId` with the two half-edges in every loop that uses it. */
+function replaceEdgeInLoop(
+  loop: GeometryFace['outer'],
+  oldId: GeometryId,
+  old: GeometryEdge,
+  e1: GeometryEdge,
+  e2: GeometryEdge,
+  midId: GeometryId,
+): void {
+  const idx = loop.edgeIds.indexOf(oldId);
+  if (idx < 0) return;
+  const rev = loop.reversed[idx]!;
+  const [v0, v1] = old.vertexIds;
+  if (!rev) {
+    loop.edgeIds.splice(idx, 1, e1.id, e2.id);
+    loop.reversed.splice(idx, 1, edgeWalkReversed(e1, v0, midId), edgeWalkReversed(e2, midId, v1));
+  } else {
+    loop.edgeIds.splice(idx, 1, e2.id, e1.id);
+    loop.reversed.splice(idx, 1, edgeWalkReversed(e2, v1, midId), edgeWalkReversed(e1, midId, v0));
+  }
+}
+
+/** Split a shared edge at `point`; returns the mid vertex id. Updates all face loops and bodies. */
+function splitEdgeAtPoint(doc: GeometryDocument, edgeId: GeometryId, point: Vec3): GeometryId {
+  const e = edge(doc, edgeId);
+  if (!e) return addVertex(doc, point).id;
+  const a = vertex(doc, e.vertexIds[0])!;
+  const b = vertex(doc, e.vertexIds[1])!;
+  if (near(point, a.position)) return a.id;
+  if (near(point, b.position)) return b.id;
+  const mid = addVertex(doc, point);
+  if (mid.id === a.id || mid.id === b.id) return mid.id;
+  const e1 = addEdge(doc, e.vertexIds[0], mid.id);
+  const e2 = addEdge(doc, mid.id, e.vertexIds[1]);
+  for (const f of doc.faces) {
+    replaceEdgeInLoop(f.outer, edgeId, e, e1, e2, mid.id);
+    for (const hole of f.holes) replaceEdgeInLoop(hole, edgeId, e, e1, e2, mid.id);
+  }
+  for (const body of doc.bodies) {
+    if (!body.edgeIds.includes(edgeId)) continue;
+    body.edgeIds = body.edgeIds.filter(id => id !== edgeId);
+    if (!body.edgeIds.includes(e1.id)) body.edgeIds.push(e1.id);
+    if (!body.edgeIds.includes(e2.id)) body.edgeIds.push(e2.id);
+    if (!body.vertexIds.includes(mid.id)) body.vertexIds.push(mid.id);
+  }
+  const stillUsed = doc.faces.some(f =>
+    f.outer.edgeIds.includes(edgeId) || f.holes.some(h => h.edgeIds.includes(edgeId)));
+  if (!stillUsed) doc.edges = doc.edges.filter(item => item.id !== edgeId);
+  return mid.id;
+}
+
+function loopFromVertexIds(doc: GeometryDocument, vids: readonly GeometryId[]): GeometryFace['outer'] | undefined {
+  if (vids.length < 3) return undefined;
+  const edgeIds: GeometryId[] = [];
+  const reversed: boolean[] = [];
+  for (let i = 0; i < vids.length; i++) {
+    const a = vids[i]!;
+    const b = vids[(i + 1) % vids.length]!;
+    if (a === b) return undefined;
+    const e = addEdge(doc, a, b);
+    edgeIds.push(e.id);
+    reversed.push(e.vertexIds[0] !== a);
+  }
+  return { edgeIds, reversed };
+}
+
+function boundaryWalk(verts: readonly GeometryId[], fromIdx: number, toIdx: number): GeometryId[] {
+  const path: GeometryId[] = [];
+  let i = fromIdx;
+  for (;;) {
+    path.push(verts[i]!);
+    if (i === toIdx) break;
+    i = (i + 1) % verts.length;
+    if (path.length > verts.length + 1) break;
+  }
+  return path;
+}
+
+/**
+ * Split a planar face with an open polyline whose ends lie on the outer boundary
+ * (SketchUp-style: draw a line/polyline across a face → two faces).
+ */
+export function splitFaceByPolyline(
+  source: GeometryDocument,
+  faceId: GeometryId,
+  points: Vec3[],
+): SplitFaceResult {
+  const doc = cloneDocument(source);
+  const host = face(doc, faceId);
+  if (!host || host.role !== 'face') return fail('Fläche nicht gefunden.');
+  if (host.holes.length > 0) {
+    return fail('Flächen mit Öffnungen können so noch nicht geteilt werden.');
+  }
+  if (doc.faces.some(f => f.role === 'region' && f.parentFaceId === faceId)) {
+    return fail('Zuerst die Öffnung auf der Fläche fertigstellen oder entfernen.');
+  }
+  const projected = points.map(p => {
+    const n = normalize(host.normal);
+    return sub(p, scale(n, dot(sub(p, host.origin), n)));
+  });
+  // Collapse near-duplicate consecutive points.
+  const cleaned: Vec3[] = [];
+  for (const p of projected) {
+    if (!cleaned.length || !near(cleaned[cleaned.length - 1]!, p)) cleaned.push(p);
+  }
+  if (cleaned.length < 2) return fail('Die Schnittlinie braucht mindestens zwei Punkte.');
+  for (const p of cleaned) {
+    if (Math.abs(dot(sub(p, host.origin), host.normal)) > 1e-2) {
+      return fail('Die Linie liegt nicht auf der Fläche.');
+    }
+  }
+
+  const startAttach = attachToOuterBoundary(doc, host, cleaned[0]!);
+  const endAttach = attachToOuterBoundary(doc, host, cleaned[cleaned.length - 1]!);
+  if (!startAttach || !endAttach) {
+    return fail('Schnittlinie muss an zwei Kanten (oder Ecken) der Fläche beginnen und enden.');
+  }
+
+  const startVid = startAttach.kind === 'vertex'
+    ? startAttach.vertexId
+    : splitEdgeAtPoint(doc, startAttach.edgeId, startAttach.at);
+  // Host loops may have changed; re-resolve end on the updated face.
+  const hostAfterStart = face(doc, faceId)!;
+  const endAttachFresh = endAttach.kind === 'vertex'
+    ? endAttach
+    : attachToOuterBoundary(doc, hostAfterStart, cleaned[cleaned.length - 1]!) ?? endAttach;
+  const endVid = endAttachFresh.kind === 'vertex'
+    ? endAttachFresh.vertexId
+    : splitEdgeAtPoint(doc, endAttachFresh.edgeId, endAttachFresh.at);
+
+  if (startVid === endVid && cleaned.length < 3) {
+    return fail('Start und Ende der Schnittlinie müssen verschieden sein.');
+  }
+
+  const loopVerts = loopVertexIds(doc, face(doc, faceId)!.outer);
+  const startIdx = loopVerts.indexOf(startVid);
+  const endIdx = loopVerts.indexOf(endVid);
+  if (startIdx < 0 || endIdx < 0) return fail('Schnittpunkte liegen nicht auf dem Umriss.');
+
+  const interiorVids: GeometryId[] = [];
+  for (let i = 1; i < cleaned.length - 1; i++) {
+    const v = addVertex(doc, cleaned[i]!);
+    interiorVids.push(v.id);
+  }
+  // Degenerate: cut coincides with a single existing edge.
+  if (interiorVids.length === 0) {
+    const next = loopVerts[(startIdx + 1) % loopVerts.length];
+    const prev = loopVerts[(startIdx - 1 + loopVerts.length) % loopVerts.length];
+    if (endVid === next || endVid === prev) {
+      return fail('Die Linie folgt einer bestehenden Kante.');
+    }
+  }
+
+  const pathA = boundaryWalk(loopVerts, startIdx, endIdx);
+  const pathB = boundaryWalk(loopVerts, endIdx, startIdx);
+  const face1Vids = [...pathA, ...[...interiorVids].reverse()];
+  const face2Vids = [...pathB, ...interiorVids];
+  if (face1Vids.length < 3 || face2Vids.length < 3) {
+    return fail('Die Linie teilt die Fläche nicht in zwei gültige Teile.');
+  }
+
+  const loop1 = loopFromVertexIds(doc, face1Vids);
+  const loop2 = loopFromVertexIds(doc, face2Vids);
+  if (!loop1 || !loop2) return fail('Teilung fehlgeschlagen.');
+
+  const preferred = host.normal;
+  for (const loop of [loop1, loop2]) {
+    const pts = loopPositions(doc, loop);
+    let n = polygonNormal(pts);
+    if (dot(n, preferred) < 0) {
+      loop.edgeIds.reverse();
+      loop.reversed.reverse();
+      for (let j = 0; j < loop.reversed.length; j++) loop.reversed[j] = !loop.reversed[j];
+      n = scale(n, -1);
+    }
+  }
+
+  const id1 = allocId(doc);
+  const id2 = allocId(doc);
+  const pts1 = loopPositions(doc, loop1);
+  const pts2 = loopPositions(doc, loop2);
+  doc.faces.push({
+    id: id1,
+    outer: loop1,
+    holes: [],
+    normal: { ...preferred },
+    origin: { ...pts1[0]! },
+    role: 'face',
+  });
+  doc.faces.push({
+    id: id2,
+    outer: loop2,
+    holes: [],
+    normal: { ...preferred },
+    origin: { ...pts2[0]! },
+    role: 'face',
+  });
+  doc.faces = doc.faces.filter(f => f.id !== faceId);
+
+  const body = doc.bodies.find(b => b.faceIds.includes(faceId));
+  if (body) {
+    body.faceIds = body.faceIds.filter(id => id !== faceId).concat([id1, id2]);
+    for (const loop of [loop1, loop2]) {
+      for (const eid of loop.edgeIds) {
+        if (!body.edgeIds.includes(eid)) body.edgeIds.push(eid);
+        const e = edge(doc, eid);
+        if (!e) continue;
+        for (const vid of e.vertexIds) {
+          if (!body.vertexIds.includes(vid)) body.vertexIds.push(vid);
+        }
+      }
+    }
+  }
+
+  const check = documentValid(doc);
+  if (!check.ok) return fail(check.message);
+  return { ok: true, document: doc, faceIds: [id1, id2] };
+}
+
 /** Imprint a closed outline onto an existing planar face as a selectable region. */
 export function drawOnFace(source: GeometryDocument, faceId: GeometryId, points: Vec3[]): ImprintResult {
   const doc = cloneDocument(source);
@@ -551,7 +826,8 @@ export function drawOnFace(source: GeometryDocument, faceId: GeometryId, points:
       return fail('Der Umriss liegt nicht auf der Fläche.');
     }
   }
-  const loop = loopFromPoints(doc, points);
+  const outline = repairSelfIntersectingPolygon3(points, host.normal) ?? points;
+  const loop = loopFromPoints(doc, outline);
   if (!loop) return fail('Umriss ungültig.');
   const regionId = allocId(doc);
   doc.faces.push({
@@ -559,7 +835,7 @@ export function drawOnFace(source: GeometryDocument, faceId: GeometryId, points:
     outer: loop,
     holes: [],
     normal: { ...host.normal },
-    origin: { ...points[0]! },
+    origin: { ...outline[0]! },
     role: 'region',
     parentFaceId: faceId,
   });
@@ -700,4 +976,231 @@ export function pushPullRegion(source: GeometryDocument, regionId: GeometryId, d
   }
 
   return fail('Herausziehen einer Region ist in dieser Scheibe noch nicht unterstützt.');
+}
+
+/** Translate every vertex belonging to the given bodies (and refresh face planes). */
+export function moveGeometryBodies(
+  source: GeometryDocument,
+  bodyIds: readonly GeometryId[],
+  delta: Vec3,
+): MoveResult {
+  if (length(delta) < EPS) return { ok: true, document: cloneDocument(source) };
+  const doc = cloneDocument(source);
+  const moveVerts = new Set<GeometryId>();
+  const bodies: GeometryBody[] = [];
+  for (const id of bodyIds) {
+    const body = doc.bodies.find(b => b.id === id);
+    if (!body) return fail('Körper nicht gefunden.');
+    bodies.push(body);
+    for (const vid of body.vertexIds) moveVerts.add(vid);
+  }
+  for (const vid of moveVerts) {
+    const v = vertex(doc, vid);
+    if (v) v.position = add(v.position, delta);
+  }
+  for (const body of bodies) refreshFacePlanes(doc, body);
+  return commit(doc);
+}
+
+/** Rotate every vertex of the given bodies about `pivot` along `axis` (degrees). */
+export function rotateGeometryBodies(
+  source: GeometryDocument,
+  bodyIds: readonly GeometryId[],
+  axis: Vec3,
+  degrees: number,
+  pivot: Vec3,
+): MoveResult {
+  if (Math.abs(degrees) < 1e-9) return { ok: true, document: cloneDocument(source) };
+  if (!(length(axis) > EPS)) return fail('Die Drehachse hat die Länge null.');
+  const doc = cloneDocument(source);
+  const moveVerts = new Set<GeometryId>();
+  const bodies: GeometryBody[] = [];
+  for (const id of bodyIds) {
+    const body = doc.bodies.find(b => b.id === id);
+    if (!body) return fail('Körper nicht gefunden.');
+    bodies.push(body);
+    for (const vid of body.vertexIds) moveVerts.add(vid);
+  }
+  const quat = quatFromAxisAngle(normalize(axis), degrees * Math.PI / 180);
+  for (const vid of moveVerts) {
+    const v = vertex(doc, vid);
+    if (!v) continue;
+    v.position = add(pivot, rotateVec(quat, sub(v.position, pivot)));
+  }
+  for (const body of bodies) refreshFacePlanes(doc, body);
+  return commit(doc);
+}
+
+/** Axis-aligned bounds of a body in part millimetres. */
+export function bodyBounds(doc: GeometryDocument, body: GeometryBody): { min: Vec3; max: Vec3 } {
+  const points = body.vertexIds
+    .map(id => vertex(doc, id)?.position)
+    .filter((p): p is Vec3 => !!p);
+  return boundsOf(points);
+}
+
+/** Isolated AABB box body (unique verts so neighbouring halves do not share topology). */
+function addAabbBoxBody(
+  doc: GeometryDocument,
+  min: Vec3,
+  max: Vec3,
+  material: string | undefined,
+): GeometryId {
+  const corner = (x: number, y: number, z: number) => uniqueVertex(doc, { x, y, z }).id;
+  const v000 = corner(min.x, min.y, min.z);
+  const v100 = corner(max.x, min.y, min.z);
+  const v010 = corner(min.x, max.y, min.z);
+  const v110 = corner(max.x, max.y, min.z);
+  const v001 = corner(min.x, min.y, max.z);
+  const v101 = corner(max.x, min.y, max.z);
+  const v011 = corner(min.x, max.y, max.z);
+  const v111 = corner(max.x, max.y, max.z);
+
+  const quads: { vids: GeometryId[]; normal: Vec3 }[] = [
+    { vids: [v000, v100, v101, v001], normal: { x: 0, y: -1, z: 0 } },
+    { vids: [v010, v011, v111, v110], normal: { x: 0, y: 1, z: 0 } },
+    { vids: [v000, v001, v011, v010], normal: { x: -1, y: 0, z: 0 } },
+    { vids: [v100, v110, v111, v101], normal: { x: 1, y: 0, z: 0 } },
+    { vids: [v000, v010, v110, v100], normal: { x: 0, y: 0, z: -1 } },
+    { vids: [v001, v101, v111, v011], normal: { x: 0, y: 0, z: 1 } },
+  ];
+
+  const faceIds: GeometryId[] = [];
+  const edgeIds = new Set<GeometryId>();
+  const vertexIds = new Set<GeometryId>([v000, v100, v010, v110, v001, v101, v011, v111]);
+
+  for (const quad of quads) {
+    const edgeList: GeometryId[] = [];
+    const reversed: boolean[] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = quad.vids[i]!;
+      const b = quad.vids[(i + 1) % 4]!;
+      const e = uniqueEdge(doc, a, b);
+      edgeList.push(e.id);
+      reversed.push(e.vertexIds[0] !== a);
+      edgeIds.add(e.id);
+    }
+    const loop = { edgeIds: edgeList, reversed };
+    const pts = loopPositions(doc, loop);
+    let n = polygonNormal(pts);
+    if (dot(n, quad.normal) < 0) {
+      loop.edgeIds.reverse();
+      loop.reversed.reverse();
+      for (let j = 0; j < loop.reversed.length; j++) loop.reversed[j] = !loop.reversed[j];
+      n = { ...quad.normal };
+    } else {
+      n = { ...quad.normal };
+    }
+    const faceId = allocId(doc);
+    doc.faces.push({
+      id: faceId,
+      outer: loop,
+      holes: [],
+      normal: n,
+      origin: { ...pts[0]! },
+      role: 'face',
+    });
+    faceIds.push(faceId);
+  }
+
+  const bodyId = allocId(doc);
+  doc.bodies.push({
+    id: bodyId,
+    faceIds,
+    edgeIds: [...edgeIds],
+    vertexIds: [...vertexIds],
+    solid: true,
+    ...(material ? { material } : {}),
+  });
+  return bodyId;
+}
+
+function removeBodyTopology(doc: GeometryDocument, body: GeometryBody): void {
+  const faceIds = new Set(body.faceIds);
+  const regionIds = new Set(
+    doc.faces.filter(f => f.role === 'region' && f.parentFaceId && faceIds.has(f.parentFaceId)).map(f => f.id),
+  );
+  doc.faces = doc.faces.filter(f => !faceIds.has(f.id) && !regionIds.has(f.id));
+  doc.bodies = doc.bodies.filter(b => b.id !== body.id);
+
+  const usedEdges = new Set<GeometryId>();
+  const usedVerts = new Set<GeometryId>();
+  for (const f of doc.faces) {
+    for (const loop of [f.outer, ...f.holes]) {
+      for (const eid of loop.edgeIds) usedEdges.add(eid);
+    }
+  }
+  for (const b of doc.bodies) {
+    for (const eid of b.edgeIds) usedEdges.add(eid);
+    for (const vid of b.vertexIds) usedVerts.add(vid);
+  }
+  for (const eid of usedEdges) {
+    const e = edge(doc, eid);
+    if (e) { usedVerts.add(e.vertexIds[0]); usedVerts.add(e.vertexIds[1]); }
+  }
+  for (const c of doc.openContours) {
+    for (const eid of c.edgeIds) usedEdges.add(eid);
+    for (const vid of c.vertexIds) usedVerts.add(vid);
+  }
+  doc.edges = doc.edges.filter(e => usedEdges.has(e.id));
+  doc.vertices = doc.vertices.filter(v => usedVerts.has(v.id));
+}
+
+/**
+ * Axis-aligned through-cut of a geometry body (AABB halves). Replaces the body with two
+ * independent boxes so each half can be Drücken/Ziehen'd separately — geometry analogue of
+ * parametric `splitBody`.
+ */
+export function splitGeometryBody(
+  source: GeometryDocument,
+  bodyId: GeometryId,
+  axis: Vec3,
+  cutPoint: Vec3,
+): SplitBodyGeomResult {
+  const doc = cloneDocument(source);
+  const body = doc.bodies.find(b => b.id === bodyId);
+  if (!body) return fail('Körper nicht gefunden.');
+  const bounds = bodyBounds(doc, body);
+  const size = {
+    x: bounds.max.x - bounds.min.x,
+    y: bounds.max.y - bounds.min.y,
+    z: bounds.max.z - bounds.min.z,
+  };
+  if (size.x < 1 || size.y < 1 || size.z < 1) return fail('Der Körper ist zu dünn zum Teilen.');
+
+  const n = normalize(axis);
+  const candidates = [
+    { index: 0 as const, dir: { x: 1, y: 0, z: 0 }, min: bounds.min.x, max: bounds.max.x },
+    { index: 1 as const, dir: { x: 0, y: 1, z: 0 }, min: bounds.min.y, max: bounds.max.y },
+    { index: 2 as const, dir: { x: 0, y: 0, z: 1 }, min: bounds.min.z, max: bounds.max.z },
+  ];
+  const aligned = candidates.reduce((best, item) =>
+    (Math.abs(dot(n, item.dir)) > Math.abs(dot(n, best.dir)) ? item : best));
+  if (Math.abs(dot(n, aligned.dir)) < 0.9) {
+    return fail('Die Teilung muss entlang einer Achse liegen.');
+  }
+  const extent = aligned.max - aligned.min;
+  if (extent < 2) return fail('Der Körper ist zu dünn zum Teilen.');
+  const tCut = dot(cutPoint, aligned.dir);
+  const cut = Math.min(aligned.max - 1, Math.max(aligned.min + 1, tCut));
+  if (cut - aligned.min < 1 || aligned.max - cut < 1) {
+    return fail('Beide Teile müssen mindestens 1 mm dick sein.');
+  }
+
+  const material = body.material;
+  removeBodyTopology(doc, body);
+
+  const minA = { ...bounds.min };
+  const maxA = { ...bounds.max };
+  const minB = { ...bounds.min };
+  const maxB = { ...bounds.max };
+  if (aligned.index === 0) { maxA.x = cut; minB.x = cut; }
+  else if (aligned.index === 1) { maxA.y = cut; minB.y = cut; }
+  else { maxA.z = cut; minB.z = cut; }
+
+  const idA = addAabbBoxBody(doc, minA, maxA, material);
+  const idB = addAabbBoxBody(doc, minB, maxB, material);
+  const check = documentValid(doc);
+  if (!check.ok) return fail(check.message);
+  return { ok: true, document: doc, bodyIds: [idA, idB] };
 }
