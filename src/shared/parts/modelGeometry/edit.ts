@@ -487,7 +487,31 @@ export function pushPullBodyFace(source: GeometryDocument, faceId: GeometryId, d
   if (!f || f.role !== 'face') return fail('Fläche nicht gefunden.');
   const body = doc.bodies.find(b => b.faceIds.includes(faceId));
   if (!body) return fail('Die Fläche gehört zu keinem Körper.');
-  const delta = scale(normalize(f.normal), distance);
+  const normal = normalize(f.normal);
+  const allVerts = body.vertexIds
+    .map(id => vertex(doc, id)?.position)
+    .filter((p): p is Vec3 => !!p);
+  if (!allVerts.length) return fail('Körper ist leer.');
+  const levels = allVerts.map(p => dot(p, normal));
+  const minLevel = Math.min(...levels);
+  const maxLevel = Math.max(...levels);
+  const faceBase = loopVertexIds(doc, f.outer)
+    .map(id => vertex(doc, id)?.position)
+    .filter((p): p is Vec3 => !!p);
+  const faceLevel = faceBase.reduce((sum, p) => sum + dot(p, normal), 0) / Math.max(1, faceBase.length);
+  const outerFace = Math.abs(faceLevel - minLevel) <= PLAN_EPS || Math.abs(faceLevel - maxLevel) <= PLAN_EPS;
+
+  // Inner walls may move, but only until they touch the outer skin (no CSG topological remesh).
+  let usedDistance = distance;
+  if (!outerFace) {
+    const next = faceLevel + distance;
+    const clamped = Math.min(maxLevel - 1, Math.max(minLevel + 1, next));
+    usedDistance = clamped - faceLevel;
+    if (Math.abs(usedDistance) < EPS) {
+      return fail('Die Innenfläche liegt bereits an der Außenwand.');
+    }
+  }
+  const delta = scale(normal, usedDistance);
   const moved = new Set<GeometryId>();
   for (const loop of [f.outer, ...f.holes]) {
     for (const id of loopVertexIds(doc, loop)) {
@@ -495,6 +519,22 @@ export function pushPullBodyFace(source: GeometryDocument, faceId: GeometryId, d
       moved.add(id);
       const v = vertex(doc, id);
       if (v) v.position = add(v.position, delta);
+    }
+  }
+  // Moving an outer wall drags same-direction inner opening walls with it.
+  if (outerFace) {
+    for (const other of bodyFaces(doc, body)) {
+      if (other.id === f.id || dot(other.normal, normal) <= 0.9) continue;
+      const points = loopPositions(doc, other.outer);
+      if (!points.length) continue;
+      const level = points.reduce((sum, p) => sum + dot(p, normal), 0) / points.length;
+      if (level <= minLevel + PLAN_EPS || level >= maxLevel - PLAN_EPS) continue;
+      for (const id of loopVertexIds(doc, other.outer)) {
+        if (moved.has(id)) continue;
+        moved.add(id);
+        const v = vertex(doc, id);
+        if (v) v.position = add(v.position, delta);
+      }
     }
   }
   refreshFacePlanes(doc, body);
@@ -868,6 +908,41 @@ function oppositeFace(doc: GeometryDocument, body: GeometryBody, region: Geometr
   return bodyFaces(doc, body).find(f => f.id !== region.parentFaceId && dot(f.normal, n) < -0.9);
 }
 
+function regionTouchesOuterBoundary(doc: GeometryDocument, host: GeometryFace, region: GeometryFace, eps = PLAN_EPS): boolean {
+  const outer = loopPositions(doc, host.outer);
+  const ring = loopPositions(doc, region.outer);
+  if (outer.length < 2 || ring.length < 2) return true;
+  for (const p of ring) {
+    for (let i = 0; i < outer.length; i++) {
+      const a = outer[i]!;
+      const b = outer[(i + 1) % outer.length]!;
+      if (distancePointToSegment(p, a, b) <= eps) return true;
+    }
+  }
+  return false;
+}
+
+/** Rebuild body edge/vertex ownership from its current faces (incl. holes). */
+function syncBodyTopology(doc: GeometryDocument, body: GeometryBody): void {
+  const edgeIds = new Set<GeometryId>();
+  const vertexIds = new Set<GeometryId>();
+  for (const faceId of body.faceIds) {
+    const f = face(doc, faceId);
+    if (!f) continue;
+    for (const loop of [f.outer, ...f.holes]) {
+      for (const eid of loop.edgeIds) {
+        edgeIds.add(eid);
+        const e = edge(doc, eid);
+        if (!e) continue;
+        vertexIds.add(e.vertexIds[0]);
+        vertexIds.add(e.vertexIds[1]);
+      }
+    }
+  }
+  body.edgeIds = [...edgeIds];
+  body.vertexIds = [...vertexIds];
+}
+
 /**
  * Push or pull a region. Negative depth into the solid: through-cut when the depth reaches the
  * opposite face (within 0.5 mm), otherwise a blind recess. Positive depth extrudes the region out.
@@ -879,6 +954,9 @@ export function pushPullRegion(source: GeometryDocument, regionId: GeometryId, d
   if (!region || region.role !== 'region' || !region.parentFaceId) return fail('Bereich nicht gefunden.');
   const host = face(doc, region.parentFaceId);
   if (!host) return fail('Trägerfläche nicht gefunden.');
+  if (!faceIsPlanar(doc, host)) {
+    return fail('Durchdrücken auf nicht-planaren Trägerflächen ist ohne CSG noch nicht unterstützt.');
+  }
   const body = doc.bodies.find(b => b.faceIds.includes(host.id));
   if (!body) return fail('Körper nicht gefunden.');
 
@@ -886,6 +964,13 @@ export function pushPullRegion(source: GeometryDocument, regionId: GeometryId, d
   const intoSolid = depth < 0;
   const absDepth = Math.abs(depth);
   const through = intoSolid && absDepth >= thickness - 0.5;
+  const opposite = through ? oppositeFace(doc, body, region) : undefined;
+  if (through && regionTouchesOuterBoundary(doc, host, region)) {
+    return fail('Durchdrücken bis zur Außenkante ist ohne CSG noch nicht unterstützt. Öffnung etwas nach innen versetzen.');
+  }
+  if (through && ((host.holes.length > 0) || (opposite?.holes.length ?? 0) > 0)) {
+    return fail('Mehrere Durchdrücke auf demselben Körper sind ohne CSG noch nicht unterstützt.');
+  }
 
   const holeLoop: GeometryFace['outer'] = {
     edgeIds: [...region.outer.edgeIds],
@@ -894,7 +979,9 @@ export function pushPullRegion(source: GeometryDocument, regionId: GeometryId, d
   host.holes.push(holeLoop);
 
   if (through) {
-    const opposite = oppositeFace(doc, body, region);
+    if (opposite && !faceIsPlanar(doc, opposite)) {
+      return fail('Durchdrücken auf nicht-planaren Gegenflächen ist ohne CSG noch nicht unterstützt.');
+    }
     if (opposite) {
       const regionPoints = loopPositions(doc, region.outer);
       const shift = scale(normalize(sub(opposite.origin, host.origin)), 1);
@@ -930,6 +1017,7 @@ export function pushPullRegion(source: GeometryDocument, regionId: GeometryId, d
     }
     // Region consumed.
     doc.faces = doc.faces.filter(f => f.id !== regionId);
+    syncBodyTopology(doc, body);
     const check = documentValid(doc);
     if (!check.ok) return fail(check.message);
     return { ok: true, document: doc, kind: 'through' };
@@ -970,6 +1058,7 @@ export function pushPullRegion(source: GeometryDocument, regionId: GeometryId, d
       body.faceIds.push(wallId);
     }
     doc.faces = doc.faces.filter(f => f.id !== regionId);
+    syncBodyTopology(doc, body);
     const check = documentValid(doc);
     if (!check.ok) return fail(check.message);
     return { ok: true, document: doc, kind: 'blind' };

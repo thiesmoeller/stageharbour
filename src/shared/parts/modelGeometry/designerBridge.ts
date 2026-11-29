@@ -12,6 +12,7 @@ import {
   bodyBounds, drawClosedOutline, drawOnFace, extrudeFace, extrudeNewBodyFromFace, moveGeometryBodies,
   pushPullBodyFace, pushPullRegion, removeGeometryBodies, rotateGeometryBodies, splitFaceByPolyline, splitGeometryBody,
 } from './edit.js';
+import { triangulateGeometryFace } from './placement.js';
 import { loopPositions } from './validate.js';
 
 /** True when the part is authored as editable geometry (ADR 0014), not formula bodies. */
@@ -443,12 +444,11 @@ export function geometryPickSolids(definition: PartDefinition): {
   }[] = [];
   for (const face of doc.faces) {
     if (face.role !== 'face' && face.role !== 'region') continue;
-    const points = loopPositions(doc, face.outer);
-    if (points.length < 3) continue;
+    const tri = triangulateGeometryFace(doc, face);
+    if (tri.positions.length < 3 || tri.indices.length < 3) continue;
     const positions: number[] = [];
-    for (const p of points) positions.push(p.x, p.y, p.z);
-    const indices: number[] = [];
-    for (let i = 1; i < points.length - 1; i++) indices.push(0, i, i + 1);
+    for (const p of tri.positions) positions.push(p.x, p.y, p.z);
+    const indices = [...tri.indices];
     const parentBody = face.role === 'region' && face.parentFaceId
       ? bodyByFace.get(face.parentFaceId)
       : bodyByFace.get(face.id);

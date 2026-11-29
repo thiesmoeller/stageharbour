@@ -5,7 +5,7 @@ import { createPartContext } from '../src/shared/parts/definition.js';
 import { handleForGeometryFace, handleForPick } from '../src/shared/parts/handles.js';
 import {
   addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceBoundaryCandidates,
-  geometryFaceLoop, geometryHandles, geometryInferenceCandidates, imprintGeometryOutline,
+  geometryFaceLoop, geometryHandles, geometryInferenceCandidates, geometryPickSolids, imprintGeometryOutline,
   moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection, setGeometryBodyMaterial,
   splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
 } from '../src/shared/parts/modelGeometry/designerBridge.js';
@@ -165,6 +165,50 @@ test('polygon on a body face then push through cuts a hole', () => {
     if (x > -80 && x < 80 && z > -60 && z < 60) insideHole++;
   }
   assert.equal(insideHole, 0, 'hole must be empty on the top face');
+});
+
+test('geometry pick solids ignore hole interiors (hover does not light the removed patch)', () => {
+  let definition = newPartDefinition(fixtureId(1420), []);
+  const drawn = addGeometryRect(definition, {
+    corner: { x: -500, y: 0, z: -400 },
+    opposite: { x: 500, y: 0, z: 400 },
+    u: { x: 1, y: 0, z: 0 },
+    normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(drawn.ok);
+  definition = drawn.definition;
+  const slab = pushPullGeometryFace(definition, geometryHandles(definition)[0]!, 18);
+  assert.ok(slab.ok);
+  definition = slab.definition;
+  const top = geometryHandles(definition).find(h => Math.abs(h.axis.y - 1) < 1e-3)!;
+  const hostFaceId = top.name.slice('face:'.length);
+  const imprint = imprintGeometryOutline(definition, {
+    hostFaceId,
+    points: [
+      { x: -80, y: 18, z: -60 },
+      { x: 80, y: 18, z: -60 },
+      { x: 80, y: 18, z: 60 },
+      { x: -80, y: 18, z: 60 },
+    ],
+  });
+  assert.ok(imprint.ok);
+  const cut = pushPullGeometryFace(imprint.definition, geometryHandles(imprint.definition).find(h => h.name === `face:${imprint.key}`)!, 18);
+  assert.ok(cut.ok);
+  definition = cut.definition;
+
+  const hostPick = geometryPickSolids(definition).find(pick => pick.faceId === hostFaceId);
+  assert.ok(hostPick, 'host pick mesh exists');
+  let insideHole = 0;
+  for (let i = 0; i < hostPick.indices.length; i += 3) {
+    const a = hostPick.indices[i]! * 3;
+    const b = hostPick.indices[i + 1]! * 3;
+    const c = hostPick.indices[i + 2]! * 3;
+    const x = (hostPick.positions[a]! + hostPick.positions[b]! + hostPick.positions[c]!) / 3;
+    const y = (hostPick.positions[a + 1]! + hostPick.positions[b + 1]! + hostPick.positions[c + 1]!) / 3;
+    const z = (hostPick.positions[a + 2]! + hostPick.positions[b + 2]! + hostPick.positions[c + 2]!) / 3;
+    if (Math.abs(y - 18) <= 0.5 && x > -80 && x < 80 && z > -60 && z < 60) insideHole++;
+  }
+  assert.equal(insideHole, 0, 'pick triangles must not cover the cutout');
 });
 
 test('centred opening pick prefers the region handle over the host face', () => {

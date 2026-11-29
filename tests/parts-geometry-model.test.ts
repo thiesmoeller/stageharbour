@@ -17,8 +17,11 @@ import {
   drawOnFace,
   emptyGeometryDocument,
   extrudeFace,
+  moveGeometryBodies,
+  pushPullBodyFace,
   moveEdge,
   moveVertex,
+  loopPositions,
   parseGeometryDocument,
   placementOf,
   pushPullRegion,
@@ -172,9 +175,9 @@ test('ADR 0014: tapered plywood with through-opening, placement and invalid drag
     { x: -600, y: 18, z: 50 },
   ]));
   doc = notchDraw.document;
-  const notch = ok(pushPullRegion(doc, notchDraw.regionId, -18));
-  doc = notch.document;
-  assert.equal(notch.kind, 'through');
+  const notch = pushPullRegion(doc, notchDraw.regionId, -18);
+  assert.equal(notch.ok, false);
+  if (!notch.ok) assert.match(notch.message, /ohne CSG/i);
 
   // Unfinished open contour can coexist with a valid solid.
   const open = ok(drawClosedOutline(doc, {
@@ -365,4 +368,178 @@ test('splitGeometryBody cuts an extruded box into two independent bodies', () =>
   }).sort((a, b) => a - b);
   assert.ok(Math.abs(widths[0]! - 150) < 1e-3);
   assert.ok(Math.abs(widths[1]! - 250) < 1e-3);
+});
+
+test('through-cut touching the outer boundary is refused (no CSG notch-through yet)', () => {
+  const drawn = ok(drawClosedOutline(emptyGeometryDocument(), {
+    plane: FLOOR,
+    points: [
+      { x: -300, y: 0, z: -200 },
+      { x: 300, y: 0, z: -200 },
+      { x: 300, y: 0, z: 200 },
+      { x: -300, y: 0, z: 200 },
+    ],
+  }));
+  let doc = ok(extrudeFace(drawn.document, drawn.faceId!, 18)).document;
+  const top = bodyFaces(doc, bodyOf(doc)).find(face => face.normal.y > 0.9)!;
+  const notch = ok(drawOnFace(doc, top.id, [
+    { x: -300, y: 18, z: -40 },
+    { x: -220, y: 18, z: -40 },
+    { x: -220, y: 18, z: 40 },
+    { x: -300, y: 18, z: 40 },
+  ]));
+  doc = notch.document;
+  const cut = pushPullRegion(doc, notch.regionId, -18);
+  assert.equal(cut.ok, false);
+  if (!cut.ok) assert.match(cut.message, /ohne CSG/i);
+});
+
+test('pushing an inner opening wall is clamped to the outer skin (no breakage)', () => {
+  const drawn = ok(drawClosedOutline(emptyGeometryDocument(), {
+    plane: FLOOR,
+    points: [
+      { x: -300, y: 0, z: -200 },
+      { x: 300, y: 0, z: -200 },
+      { x: 300, y: 0, z: 200 },
+      { x: -300, y: 0, z: 200 },
+    ],
+  }));
+  let doc = ok(extrudeFace(drawn.document, drawn.faceId!, 18)).document;
+  const top = bodyFaces(doc, bodyOf(doc)).find(face => face.normal.y > 0.9)!;
+  const opening = ok(drawOnFace(doc, top.id, [
+    { x: -80, y: 18, z: -60 },
+    { x: 80, y: 18, z: -60 },
+    { x: 80, y: 18, z: 60 },
+    { x: -80, y: 18, z: 60 },
+  ]));
+  doc = ok(pushPullRegion(opening.document, opening.regionId, -18)).document;
+  const side = bodyFaces(doc, bodyOf(doc)).find(face => {
+    const pts = loopPositions(doc, face.outer);
+    return Math.abs(face.normal.y) < 0.2 && pts.some(p => Math.abs(p.x - 80) < 1 || Math.abs(p.x + 80) < 1);
+  });
+  assert.ok(side, 'inner opening wall face');
+  const pushed = ok(pushPullBodyFace(doc, side.id, 20));
+  doc = pushed.document;
+  const body = bodyOf(doc);
+  const normal = side.normal;
+  const levelOf = (faceId: string) => {
+    const f = doc.faces.find(item => item.id === faceId)!;
+    const pts = loopPositions(doc, f.outer);
+    return pts.reduce((sum, p) => sum + (p.x * normal.x + p.y * normal.y + p.z * normal.z), 0) / pts.length;
+  };
+  const levels = body.faceIds.map(levelOf);
+  const max = Math.max(...levels);
+  const min = Math.min(...levels);
+  const movedLevel = levelOf(side.id);
+  assert.ok(movedLevel <= max + 1e-6 && movedLevel >= min - 1e-6, 'inner wall stays within body shell');
+  assert.ok(documentValid(doc).ok);
+});
+
+test('second through-cut from the opposite side is refused without CSG', () => {
+  const drawn = ok(drawClosedOutline(emptyGeometryDocument(), {
+    plane: FLOOR,
+    points: [
+      { x: -300, y: 0, z: -200 },
+      { x: 300, y: 0, z: -200 },
+      { x: 300, y: 0, z: 200 },
+      { x: -300, y: 0, z: 200 },
+    ],
+  }));
+  let doc = ok(extrudeFace(drawn.document, drawn.faceId!, 18)).document;
+  const top = bodyFaces(doc, bodyOf(doc)).find(face => face.normal.y > 0.9)!;
+  const first = ok(drawOnFace(doc, top.id, [
+    { x: -80, y: 18, z: -60 },
+    { x: 80, y: 18, z: -60 },
+    { x: 80, y: 18, z: 60 },
+    { x: -80, y: 18, z: 60 },
+  ]));
+  doc = ok(pushPullRegion(first.document, first.regionId, -18)).document;
+  const bottom = bodyFaces(doc, bodyOf(doc)).find(face => face.normal.y < -0.9)!;
+  const second = ok(drawOnFace(doc, bottom.id, [
+    { x: -40, y: 0, z: -30 },
+    { x: 40, y: 0, z: -30 },
+    { x: 40, y: 0, z: 30 },
+    { x: -40, y: 0, z: 30 },
+  ]));
+  const cut = pushPullRegion(second.document, second.regionId, -18);
+  assert.equal(cut.ok, false);
+  if (!cut.ok) assert.match(cut.message, /Mehrere Durchdrücke|ohne CSG/i);
+});
+
+test('moving an outer wall also moves same-direction inner opening walls', () => {
+  const drawn = ok(drawClosedOutline(emptyGeometryDocument(), {
+    plane: FLOOR,
+    points: [
+      { x: -300, y: 0, z: -200 },
+      { x: 300, y: 0, z: -200 },
+      { x: 300, y: 0, z: 200 },
+      { x: -300, y: 0, z: 200 },
+    ],
+  }));
+  let doc = ok(extrudeFace(drawn.document, drawn.faceId!, 18)).document;
+  const top = bodyFaces(doc, bodyOf(doc)).find(face => face.normal.y > 0.9)!;
+  const first = ok(drawOnFace(doc, top.id, [
+    { x: -80, y: 18, z: -60 },
+    { x: 80, y: 18, z: -60 },
+    { x: 80, y: 18, z: 60 },
+    { x: -80, y: 18, z: 60 },
+  ]));
+  doc = ok(pushPullRegion(first.document, first.regionId, -18)).document;
+
+  const rightOuter = bodyFaces(doc, bodyOf(doc)).find(face => {
+    const pts = loopPositions(doc, face.outer);
+    const onOuter = pts.every(p => Math.abs(p.x - 300) < 1e-6);
+    return onOuter && face.normal.x > 0.9;
+  });
+  const rightInner = bodyFaces(doc, bodyOf(doc)).find(face => {
+    const pts = loopPositions(doc, face.outer);
+    const onInner = pts.every(p => Math.abs(p.x - 80) < 1e-6);
+    return onInner && face.normal.x > 0.9;
+  });
+  assert.ok(rightOuter && rightInner, 'outer and matching inner x+ walls');
+  const innerBefore = loopPositions(doc, rightInner.outer).map(p => p.x);
+  doc = ok(pushPullBodyFace(doc, rightOuter.id, 40)).document;
+  const movedInner = doc.faces.find(f => f.id === rightInner.id)!;
+  const innerAfter = loopPositions(doc, movedInner.outer).map(p => p.x);
+  for (let i = 0; i < innerBefore.length; i++) assert.ok(Math.abs((innerAfter[i]! - innerBefore[i]!) - 40) < 1e-6);
+});
+
+test('region cuts keep body topology complete so moving the body carries the cutout walls', () => {
+  let doc = emptyGeometryDocument();
+  const drawn = ok(drawClosedOutline(doc, {
+    plane: FLOOR,
+    points: [
+      { x: -300, y: 0, z: -200 },
+      { x: 300, y: 0, z: -200 },
+      { x: 300, y: 0, z: 200 },
+      { x: -300, y: 0, z: 200 },
+    ],
+  }));
+  doc = ok(extrudeFace(drawn.document, drawn.faceId!, 18)).document;
+  const body = bodyOf(doc);
+  const top = bodyFaces(doc, body).find(face => face.normal.y > 0.9)!;
+  const imprint = ok(drawOnFace(doc, top.id, [
+    { x: -80, y: 18, z: -60 },
+    { x: 80, y: 18, z: -60 },
+    { x: 80, y: 18, z: 60 },
+    { x: -80, y: 18, z: 60 },
+  ]));
+  doc = ok(pushPullRegion(imprint.document, imprint.regionId, -18)).document;
+  const moved = ok(moveGeometryBodies(doc, [body.id], { x: 25, y: 10, z: -15 })).document;
+  const movedBody = moved.bodies.find(item => item.id === body.id)!;
+
+  const usedVerts = new Set<string>();
+  for (const faceId of movedBody.faceIds) {
+    const f = moved.faces.find(item => item.id === faceId)!;
+    for (const loop of [f.outer, ...f.holes]) {
+      for (const eid of loop.edgeIds) {
+        const e = moved.edges.find(item => item.id === eid)!;
+        usedVerts.add(e.vertexIds[0]);
+        usedVerts.add(e.vertexIds[1]);
+      }
+    }
+  }
+  for (const id of usedVerts) {
+    assert.ok(movedBody.vertexIds.includes(id), `body misses moved vertex ${id}`);
+  }
 });

@@ -168,10 +168,13 @@ function boundedOpeningFormulas(
     return { x: keys.left, y: keys.sill, width: keys.width, height: keys.height };
   }
   const outline = body.outline;
-  const left = `max(1, min(${keys.left} - ${grouped(outline.x)}, ${grouped(outline.width)} - 2))`;
-  const sill = `max(1, min(${keys.sill} - ${grouped(outline.y)}, ${grouped(outline.height)} - 2))`;
+  // Flush left/bottom like a door (sill/left may be 0). A full-width band that is not a floor
+  // notch would split the plate, so width keeps 1 mm when sill > 0; floor notches may span width.
+  const left = `max(0, min(${keys.left} - ${grouped(outline.x)}, ${grouped(outline.width)} - 1))`;
+  const sill = `max(0, min(${keys.sill} - ${grouped(outline.y)}, ${grouped(outline.height)} - 1))`;
   const height = `max(1, min(${keys.height}, ${grouped(outline.height)} - (${sill}) - 1))`;
-  const widthLimits = `${grouped(outline.width)} - (${left}) - 1${shape === 'arch' ? `, 2 * (${height})` : ''}`;
+  const widthPad = `if((${sill}) > 0, 1, 0)`;
+  const widthLimits = `${grouped(outline.width)} - (${left}) - (${widthPad})${shape === 'arch' ? `, 2 * (${height})` : ''}`;
   return {
     x: `${grouped(outline.x)} + (${left})`,
     y: `${grouped(outline.y)} + (${sill})`,

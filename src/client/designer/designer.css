@@ -280,6 +280,9 @@
 .snap-marker > .snap-label { position: absolute; left: 10px; top: -16px; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600; white-space: nowrap; background: rgba(255, 255, 255, .92); border: 1px solid #8d99a1; color: inherit; }
 .snap-marker.snap-endpoint > i, .snap-marker.snap-endpoint > .snap-label { border-color: #2f9e44; }
 .snap-marker.snap-endpoint { color: #1f6f2f; }
+.snap-marker.snap-close > i { width: 12px; height: 12px; border-width: 2px; border-color: #2f9e44; box-shadow: 0 0 0 3px rgba(47, 158, 68, .25); }
+.snap-marker.snap-close > .snap-label { border-color: #2f9e44; }
+.snap-marker.snap-close { color: #1f6f2f; }
 .snap-marker.snap-midpoint > i { border-radius: 50%; border-color: #2f6fd6; }
 .snap-marker.snap-midpoint > .snap-label { border-color: #2f6fd6; }
 .snap-marker.snap-midpoint { color: #1f4f9e; }

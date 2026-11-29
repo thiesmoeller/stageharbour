@@ -149,6 +149,34 @@ export function outlinePushThrough(
   return { ok: true, key, hostBody: placed.host.body, definition: index < 0 ? opened : removeBody(opened, index) };
 }
 
+/**
+ * Axis-aligned rectangle from a closed loop (Rechteck / push-through outline).
+ * Irregular polygons stay literal; rectangles become parametric so B/H still validate.
+ */
+export function axisAlignedOpeningBox(points: readonly Vec2[], eps = 0.5): Box | undefined {
+  if (points.length < 4) return undefined;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const point of points) {
+    minX = Math.min(minX, point.x);
+    maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y);
+    maxY = Math.max(maxY, point.y);
+  }
+  const width = maxX - minX;
+  const height = maxY - minY;
+  if (!(width >= 1) || !(height >= 1)) return undefined;
+  const onCorner = (point: Vec2) => (
+    (Math.abs(point.x - minX) <= eps || Math.abs(point.x - maxX) <= eps)
+    && (Math.abs(point.y - minY) <= eps || Math.abs(point.y - maxY) <= eps)
+  );
+  const onBoundary = (point: Vec2) => (
+    Math.abs(point.x - minX) <= eps || Math.abs(point.x - maxX) <= eps
+    || Math.abs(point.y - minY) <= eps || Math.abs(point.y - maxY) <= eps
+  );
+  if (!points.every(onBoundary) || points.filter(onCorner).length < 4) return undefined;
+  return { x: minX, y: minY, width, height };
+}
+
 /** Writes one opening (hole formulas and parameter group) into the definition. */
 export function writeOpening(
   definition: PartDefinition,
@@ -160,9 +188,13 @@ export function writeOpening(
   const body = definition.bodies.find(candidate => candidate.key === bodyKey);
   const existing = body?.kind === 'sheet' && body.holes?.some(hole => hole.key === key);
   const when = existing ? undefined : openingVariantCondition(definition, activeVariant);
-  const next = upsertOpening(definition, bodyKey, openingInput(key, geometry, when));
-  // Polygon outlines cannot yet express parameter-safe inset formulas, so keep their rectangular openings fixed temporarily.
-  return geometry.shape !== 'polygon' && body?.kind === 'sheet' && body.outline.shape === 'polygon'
+  const rectFromPolygon = geometry.shape === 'polygon' ? axisAlignedOpeningBox(geometry.points) : undefined;
+  const effective: OpeningGeometry = rectFromPolygon
+    ? { shape: 'rect', box: rectFromPolygon }
+    : geometry;
+  const next = upsertOpening(definition, bodyKey, openingInput(key, effective, when));
+  // Polygon sheet outlines cannot yet express parameter-safe inset formulas; pin rect openings.
+  return effective.shape !== 'polygon' && body?.kind === 'sheet' && body.outline.shape === 'polygon'
     ? pinOpeningRanges(next, key)
     : next;
 }

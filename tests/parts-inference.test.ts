@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPartContext, type PartDefinition } from '../src/shared/parts/definition.js';
 import {
-  AXIS_COLORS, angleAbout, axisOf, inferenceCandidates, snapAlongAxis, snapAngle, snapPoint, type Ray,
+  AXIS_COLORS, angleAbout, axisOf, closeToLoopStart, inferenceCandidates, sketchCornerPoints,
+  sketchLoopCandidates, snapAlongAxis, snapAngle, snapPoint, type Ray,
 } from '../src/shared/parts/inference.js';
 import { add, dot, normalize, quatAxes, scale, sub, type Vec3 } from '../src/shared/parts/math.js';
 import { resolvePart, solidVertices } from '../src/shared/parts/resolve.js';
-import { STARTER_MATERIALS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
+import { STARTER_MATERIALS, STARTER_PIPE_CLOTH_FLAT, STARTER_WALL } from '../src/shared/parts/starter/index.js';
 import { fixtureId } from './helpers/partsFixtures.js';
 
 const CONTEXT = createPartContext({ materials: STARTER_MATERIALS });
@@ -179,4 +180,127 @@ test('rotate lever snaps project off-plane midpoints onto the rotation plane', (
   assert.equal(snap?.kind, 'midpoint');
   assert.deepEqual(snap?.point, { x: 200, y: 100, z: 0 });
   assert.equal(snap?.label, 'Mittelpunkt');
+});
+
+test('alignWith pulls onto an earlier loop point’s axis (same height / from-point)', () => {
+  const empty = { points: [], edges: [] };
+  const last = { x: 0, y: 0, z: 0 };
+  const earlier = { x: 0, y: 200, z: 0 };
+  const plane = { origin: last, normal: { x: 0, y: 0, z: 1 } };
+  // Far from last’s axes, but near the horizontal through `earlier` (same height).
+  const snap = snapPoint({
+    candidates: empty,
+    ray: rayTo({ x: 300, y: 201, z: 0 }),
+    from: last,
+    alignWith: [earlier],
+    plane,
+    constrainToPlane: true,
+    tolerance: 10,
+  });
+  assert.equal(snap?.kind, 'axis');
+  assert.equal(snap?.axis, 'x');
+  assert.deepEqual(snap?.point, { x: 300, y: 200, z: 0 });
+  const without = snapPoint({
+    candidates: empty,
+    ray: rayTo({ x: 300, y: 201, z: 0 }),
+    from: last,
+    plane,
+    constrainToPlane: true,
+    tolerance: 10,
+  });
+  assert.notEqual(without?.kind, 'axis', 'without alignWith the pointer stays off that height');
+});
+
+test('sketchLoopCandidates expose prior corners only — no own edges that steal a return stroke', () => {
+  const points = [
+    { x: 0, y: 0, z: 0 },
+    { x: 100, y: 0, z: 0 },
+    { x: 100, y: 50, z: 0 },
+  ];
+  const loop = sketchLoopCandidates(points);
+  assert.equal(loop.points.length, 3);
+  assert.ok(loop.points.every(point => point.kind === 'endpoint'));
+  assert.deepEqual(loop.edges, []);
+});
+
+test('sketchCornerPoints skip arc tessellation samples between clicks', () => {
+  const start = { x: 0, y: 0, z: 0 };
+  const spring = { x: 0, y: 800, z: 0 };
+  const arc = [
+    { x: 50, y: 850, z: 0 },
+    { x: 100, y: 880, z: 0 },
+    { x: 200, y: 800, z: 0 },
+  ];
+  const points = [start, spring, ...arc];
+  assert.deepEqual(sketchCornerPoints(points, [1, 3]), [start, spring, arc[2]]);
+});
+
+test('return stroke keeps vertical axis despite a parallel outbound sketch edge nearby', () => {
+  // Up at x=0, arc to x=200, then down from (200,800) — outbound edge must not yank the axis.
+  const from = { x: 200, y: 800, z: 0 };
+  const snap = snapPoint({
+    candidates: {
+      points: [],
+      edges: [{ a: { x: 0, y: 0, z: 0 }, b: { x: 0, y: 800, z: 0 }, solid: '' }],
+    },
+    ray: { origin: { x: 201, y: 400, z: -1000 }, direction: { x: 0, y: 0, z: 1 } },
+    from,
+    plane: { origin: from, normal: { x: 0, y: 0, z: 1 } },
+    constrainToPlane: true,
+    tolerance: 30,
+  });
+  assert.equal(snap?.kind, 'axis');
+  assert.equal(snap?.axis, 'y');
+  assert.deepEqual(snap?.point, { x: 200, y: 400, z: 0 });
+});
+
+test('closeToLoopStart matches the click-to-close pixel radius', () => {
+  assert.equal(closeToLoopStart({ x: 100, y: 100 }, { x: 105, y: 103 }, 10), true);
+  assert.equal(closeToLoopStart({ x: 100, y: 100 }, { x: 120, y: 100 }, 10), false);
+});
+
+test('preferSolid keeps the drawn-on sheet edge over a neighbouring stile midpoint', () => {
+  const wall = resolvePart(STARTER_PIPE_CLOTH_FLAT, { values: { B: 2000, H: 2400 } }, CONTEXT);
+  const stoff = wall.solids.find(solid => solid.body === 'stoff');
+  assert.ok(stoff && stoff.kind === 'sheet');
+  const z = stoff.origin.z;
+  const plane = { origin: { x: 0, y: 0, z }, normal: { x: 0, y: 0, z: 1 } };
+  const target = { x: 992, y: 1200, z };
+  const open = {
+    candidates: inferenceCandidates(wall),
+    ray: rayTo(target, { x: 0, y: 1200, z: z - 3000 }),
+    from: { x: 0, y: 1200, z },
+    plane,
+    constrainToPlane: true,
+    nearPlaneMm: 40,
+    tolerance: 15,
+    hit: { point: target, normal: { x: 0, y: 0, z: 1 }, solid: 'stoff' },
+  };
+  const stolen = snapPoint(open);
+  assert.notEqual(stolen?.solid, 'stoff', 'without preferSolid a stile midpoint can yank the point');
+  const kept = snapPoint({ ...open, preferSolid: 'stoff' });
+  assert.equal(kept?.solid, 'stoff');
+  assert.ok(kept?.kind === 'midpoint' || kept?.kind === 'edge');
+  assert.ok(Math.abs(kept!.point.x - 1000) < 1);
+});
+
+test('edges beat soft axes so a face edge under the pointer is Auf Kante', () => {
+  const from = { x: 0, y: 100, z: 0 };
+  const target = { x: 200, y: 100, z: 0 };
+  const edge = {
+    candidates: {
+      points: [],
+      edges: [{ a: { x: 200, y: 0, z: 0 }, b: { x: 200, y: 400, z: 0 }, solid: 'face' }],
+    },
+    // Ray almost on the edge; soft X-axis through `from` is also nearby.
+    ray: { origin: { x: 196, y: 100, z: -1000 }, direction: { x: 0, y: 0, z: 1 } },
+    from,
+    plane: { origin: from, normal: { x: 0, y: 0, z: 1 } },
+    constrainToPlane: true,
+    tolerance: 10,
+  };
+  const snap = snapPoint(edge);
+  assert.equal(snap?.kind, 'edge');
+  assert.equal(snap?.label, 'Auf Kante');
+  assert.deepEqual(snap?.point, target);
 });

@@ -23,7 +23,8 @@ import {
   splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
 } from '../../../shared/parts/modelGeometry/designerBridge.js';
 import {
-  AXIS_COLORS, AXIS_VECTORS, angleAbout, axisOf, inferenceCandidates, pointOnAxis, rayPlane, snapAlongAxis, snapAngle, snapPoint,
+  AXIS_COLORS, AXIS_LABELS, AXIS_VECTORS, SNAP_LABELS, angleAbout, axisOf, closeToLoopStart, inferenceCandidates,
+  pointOnAxis, rayPlane, sketchCornerPoints, sketchLoopCandidates, snapAlongAxis, snapAngle, snapPoint,
   type AxisName, type InferenceCandidates, type Ray, type Snap,
 } from '../../../shared/parts/inference.js';
 import { add, boundsOf, cross, dot, length, normalize, quatAxes, rotate, scale, sub, type RigidTransform, type Vec3 } from '../../../shared/parts/math.js';
@@ -251,6 +252,8 @@ type Draw =
     kind: 'line'; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName;
     points: Vec3[]; segmentSizes: number[]; segment: 'line' | 'arc';
     arcEnd?: Vec3; arcCloses?: boolean; cursor?: Vec3; hostFaceId?: string; hostSheetBody?: string;
+    /** Soft axis under the pointer, or sticky after Umschalt (like Verschieben). */
+    axis?: AxisName; shiftLocked?: boolean;
   }
   | {
     kind: 'split'; body: string; axis: Vec3; index: 0 | 1 | 2; option: number; options: SplitAxisOption[];
@@ -690,6 +693,7 @@ function ModelScene(props: ModelCanvasProps & {
     const prev = hoverRef.current;
     if (
       prev.solid === next.solid
+      && prev.geometryFace === next.geometryFace
       && prev.locked === next.locked
       && prev.face?.side === next.face?.side
       && prev.face?.solid.id === next.face?.solid.id
@@ -1346,7 +1350,13 @@ function ModelScene(props: ModelCanvasProps & {
       label = { at: mid, text: `Schnitt ${formatMm(fromMin)} mm` };
       latest.current.onReadout({ label: 'Abstand', value: formatMm(fromMin) });
     }
-    if (snap?.axis && 'from' in sketch) lines.push({ points: [sketch.from, snap.point], color: AXIS_COLORS[snap.axis], width: 1.5 });
+    if (snap?.axis) {
+      const axisFrom = 'from' in sketch ? sketch.from
+        : sketch.kind === 'line' && sketch.points.length
+          ? sketch.points[sketch.points.length - 1]!
+          : undefined;
+      if (axisFrom) lines.push({ points: [axisFrom, snap.point], color: AXIS_COLORS[snap.axis], width: 1.5 });
+    }
     setOverlay({ snap, lines, label });
   }
 
@@ -1366,6 +1376,7 @@ function ModelScene(props: ModelCanvasProps & {
       cached?: InferenceCandidates,
       preferFaceId?: string,
       projectCandidates = false,
+      extra?: { loop?: readonly Vec3[]; alignWith?: readonly Vec3[]; preferSolid?: string },
     ) {
       const hit = pick(event.clientX, event.clientY, exclude);
       const constrainToPlane = !!plane;
@@ -1389,9 +1400,17 @@ function ModelScene(props: ModelCanvasProps & {
         // Face boundary first so midpoints/endpoints of the drawn-on face win ties.
         candidates = mergeInference(boundary, mergeInference(allGeo, candidates));
       }
+      if (extra?.loop?.length) candidates = mergeInference(sketchLoopCandidates(extra.loop), candidates);
       const locked = constrainToPlane || !!pendingPlaneLock.current;
+      const preferSolid = extra?.preferSolid
+        ?? (preferFaceId && current.definition.geometry
+          ? current.definition.geometry.bodies.find(body => body.faceIds.includes(preferFaceId))?.id
+          : undefined)
+        ?? hit.solid?.body;
       const snap = snapPoint({
         candidates, ray: hit.ray, tolerance, from, bypass: event.altKey,
+        ...(extra?.alignWith?.length ? { alignWith: extra.alignWith } : {}),
+        ...(preferSolid ? { preferSolid } : {}),
         ...(drawPlane ? { plane: drawPlane } : {}),
         ...(locked ? { constrainToPlane: true } : {}),
         ...(projectCandidates ? { projectCandidates: true } : {}),
@@ -1589,9 +1608,20 @@ function ModelScene(props: ModelCanvasProps & {
               : sketch && (sketch.kind === 'circle' || sketch.kind === 'ngon') ? sketch.centre
                 : undefined;
         const preferFace = sketch && 'hostFaceId' in sketch ? sketch.hostFaceId : undefined;
-        const { snap } = snapFor(event, from, plane, undefined, undefined, preferFace);
+        const hostSheet = sketch && 'hostSheetBody' in sketch ? sketch.hostSheetBody : undefined;
+        const lineExtras = sketch?.kind === 'line'
+          ? (() => {
+            const corners = sketchCornerPoints(sketch.points, sketch.segmentSizes);
+            return {
+              loop: corners,
+              alignWith: corners.length > 1 ? corners.slice(0, -1) : undefined,
+              ...(hostSheet ? { preferSolid: hostSheet } : {}),
+            };
+          })()
+          : hostSheet ? { preferSolid: hostSheet } : undefined;
+        let { snap } = snapFor(event, from, plane, undefined, undefined, preferFace, false, lineExtras);
         if (!snap) return;
-        const point = plane ? inPlane(snap.point, plane) : snap.point;
+        let point = plane ? inPlane(snap.point, plane) : snap.point;
         if (sketch?.kind === 'rect') {
           const v = cross(sketch.normal, sketch.u);
           const span = sub(point, sketch.anchor);
@@ -1602,8 +1632,45 @@ function ModelScene(props: ModelCanvasProps & {
           sketch.opposite = add(sketch.anchor, add(scale(sketch.u, locked.along), scale(v, locked.across)));
           sketch.square = locked.square;
           if (!locked.square) current.onStatus('Gegenecke klicken oder Maße eintippen, zum Beispiel 1200;600.');
-        } else if (sketch?.kind === 'line') sketch.cursor = point;
-        else if (sketch && (sketch.kind === 'circle' || sketch.kind === 'ngon')) sketch.cursor = point;
+        } else if (sketch?.kind === 'line') {
+          // Close-loop hover: highlight the start and snap the rubber band onto it.
+          if (
+            sketch.segment === 'line'
+            && sketch.points.length >= 3
+            && closeToLoopStart(
+              { x: event.clientX, y: event.clientY },
+              screenOf(sketch.points[0]!),
+              SNAP_PIXELS,
+            )
+          ) {
+            point = sketch.points[0]!;
+            snap = { point, kind: 'close', label: SNAP_LABELS.close };
+            sketch.axis = undefined;
+            sketch.shiftLocked = false;
+          } else {
+            // Umschalt locks the soft axis under the pointer (same as Verschieben).
+            if (event.shiftKey) {
+              if (snap.axis) { sketch.axis = snap.axis; sketch.shiftLocked = true; }
+            } else if (sketch.shiftLocked) {
+              sketch.axis = undefined;
+              sketch.shiftLocked = false;
+            } else {
+              sketch.axis = snap.axis;
+            }
+            if (sketch.axis && from && plane) {
+              point = inPlane(
+                pointOnAxis(rayAt(event.clientX, event.clientY).ray, from, AXIS_VECTORS[sketch.axis], 1, event.altKey),
+                plane,
+              );
+              snap = {
+                point, kind: 'axis',
+                label: sketch.shiftLocked ? `${AXIS_LABELS[sketch.axis]} · gesperrt` : AXIS_LABELS[sketch.axis],
+                axis: sketch.axis,
+              };
+            }
+          }
+          sketch.cursor = point;
+        } else if (sketch && (sketch.kind === 'circle' || sketch.kind === 'ngon')) sketch.cursor = point;
         else if (sketch && sketch.kind === 'tape' && !sketch.done) sketch.cursor = point;
         updateDrawOverlay(snap);
         return;
@@ -2032,7 +2099,12 @@ function ModelScene(props: ModelCanvasProps & {
           const lastPoint = sketch.points[sketch.points.length - 1]!;
           if (sketch.segment === 'arc' && sketch.arcEnd) {
             const mid = add(lastPoint, scale(sub(sketch.arcEnd, lastPoint), 0.5));
-            const { snap } = snapFor(event, mid, plane, undefined, undefined, sketch.hostFaceId);
+            const corners = sketchCornerPoints(sketch.points, sketch.segmentSizes);
+            const { snap } = snapFor(event, mid, plane, undefined, undefined, sketch.hostFaceId, false, {
+              loop: corners,
+              alignWith: corners.length > 1 ? corners.slice(0, -1) : undefined,
+              ...(sketch.hostSheetBody ? { preferSolid: sketch.hostSheetBody } : {}),
+            });
             const cursor = snap ? inPlane(snap.point, plane) : (sketch.cursor ?? mid);
             const { bulge, semicircle } = arcBulgeFromCursor(lastPoint, sketch.arcEnd, cursor, sketch.normal, SNAP_PIXELS * pixelMm(mid));
             const sample = arcSegmentPoints(lastPoint, sketch.arcEnd, bulge, sketch.normal, { semicircle });
@@ -2050,17 +2122,26 @@ function ModelScene(props: ModelCanvasProps & {
             updateDrawOverlay(snap);
             return;
           }
-          const first = screenOf(sketch.points[0]!);
-          const hitStart = Math.hypot(first.x - event.clientX, first.y - event.clientY) <= SNAP_PIXELS;
+          const hitStart = closeToLoopStart(
+            { x: event.clientX, y: event.clientY },
+            screenOf(sketch.points[0]!),
+            SNAP_PIXELS,
+          );
+          const corners = sketchCornerPoints(sketch.points, sketch.segmentSizes);
+          const lineExtras = {
+            loop: corners,
+            alignWith: corners.length > 1 ? corners.slice(0, -1) : undefined,
+            ...(sketch.hostSheetBody ? { preferSolid: sketch.hostSheetBody } : {}),
+          };
           if (sketch.segment === 'arc') {
             if (sketch.points.length >= 2 && hitStart) {
               sketch.arcEnd = sketch.points[0]!;
               sketch.arcCloses = true;
               current.onStatus('Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen.');
-              updateDrawOverlay();
+              updateDrawOverlay({ point: sketch.points[0]!, kind: 'close', label: SNAP_LABELS.close });
               return;
             }
-            const { snap } = snapFor(event, lastPoint, plane, undefined, undefined, sketch.hostFaceId);
+            const { snap } = snapFor(event, lastPoint, plane, undefined, undefined, sketch.hostFaceId, false, lineExtras);
             if (snap) {
               const point = inPlane(snap.point, plane);
               if (length(sub(point, lastPoint)) > 1e-3) {
@@ -2083,10 +2164,21 @@ function ModelScene(props: ModelCanvasProps & {
             undefined,
             undefined,
             sketch.hostFaceId,
+            false,
+            lineExtras,
           );
           if (snap) {
-            sketch.points.push(inPlane(snap.point, plane));
+            let point = inPlane(snap.point, plane);
+            if (sketch.axis) {
+              point = inPlane(
+                pointOnAxis(rayAt(event.clientX, event.clientY).ray, lastPoint, AXIS_VECTORS[sketch.axis], 1, event.altKey),
+                plane,
+              );
+            }
+            sketch.points.push(point);
             sketch.segmentSizes.push(1);
+            sketch.axis = undefined;
+            sketch.shiftLocked = false;
             // Edge-to-edge cut: second point on a face finishes the open split immediately.
             if (sketch.hostFaceId && sketch.points.length === 2 && usesEditableGeometry(current.definition)) {
               const trial = splitGeometryFaceByPolyline(current.definition, {
@@ -2120,10 +2212,10 @@ function ModelScene(props: ModelCanvasProps & {
           ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
-          ? 'Zweiten Punkt klicken (B = Bogen). Kante-zu-Kante teilt, schließen = Öffnung.'
+          ? 'Auf der Fläche: nächster Punkt (B = Bogen). Bleibt in der Flächenebene. Umschalt sperrt Achse. Kante-zu-Kante teilt, Schließen = Öffnung.'
           : sheetHost
-            ? 'Umriss auf der Platte: Punkte setzen (B = Bogen) und schließen. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
-          : 'Nächsten Punkt klicken (B = Bogen). Pfeiltasten sperren die Ebene. Schließen erzeugt die Fläche.');
+            ? 'Umriss auf der Platte: Punkte setzen (B = Bogen) und schließen. Umschalt sperrt Achse. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
+          : 'Nächster Punkt (B = Bogen). Pfeiltasten = Ebene, Umschalt = Achse. Zum Startpunkt = schließen.');
         updateDrawOverlay(snap);
         return;
       }

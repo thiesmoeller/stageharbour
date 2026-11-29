@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { STARTER_CONTEXT, STARTER_TABLE, STARTER_WALL } from '../src/shared/parts/starter/index.js';
+import { STARTER_CONTEXT, STARTER_PIPE_CLOTH_FLAT, STARTER_TABLE, STARTER_WALL } from '../src/shared/parts/starter/index.js';
 import { resolvePartConfiguration, type ResolvedSheet } from '../src/shared/parts/resolve.js';
 import { validateDefinition } from '../src/shared/parts/validate.js';
-import { deleteOpening, newOpeningKey, writeOpening } from '../src/client/designer/faceSketchView.js';
+import { axisAlignedOpeningBox, deleteOpening, newOpeningKey, writeOpening } from '../src/client/designer/faceSketchView.js';
 
 const resolveWall = (definition = STARTER_WALL, variant = 'plain') =>
   resolvePartConfiguration(definition, { variant }, STARTER_CONTEXT);
@@ -65,9 +65,37 @@ test('a hole drawn on the plain Wandelement is clamped and limited to that varia
   const hole = body?.kind === 'sheet' ? body.holes?.find(item => item.key === 'oeffnung') : undefined;
   assert.ok(hole?.shape === 'rect');
   assert.equal(hole?.when, '(shape == 0)');
-  assert.match(String(hole.x), /max\(1, min\(oeffnungLeft/);
+  assert.match(String(hole.x), /max\(0, min\(oeffnungLeft/);
   assert.deepEqual(validateDefinition(drawn, STARTER_CONTEXT).issues.filter(issue => issue.severity === 'error'), []);
   assert.equal(validateDefinition(drawn, STARTER_CONTEXT).ok, true);
   assert.deepEqual(wallSheet(drawn, 'plain').openings.map(item => item.key), ['oeffnung']);
   assert.deepEqual(wallSheet(drawn, 'window').openings.map(item => item.key), ['fenster']);
+});
+
+test('a notch that opens the Stoff face to the bottom edge validates across B/H', () => {
+  const drawn = writeOpening(STARTER_PIPE_CLOTH_FLAT, 'stoff', 'oeffnung', {
+    shape: 'rect', box: { x: -400, y: 0, width: 800, height: 900 },
+  });
+  const check = validateDefinition(drawn, STARTER_CONTEXT);
+  assert.deepEqual(check.issues.filter(issue => issue.severity === 'error'), []);
+  assert.equal(check.ok, true);
+  const resolved = resolvePartConfiguration(drawn, {}, STARTER_CONTEXT);
+  const stoff = resolved.solids.find((solid): solid is ResolvedSheet => solid.kind === 'sheet' && solid.body === 'stoff');
+  assert.equal(stoff?.openings[0]?.placement, 'edge');
+});
+
+test('an axis-aligned polygon push-through becomes a parametric rect opening', () => {
+  assert.deepEqual(
+    axisAlignedOpeningBox([{ x: -400, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 800 }, { x: -400, y: 800 }]),
+    { x: -400, y: 0, width: 800, height: 800 },
+  );
+  const drawn = writeOpening(STARTER_PIPE_CLOTH_FLAT, 'stoff', 'oeffnung', {
+    shape: 'polygon',
+    points: [{ x: -400, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 800 }, { x: -400, y: 800 }],
+  });
+  const hole = drawn.bodies.find(item => item.key === 'stoff');
+  assert.ok(hole?.kind === 'sheet');
+  assert.equal(hole.holes?.[0]?.shape, 'rect');
+  assert.ok(drawn.parameters.some(parameter => parameter.key === 'oeffnungB' && parameter.default === 800));
+  assert.equal(validateDefinition(drawn, STARTER_CONTEXT).ok, true);
 });

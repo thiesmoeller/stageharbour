@@ -8,12 +8,12 @@ import { solidVertices, type ResolvedPart, type ResolvedSolid } from './resolve.
  * Without a hit the point lies on the drawing plane, on a 1 mm grid. Alt bypasses all of it.
  */
 
-export type SnapKind = 'endpoint' | 'midpoint' | 'origin' | 'edge' | 'axis' | 'face' | 'grid' | 'free';
+export type SnapKind = 'endpoint' | 'midpoint' | 'origin' | 'edge' | 'axis' | 'face' | 'grid' | 'free' | 'close';
 export type AxisName = 'x' | 'y' | 'z';
 
 export const SNAP_LABELS: Readonly<Record<SnapKind, string>> = {
   endpoint: 'Endpunkt', midpoint: 'Mittelpunkt', origin: 'Ursprung', edge: 'Auf Kante',
-  axis: 'Auf Achse', face: 'Auf Fläche', grid: 'Raster', free: 'Frei',
+  axis: 'Auf Achse', face: 'Auf Fläche', grid: 'Raster', free: 'Frei', close: 'Schließen',
 };
 /** Red along X, green up (part Y), blue along Z. The stage is Y-up, so green is up. */
 export const AXIS_COLORS: Readonly<Record<AxisName, string>> = { x: '#d6322f', y: '#2f9e44', z: '#2f6fd6' };
@@ -128,6 +128,11 @@ export type SnapInput = {
   projectCandidates?: boolean;
   /** Start of the running operation, for axis locks. */
   from?: Vec3;
+  /**
+   * Extra origins whose world X/Y/Z axes also pull (SketchUp-style “from point” /
+   * same-height inference while drawing a polyline). Weaker than `from`.
+   */
+  alignWith?: readonly Vec3[];
   /** Snap radius in millimetres at the pointer's depth. */
   tolerance: number;
   grid?: number;
@@ -138,6 +143,11 @@ export type SnapInput = {
    * millimetres of the plane (the frame and gussets behind a plate) project onto it.
    */
   nearPlaneMm?: number;
+  /**
+   * Prefer corners/edges of this solid (the face/sheet under the drawing). Other
+   * bodies still snap, but lose ties — so a stile midpoint does not steal the plate edge.
+   */
+  preferSolid?: string;
 };
 
 const PRIORITY: Readonly<Record<InferencePoint['kind'], number>> = { endpoint: 0, origin: 0.1, midpoint: 0.2 };
@@ -173,60 +183,50 @@ export function snapPoint(input: SnapInput): Snap | undefined {
     if (near <= 0 || Math.abs(dot(sub(point, plane.origin), normalize(plane.normal))) > near) return undefined;
     return projectOntoPlane(point, plane);
   };
-  let bestPoint: { point: Vec3; candidate: InferencePoint; score: number } | undefined;
-  for (const candidate of input.candidates.points) {
-    const point = bringToPlane(candidate.point);
-    if (!point) continue;
-    const distance = rayDistance(ray, point);
-    if (distance > tolerance) continue;
-    // On-plane corners beat a frame or gusset that only projects onto the drawing plane.
-    const off = !locked || onDrawingPlane(candidate.point, plane) ? 0 : project ? 0.05 : 0.2;
-    const score = distance / tolerance + PRIORITY[candidate.kind] + off;
-    if (!bestPoint || score < bestPoint.score) bestPoint = { point, candidate, score };
-  }
+  const isPreferred = (solid: string | undefined) => {
+    if (!input.preferSolid) return true;
+    if (!solid) return false;
+    return solid === input.preferSolid || solid.startsWith(`${input.preferSolid}[`);
+  };
+  /** Prefer the drawn-on solid when it has a hit; otherwise allow frame/gusset snaps. */
+  const pickPoints = (hostOnly: boolean) => {
+    let best: { point: Vec3; candidate: InferencePoint; score: number } | undefined;
+    for (const candidate of input.candidates.points) {
+      if (hostOnly && !isPreferred(candidate.solid)) continue;
+      const point = bringToPlane(candidate.point);
+      if (!point) continue;
+      const distance = rayDistance(ray, point);
+      if (distance > tolerance) continue;
+      // On-plane corners beat a frame or gusset that only projects onto the drawing plane.
+      const off = !locked || onDrawingPlane(candidate.point, plane) ? 0 : project ? 0.05 : 0.2;
+      const score = distance / tolerance + PRIORITY[candidate.kind] + off;
+      if (!best || score < best.score) best = { point, candidate, score };
+    }
+    return best;
+  };
+  const bestPoint = (input.preferSolid ? pickPoints(true) : undefined) ?? pickPoints(false);
   if (bestPoint) {
     const { candidate, point } = bestPoint;
     return { point, kind: candidate.kind, label: SNAP_LABELS[candidate.kind], ...(candidate.solid ? { solid: candidate.solid } : {}) };
   }
 
-  if (input.from) {
-    let bestAxis: { axis: AxisName; point: Vec3; distance: number } | undefined;
-    for (const axis of ['x', 'y', 'z'] as const) {
-      // Prefer the axis as it lies in the drawing/rotation plane (ray ∩ plane ∩ axis).
-      const inPlaneHit = locked ? (() => {
-        const cursor = onPlane();
-        if (!cursor) return undefined;
-        const along = dot(sub(cursor, input.from!), AXIS_VECTORS[axis]);
-        const point = add(input.from!, scale(AXIS_VECTORS[axis], snapToGrid(along, grid)));
-        if (!onDrawingPlane(point, plane)) return undefined;
-        return { point, distance: length(sub(cursor, point)) };
-      })() : undefined;
-      const found = inPlaneHit ?? (() => {
-        const hit = closestOnLine(ray, input.from!, AXIS_VECTORS[axis]);
-        if (hit.distance > tolerance) return undefined;
-        const point = add(input.from!, scale(AXIS_VECTORS[axis], snapToGrid(hit.t, grid)));
-        if (locked && !onDrawingPlane(point, plane)) return undefined;
-        return { point, distance: hit.distance };
-      })();
-      if (!found || found.distance > tolerance) continue;
-      if (!bestAxis || found.distance < bestAxis.distance) {
-        bestAxis = { axis, point: found.point, distance: found.distance };
-      }
+  // Edges before soft axes so “Auf Kante” of the drawn-on face wins over axis inference.
+  const pickEdge = (hostOnly: boolean) => {
+    let best: { edge: InferenceEdge; point: Vec3; score: number } | undefined;
+    for (const edge of input.candidates.edges) {
+      if (hostOnly && !isPreferred(edge.solid)) continue;
+      const a = bringToPlane(edge.a);
+      const b = bringToPlane(edge.b);
+      if (!a || !b) continue;
+      if ((project || near > 0) && length(sub(a, b)) < EPS) continue;
+      const found = closestOnSegment(ray, a, b);
+      if (found.distance > tolerance) continue;
+      const score = found.distance / tolerance;
+      if (!best || score < best.score) best = { edge, point: found.point, score };
     }
-    if (bestAxis) return { point: bestAxis.point, kind: 'axis', label: AXIS_LABELS[bestAxis.axis], axis: bestAxis.axis };
-  }
-
-  let bestEdge: { edge: InferenceEdge; point: Vec3; distance: number } | undefined;
-  for (const edge of input.candidates.edges) {
-    const a = bringToPlane(edge.a);
-    const b = bringToPlane(edge.b);
-    if (!a || !b) continue;
-    if ((project || near > 0) && length(sub(a, b)) < EPS) continue;
-    const found = closestOnSegment(ray, a, b);
-    if (found.distance <= tolerance && (!bestEdge || found.distance < bestEdge.distance)) {
-      bestEdge = { edge, point: found.point, distance: found.distance };
-    }
-  }
+    return best;
+  };
+  const bestEdge = (input.preferSolid ? pickEdge(true) : undefined) ?? pickEdge(false);
   if (bestEdge) {
     const a = bringToPlane(bestEdge.edge.a);
     const b = bringToPlane(bestEdge.edge.b);
@@ -236,6 +236,42 @@ export function snapPoint(input: SnapInput): Snap | undefined {
       const point = span > 0 ? add(a, scale(normalize(sub(b, a)), Math.max(0, Math.min(span, along)))) : a;
       return { point, kind: 'edge', label: SNAP_LABELS.edge, solid: bestEdge.edge.solid };
     }
+  }
+
+  const axisOrigins: { origin: Vec3; weight: number }[] = [];
+  if (input.from) axisOrigins.push({ origin: input.from, weight: 0 });
+  for (const origin of input.alignWith ?? []) {
+    if (input.from && length(sub(origin, input.from)) < EPS) continue;
+    axisOrigins.push({ origin, weight: 0.15 });
+  }
+  if (axisOrigins.length) {
+    let bestAxis: { axis: AxisName; point: Vec3; score: number } | undefined;
+    for (const { origin, weight } of axisOrigins) {
+      for (const axis of ['x', 'y', 'z'] as const) {
+        // Prefer the axis as it lies in the drawing/rotation plane (ray ∩ plane ∩ axis).
+        const inPlaneHit = locked ? (() => {
+          const cursor = onPlane();
+          if (!cursor) return undefined;
+          const along = dot(sub(cursor, origin), AXIS_VECTORS[axis]);
+          const point = add(origin, scale(AXIS_VECTORS[axis], snapToGrid(along, grid)));
+          if (!onDrawingPlane(point, plane)) return undefined;
+          return { point, distance: length(sub(cursor, point)) };
+        })() : undefined;
+        const found = inPlaneHit ?? (() => {
+          const hit = closestOnLine(ray, origin, AXIS_VECTORS[axis]);
+          if (hit.distance > tolerance) return undefined;
+          const point = add(origin, scale(AXIS_VECTORS[axis], snapToGrid(hit.t, grid)));
+          if (locked && !onDrawingPlane(point, plane)) return undefined;
+          return { point, distance: hit.distance };
+        })();
+        if (!found || found.distance > tolerance) continue;
+        const score = found.distance / tolerance + weight;
+        if (!bestAxis || score < bestAxis.score) {
+          bestAxis = { axis, point: found.point, score };
+        }
+      }
+    }
+    if (bestAxis) return { point: bestAxis.point, kind: 'axis', label: AXIS_LABELS[bestAxis.axis], axis: bestAxis.axis };
   }
 
   // Face hit only when it lies on the drawing plane (or we are not constrained).
@@ -324,4 +360,43 @@ export function angleAbout(axis: Vec3, a: Vec3, b: Vec3): number {
 export function pointOnAxis(ray: Ray, origin: Vec3, axis: Vec3, grid = GRID_MM, bypass = false): Vec3 {
   const { t } = closestOnLine(ray, origin, axis);
   return add(origin, scale(axis, bypass ? t : snapToGrid(t, grid)));
+}
+
+/**
+ * Clicked corners of an in-progress polyline (not arc tessellation samples).
+ * Used for Endpunkt / same-height inference without letting the outbound leg’s edge
+ * or arc chords steal the return stroke’s axis snap.
+ */
+export function sketchCornerPoints(points: readonly Vec3[], segmentSizes: readonly number[] = []): Vec3[] {
+  if (!points.length) return [];
+  if (!segmentSizes.length) return [{ ...points[0]! }];
+  const corners = [{ ...points[0]! }];
+  let index = 0;
+  for (const size of segmentSizes) {
+    index += size;
+    const corner = points[index];
+    if (corner) corners.push({ ...corner });
+  }
+  return corners;
+}
+
+/** Endpoints of an in-progress polyline, for inference while drawing further segments. */
+export function sketchLoopCandidates(points: readonly Vec3[]): InferenceCandidates {
+  return {
+    points: points.map(point => ({ point, kind: 'endpoint' as const })),
+    // No edges: snapping onto your own previous segment blocks a parallel return (e.g. down after a Bogen).
+    edges: [],
+  };
+}
+
+/**
+ * Whether the pointer is close enough on screen to close a polyline onto its start.
+ * Used both for the click-to-close commit and for the hover “Schließen” highlight.
+ */
+export function closeToLoopStart(
+  pointer: { x: number; y: number },
+  startScreen: { x: number; y: number },
+  pixels = 10,
+): boolean {
+  return Math.hypot(startScreen.x - pointer.x, startScreen.y - pointer.y) <= pixels;
 }
