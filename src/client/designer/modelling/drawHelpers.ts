@@ -1,5 +1,5 @@
 import { AXIS_VECTORS, type AxisName } from '../../../shared/parts/inference.js';
-import { add, cross, normalize, scale, type Vec3 } from '../../../shared/parts/math.js';
+import { add, cross, dot, length, normalize, scale, sub, type Vec3 } from '../../../shared/parts/math.js';
 import { PART_LIMITS } from '../../../shared/parts/definition.js';
 
 /** In-plane u axis for an axis-aligned drawing normal (same basis as Rechteck / Kreis). */
@@ -80,4 +80,86 @@ export function squareLockedExtents(
 /** Whether a typed Maße value is a valid Vieleck side count. */
 export function isPolygonSideCount(value: number): boolean {
   return Number.isInteger(value) && value >= 3 && value <= PART_LIMITS.polygonPoints;
+}
+
+export type ArcSegmentSample = {
+  /** Points along the arc after `start`, ending with `end`. */
+  points: Vec3[];
+  /** Signed sagitta (Stichhöhe) in mm along `normalize(cross(normal, dir))`. */
+  bulge: number;
+  /** Circle radius in mm (`Infinity` when flat). */
+  radius: number;
+  /** True when `|bulge|` matches `chord / 2` (exact semicircle). */
+  semicircle: boolean;
+  /** Crown midpoint of the arc. */
+  apex: Vec3;
+};
+
+/**
+ * Signed bulge of a 2-point arc from `cursor` in the drawing plane.
+ * Snaps to an exact semicircle (`|bulge| = chord / 2`) within `tolerance` mm.
+ */
+export function arcBulgeFromCursor(
+  start: Vec3,
+  end: Vec3,
+  cursor: Vec3,
+  normal: Vec3,
+  tolerance = 0,
+): { bulge: number; semicircle: boolean } {
+  const chord = sub(end, start);
+  const chordLen = length(chord);
+  if (chordLen < 1e-6) return { bulge: 0, semicircle: false };
+  const dir = scale(chord, 1 / chordLen);
+  const perp = normalize(cross(normalize(normal), dir));
+  const mid = add(start, scale(chord, 0.5));
+  const raw = dot(sub(cursor, mid), perp);
+  const half = chordLen / 2;
+  if (Math.abs(Math.abs(raw) - half) <= tolerance && Math.abs(raw) > 1e-3) {
+    return { bulge: Math.sign(raw) * half, semicircle: true };
+  }
+  return { bulge: raw, semicircle: false };
+}
+
+/**
+ * Circular arc chords from `start` to `end` in the plane of `normal`, controlled by signed `bulge` (Stichhöhe).
+ * Returns points after `start` up to and including `end`. Works for minor, semicircular, and major arcs.
+ */
+export function arcSegmentPoints(
+  start: Vec3,
+  end: Vec3,
+  bulge: number,
+  normal: Vec3,
+  options?: { segments?: number; semicircle?: boolean },
+): ArcSegmentSample {
+  const chord = sub(end, start);
+  const chordLen = length(chord);
+  const mid = add(start, scale(chord, 0.5));
+  if (chordLen < 1e-6 || Math.abs(bulge) < 0.5) {
+    return { points: [end], bulge: 0, radius: Infinity, semicircle: false, apex: mid };
+  }
+  const half = chordLen / 2;
+  const dir = scale(chord, 1 / chordLen);
+  const perp = normalize(cross(normalize(normal), dir));
+  const sign = Math.sign(bulge);
+  const ah = Math.abs(bulge);
+  const radius = (half * half + ah * ah) / (2 * ah);
+  const v = scale(perp, sign);
+  const apex = add(mid, scale(v, ah));
+  const centre = add(mid, scale(v, ah - radius));
+  const theta = 2 * Math.atan2(ah, half);
+  const defaultSegments = Math.max(8, Math.min(24, Math.round((2 * theta) / (Math.PI / 16))));
+  const segments = options?.segments !== undefined
+    ? Math.max(2, Math.min(PART_LIMITS.polygonPoints - 2, Math.round(options.segments)))
+    : defaultSegments;
+  const points: Vec3[] = [];
+  for (let i = 1; i <= segments; i++) {
+    if (i === segments) {
+      points.push(end);
+    } else {
+      const angle = (Math.PI / 2 + theta) - (2 * theta) * (i / segments);
+      points.push(add(centre, add(scale(dir, radius * Math.cos(angle)), scale(v, radius * Math.sin(angle)))));
+    }
+  }
+  const semicircle = options?.semicircle ?? Math.abs(ah - half) <= 1e-3;
+  return { points, bulge, radius, semicircle, apex };
 }

@@ -35,8 +35,8 @@ import { outlineOnPlate, outlinePushThrough } from '../faceSketchView.js';
 import { resolvedGeometryKey } from '../geometryCache.js';
 import { sameSelection, solidSelection } from '../views.js';
 import {
-  axisFromArrowKey, circlePreviewPoints, drawingPlaneLockLabel, drawingPlaneNormal, isPolygonSideCount,
-  planeAxes, regularPolygonPoints, squareLockedExtents,
+  arcBulgeFromCursor, arcSegmentPoints, axisFromArrowKey, circlePreviewPoints, drawingPlaneLockLabel,
+  drawingPlaneNormal, isPolygonSideCount, planeAxes, regularPolygonPoints, squareLockedExtents,
 } from './drawHelpers.js';
 import { moveEdit as rigidMove, pushPullNewBodyPreview, pushPullPreviewScale, rotateEdit as rigidRotate } from './selectionEdit.js';
 import { isTypingTarget, MODEL_TOOLS, type ModelToolId } from './tools.js';
@@ -247,7 +247,11 @@ type Draw =
   | { kind: 'rect'; anchor: Vec3; normal: Vec3; u: Vec3; homeNormal: Vec3; planeLock?: AxisName; opposite?: Vec3; square?: boolean; hostFaceId?: string; hostSheetBody?: string }
   | { kind: 'circle'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; cursor?: Vec3; segments?: number; hostFaceId?: string; hostSheetBody?: string }
   | { kind: 'ngon'; centre: Vec3; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; sides: number; cursor?: Vec3; hostFaceId?: string; hostSheetBody?: string }
-  | { kind: 'line'; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName; points: Vec3[]; cursor?: Vec3; hostFaceId?: string; hostSheetBody?: string }
+  | {
+    kind: 'line'; normal: Vec3; homeNormal: Vec3; planeLock?: AxisName;
+    points: Vec3[]; segmentSizes: number[]; segment: 'line' | 'arc';
+    arcEnd?: Vec3; arcCloses?: boolean; cursor?: Vec3; hostFaceId?: string; hostSheetBody?: string;
+  }
   | {
     kind: 'split'; body: string; axis: Vec3; index: 0 | 1 | 2; option: number; options: SplitAxisOption[];
     center: Vec3; min: number; max: number; cut: number;
@@ -487,7 +491,7 @@ function ModelScene(props: ModelCanvasProps & {
   /** Vieleck side count for the next centre→radius gesture (default 6). */
   const polygonSides = useRef(6);
   /**
-   * Arrow-key plane lock before the first click (SketchUp-style “draw in the air”).
+   * Arrow-key plane lock before the first click (“draw in the air”).
    * Cleared when the sketch ends or the tool changes.
    */
   const pendingPlaneLock = useRef<AxisName | undefined>(undefined);
@@ -785,7 +789,7 @@ function ModelScene(props: ModelCanvasProps & {
     const geometryMode = usesEditableGeometry(state.startDefinition);
     // Parametric sheets/boxes: refuse collapsing through zero thickness, except an outline on a
     // plate — that drag continues through the birch and becomes a hole. Geometry faces allow both
-    // directions like SketchUp.
+    // directions.
     const plate = !geometryMode && !state.copy ? plateTravel(state.startResolved, state.handle, state.delta) : undefined;
     const sunk = plate?.placed === true && measure !== undefined && measure.value + state.delta <= 1e-3;
     const collapses = !geometryMode && plate?.placed !== true && measure !== undefined && measure.value + state.delta <= 1e-3;
@@ -904,8 +908,35 @@ function ModelScene(props: ModelCanvasProps & {
         }
         if (sketch?.kind === 'line' && sketch.points.length) {
           const from = sketch.points[sketch.points.length - 1]!;
+          if (sketch.segment === 'arc' && sketch.arcEnd) {
+            const { bulge: cur } = arcBulgeFromCursor(from, sketch.arcEnd, sketch.cursor ?? sketch.arcEnd, sketch.normal, 0);
+            const sign = Math.sign(cur) || 1;
+            const segs = values[1] !== undefined && Number.isInteger(values[1]) && values[1] >= 2 ? values[1] : undefined;
+            const sample = arcSegmentPoints(from, sketch.arcEnd, first * sign, sketch.normal, segs !== undefined ? { segments: segs } : undefined);
+            if (sketch.arcCloses) {
+              sketch.points.push(...sample.points.slice(0, -1));
+              finishLine(sketch, true);
+              return undefined;
+            }
+            sketch.points.push(...sample.points);
+            sketch.segmentSizes.push(sample.points.length);
+            sketch.arcEnd = undefined;
+            sketch.arcCloses = undefined;
+            sketch.segment = 'line';
+            latest.current.onStatus('Bogen gesetzt. Nächsten Punkt klicken (B = Bogen) oder schließen.');
+            updateDrawOverlay();
+            return undefined;
+          }
           const direction = sketch.cursor && length(sub(sketch.cursor, from)) > 0 ? normalize(sub(sketch.cursor, from)) : { x: 1, y: 0, z: 0 };
-          sketch.points.push(add(from, scale(direction, first)));
+          const target = add(from, scale(direction, first));
+          if (sketch.segment === 'arc') {
+            sketch.arcEnd = target;
+            sketch.arcCloses = false;
+            latest.current.onStatus('Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen.');
+          } else {
+            sketch.points.push(target);
+            sketch.segmentSizes.push(1);
+          }
           updateDrawOverlay();
           return undefined;
         }
@@ -1266,12 +1297,39 @@ function ModelScene(props: ModelCanvasProps & {
       }
     }
     if (sketch.kind === 'line') {
-      const points = sketch.cursor ? [...sketch.points, sketch.cursor] : sketch.points;
-      if (points.length > 1) lines.push({ points, color: '#286a62', width: 2 });
-      if (sketch.cursor && sketch.points.length) {
-        const from = sketch.points[sketch.points.length - 1]!;
-        label = { at: sketch.cursor, text: `${formatMm(length(sub(sketch.cursor, from)))} mm` };
-        latest.current.onReadout({ label: 'Länge', value: formatMm(length(sub(sketch.cursor, from))) });
+      if (sketch.segment === 'arc' && sketch.arcEnd && sketch.points.length) {
+        const start = sketch.points[sketch.points.length - 1]!;
+        const end = sketch.arcEnd;
+        const mid = add(start, scale(sub(end, start), 0.5));
+        const tolerance = SNAP_PIXELS * pixelMm(mid);
+        const { bulge, semicircle } = arcBulgeFromCursor(start, end, sketch.cursor ?? mid, sketch.normal, tolerance);
+        const sample = arcSegmentPoints(start, end, bulge, sketch.normal, { semicircle });
+        lines.push({ points: [...sketch.points, ...sample.points], color: '#286a62', width: 2 });
+        lines.push({ points: [start, end], color: '#6b7c88', dashed: true, width: 1 });
+        if (Math.abs(sample.bulge) >= 0.5) {
+          lines.push({ points: [mid, sample.apex], color: sample.semicircle ? '#286a62' : '#b77c37', dashed: true, width: 1.5 });
+        }
+        label = {
+          at: sample.apex,
+          text: sample.semicircle
+            ? `Halbkreis · R ${formatMm(sample.radius)} mm`
+            : Math.abs(sample.bulge) >= 0.5
+              ? `Stich ${formatMm(Math.abs(sample.bulge))} mm · R ${formatMm(sample.radius)} mm`
+              : `Gerade · ${formatMm(length(sub(end, start)))} mm`,
+        };
+        latest.current.onReadout({ label: 'Stich', value: formatMm(Math.abs(sample.bulge)) });
+      } else {
+        if (sketch.points.length > 1) lines.push({ points: sketch.points, color: '#286a62', width: 2 });
+        if (sketch.cursor && sketch.points.length) {
+          const from = sketch.points[sketch.points.length - 1]!;
+          lines.push({
+            points: [from, sketch.cursor], color: '#286a62', width: 2,
+            ...(sketch.segment === 'arc' ? { dashed: true } : {}),
+          });
+          const dist = length(sub(sketch.cursor, from));
+          label = { at: sketch.cursor, text: sketch.segment === 'arc' ? `Sehne ${formatMm(dist)} mm` : `${formatMm(dist)} mm` };
+          latest.current.onReadout({ label: sketch.segment === 'arc' ? 'Sehne' : 'Länge', value: formatMm(dist) });
+        }
       }
     }
     if (sketch.kind === 'tape' && sketch.cursor) {
@@ -1523,7 +1581,10 @@ function ModelScene(props: ModelCanvasProps & {
           }
           : undefined;
         const from = sketch?.kind === 'rect' ? sketch.anchor
-          : sketch?.kind === 'line' ? sketch.points[sketch.points.length - 1]
+          : sketch?.kind === 'line'
+            ? (sketch.arcEnd
+              ? add(sketch.points[sketch.points.length - 1]!, scale(sub(sketch.arcEnd, sketch.points[sketch.points.length - 1]!), 0.5))
+              : sketch.points[sketch.points.length - 1])
             : sketch && 'from' in sketch ? sketch.from
               : sketch && (sketch.kind === 'circle' || sketch.kind === 'ngon') ? sketch.centre
                 : undefined;
@@ -1968,14 +2029,56 @@ function ModelScene(props: ModelCanvasProps & {
       if (active === 'line') {
         if (sketch?.kind === 'line') {
           const plane = { origin: sketch.points[0]!, normal: sketch.normal };
+          const lastPoint = sketch.points[sketch.points.length - 1]!;
+          if (sketch.segment === 'arc' && sketch.arcEnd) {
+            const mid = add(lastPoint, scale(sub(sketch.arcEnd, lastPoint), 0.5));
+            const { snap } = snapFor(event, mid, plane, undefined, undefined, sketch.hostFaceId);
+            const cursor = snap ? inPlane(snap.point, plane) : (sketch.cursor ?? mid);
+            const { bulge, semicircle } = arcBulgeFromCursor(lastPoint, sketch.arcEnd, cursor, sketch.normal, SNAP_PIXELS * pixelMm(mid));
+            const sample = arcSegmentPoints(lastPoint, sketch.arcEnd, bulge, sketch.normal, { semicircle });
+            if (sketch.arcCloses) {
+              sketch.points.push(...sample.points.slice(0, -1));
+              finishLine(sketch, true);
+              return;
+            }
+            sketch.points.push(...sample.points);
+            sketch.segmentSizes.push(sample.points.length);
+            sketch.arcEnd = undefined;
+            sketch.arcCloses = undefined;
+            sketch.segment = 'line';
+            current.onStatus('Bogen gesetzt. Nächsten Punkt klicken (B = Bogen) oder schließen.');
+            updateDrawOverlay(snap);
+            return;
+          }
           const first = screenOf(sketch.points[0]!);
-          if (sketch.points.length >= 3 && Math.hypot(first.x - event.clientX, first.y - event.clientY) <= SNAP_PIXELS) {
+          const hitStart = Math.hypot(first.x - event.clientX, first.y - event.clientY) <= SNAP_PIXELS;
+          if (sketch.segment === 'arc') {
+            if (sketch.points.length >= 2 && hitStart) {
+              sketch.arcEnd = sketch.points[0]!;
+              sketch.arcCloses = true;
+              current.onStatus('Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen.');
+              updateDrawOverlay();
+              return;
+            }
+            const { snap } = snapFor(event, lastPoint, plane, undefined, undefined, sketch.hostFaceId);
+            if (snap) {
+              const point = inPlane(snap.point, plane);
+              if (length(sub(point, lastPoint)) > 1e-3) {
+                sketch.arcEnd = point;
+                sketch.arcCloses = false;
+                current.onStatus('Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen.');
+              }
+            }
+            updateDrawOverlay(snap);
+            return;
+          }
+          if (sketch.points.length >= 3 && hitStart) {
             finishLine(sketch, true);
             return;
           }
           const { snap } = snapFor(
             event,
-            sketch.points[sketch.points.length - 1],
+            lastPoint,
             plane,
             undefined,
             undefined,
@@ -1983,6 +2086,7 @@ function ModelScene(props: ModelCanvasProps & {
           );
           if (snap) {
             sketch.points.push(inPlane(snap.point, plane));
+            sketch.segmentSizes.push(1);
             // Edge-to-edge cut: second point on a face finishes the open split immediately.
             if (sketch.hostFaceId && sketch.points.length === 2 && usesEditableGeometry(current.definition)) {
               const trial = splitGeometryFaceByPolyline(current.definition, {
@@ -2010,16 +2114,16 @@ function ModelScene(props: ModelCanvasProps & {
         const normal = locked ? drawingPlaneNormal(locked) : homeNormal;
         const start = inPlane(snap.point, { origin: hit.point ?? snap.point, normal });
         draw.current = {
-          kind: 'line', normal, homeNormal, points: [start],
+          kind: 'line', normal, homeNormal, points: [start], segmentSizes: [], segment: 'line',
           ...(locked ? { planeLock: locked } : {}),
           ...(hostFaceId ? { hostFaceId } : {}),
           ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
-          ? 'Zweiten Punkt auf der gegenüberliegenden Kante (oder Mittelpunkt). Schließen = Öffnung.'
+          ? 'Zweiten Punkt klicken (B = Bogen). Kante-zu-Kante teilt, schließen = Öffnung.'
           : sheetHost
-            ? 'Umriss auf der Platte: Punkte setzen und schließen. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
-          : 'Nächsten Punkt klicken. Pfeiltasten sperren die Ebene. Schließen erzeugt die Fläche.');
+            ? 'Umriss auf der Platte: Punkte setzen (B = Bogen) und schließen. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
+          : 'Nächsten Punkt klicken (B = Bogen). Pfeiltasten sperren die Ebene. Schließen erzeugt die Fläche.');
         updateDrawOverlay(snap);
         return;
       }
@@ -2129,13 +2233,39 @@ function ModelScene(props: ModelCanvasProps & {
           return;
         }
       }
-      if (sketch?.kind === 'line' && (event.key === 'Enter' || event.key === 'Backspace') && !(event.target instanceof HTMLInputElement)) {
-        event.preventDefault();
-        if (event.key === 'Enter') {
-          if (sketch.hostFaceId && sketch.points.length >= 2) finishLine(sketch, false);
-          else if (sketch.points.length >= 3) finishLine(sketch, true);
+      if (sketch?.kind === 'line' && !isTypingTarget(event.target)) {
+        const lower = event.key.toLowerCase();
+        if (!event.ctrlKey && !event.metaKey && !event.altKey && (lower === 'b' || lower === 'a')) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          sketch.segment = sketch.segment === 'line' ? 'arc' : 'line';
+          sketch.arcEnd = undefined;
+          sketch.arcCloses = undefined;
+          latest.current.onStatus(sketch.segment === 'arc'
+            ? 'Bogen: Endpunkt klicken, dann Scheitel (Stich). B schaltet zurück auf Gerade.'
+            : 'Gerade: Nächsten Punkt klicken (B = Bogen).');
+          updateDrawOverlay();
+          return;
         }
-        if (event.key === 'Backspace') { sketch.points.pop(); if (!sketch.points.length) draw.current = undefined; updateDrawOverlay(); }
+        if (event.key === 'Enter' || event.key === 'Backspace') {
+          event.preventDefault();
+          if (event.key === 'Enter') {
+            if (sketch.hostFaceId && sketch.points.length >= 2) finishLine(sketch, false);
+            else if (sketch.points.length >= 3) finishLine(sketch, true);
+          }
+          if (event.key === 'Backspace') {
+            if (sketch.arcEnd) {
+              sketch.arcEnd = undefined;
+              sketch.arcCloses = undefined;
+              latest.current.onStatus('Bogen: Endpunkt klicken, dann Scheitel (Stich). B schaltet zurück auf Gerade.');
+            } else {
+              const count = sketch.segmentSizes.pop() ?? 1;
+              sketch.points.splice(Math.max(0, sketch.points.length - count), count);
+              if (!sketch.points.length) draw.current = undefined;
+            }
+            updateDrawOverlay();
+          }
+        }
       }
     }
 

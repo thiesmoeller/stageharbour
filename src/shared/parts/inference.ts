@@ -118,7 +118,7 @@ export type SnapInput = {
   plane?: { origin: Vec3; normal: Vec3 };
   /**
    * When true, stay on `plane`: ignore ground/other face hits that would yank the
-   * cursor off a vertical drawing plane (SketchUp-style “draw in the air”).
+   * cursor off a vertical drawing plane (“draw in the air”).
    */
   constrainToPlane?: boolean;
   /**

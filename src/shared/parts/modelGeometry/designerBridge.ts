@@ -112,7 +112,7 @@ export function geometryFaceLoop(definition: PartDefinition, handle: Handle): Ve
 
 /**
  * Live extrude preview for a planar face: base loop, far loop and uprights
- * (SketchUp-style ghost while Drücken/Ziehen has no thickness to scale yet).
+ * (wireframe ghost while Drücken/Ziehen has no thickness to scale yet).
  */
 export function geometryExtrudePreview(
   loop: readonly Vec3[],
@@ -339,7 +339,7 @@ export type GeometryPushPullResult =
 
 /**
  * Pull a loose face into a body, move a body face, push a region (cut/recess), or (with `copy`)
- * leave the face and extrude an independent Körper — SketchUp Ctrl/Option-Push/Pull.
+ * leave the face and extrude an independent Körper (Ctrl/Option-Push/Pull).
  */
 export function pushPullGeometryFace(
   definition: PartDefinition,
@@ -392,7 +392,7 @@ export function moveGeometrySelection(
   return { ok: true, definition: withGeometry(definition, moved.document), parameters: [] };
 }
 
-/** Rigid turn of geometry bodies about `pivot` (SketchUp-style Drehen). */
+/** Rigid turn of geometry bodies about `pivot`. */
 export function rotateGeometrySelection(
   definition: PartDefinition,
   bodyIds: readonly string[],

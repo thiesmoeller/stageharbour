@@ -355,7 +355,7 @@ function uniqueEdge(doc: GeometryDocument, a: GeometryId, b: GeometryId): Geomet
 
 /**
  * Ctrl+Neu: leave the face in place and extrude an independent solid from a copy of its outline
- * (SketchUp Ctrl/Option-Push/Pull → new volume; here a distinct Körper).
+ * (Ctrl/Option-Push/Pull → new distinct Körper).
  * Vertices are unique vs the source body, but shared among faces of the new prism so push/pull works.
  */
 export function extrudeNewBodyFromFace(
@@ -477,7 +477,7 @@ export function extrudeNewBodyFromFace(
 }
 
 /**
- * Move every vertex of a body face along its normal (SketchUp push/pull on a solid face).
+ * Move every vertex of a body face along its normal (push/pull on a solid face).
  * Shared side edges follow because they use the same vertices.
  */
 export function pushPullBodyFace(source: GeometryDocument, faceId: GeometryId, distance: number): MoveResult {
@@ -675,7 +675,7 @@ function boundaryWalk(verts: readonly GeometryId[], fromIdx: number, toIdx: numb
 
 /**
  * Split a planar face with an open polyline whose ends lie on the outer boundary
- * (SketchUp-style: draw a line/polyline across a face → two faces).
+ * (draw a line/polyline across a face → two faces).
  */
 export function splitFaceByPolyline(
   source: GeometryDocument,
