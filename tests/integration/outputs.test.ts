@@ -86,7 +86,7 @@ test('stock demand per Bühnenbild, venue visit and production compares demand w
   const slabs = lists.stock.rows.find(row => row.materialKey === 'concrete-400')!;
   assert.deepEqual([slabs.required, slabs.available, slabs.shortage], [2, 3, 0]);
   assert.equal(lists.objects.find(row => row.partId === STARTER_PART_IDS.wall)?.stockItemLabel, 'W-01');
-  assert.ok(lists.cutList.sheets.some(row => row.material === 'tischlerplatte-28'));
+  assert.ok(lists.cutList.sheets.some(row => row.material === 'birch-4'));
   assert.ok(lists.weightKg > 36, `weight ${lists.weightKg}`);
 
   const visit = await app.inject({ url: `${base}/productions/${first.productionId}/venues/${first.venueId}/stock-demand`, headers });
@@ -137,12 +137,12 @@ test('an issued package inlines its part definitions and keeps its lists after l
     `${STARTER_DOOR.id}@${STARTER_DOOR.revision}`,
     `${STARTER_BRACE.id}@${STARTER_BRACE.revision}`,
   ].sort());
-  assert.ok(snapshot.library.materials.some(material => material.key === 'tischlerplatte-28'));
+  assert.ok(snapshot.library.materials.some(material => material.key === 'birch-4'));
   assert.deepEqual(snapshot.stock.items.map(item => item.label), ['W-01']);
   const frozenWeight = frozenLists(snapshot).weightKg;
 
-  const plate = STARTER_MATERIALS.find(material => material.key === 'tischlerplatte-28')!;
-  const edited = await app.inject({ method: 'PUT', url: `${base}/materials/tischlerplatte-28`, headers,
+  const plate = STARTER_MATERIALS.find(material => material.key === 'birch-4')!;
+  const edited = await app.inject({ method: 'PUT', url: `${base}/materials/birch-4`, headers,
     payload: { ...plate, weightKgPerM2: 40 } });
   assert.equal(edited.statusCode, 200, edited.body);
   const live = (await app.inject({ url: `${base}/scenes/${first.id}/stock-demand`, headers })).json<BuildLists>();

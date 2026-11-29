@@ -50,7 +50,7 @@ test('ensuring the starter library keeps group edits, newer revisions and remove
   const other = await t.addWorkspace('Gruppe mit Änderungen', { starter: true });
   const wall = STARTER_PARTS.find(part => part.name === 'Wandelement')!;
   const edited = { ...wall, name: 'Wandelement der Gruppe' };
-  const saved = await t.send<PartDetail>('editor', 'POST', `/api/workspaces/${other}/parts/${wall.id}/revisions`, { baseRevision: 1, definition: edited });
+  const saved = await t.send<PartDetail>('editor', 'POST', `/api/workspaces/${other}/parts/${wall.id}/revisions`, { baseRevision: wall.revision, definition: edited });
   assert.equal(saved.status, 201, JSON.stringify(saved.body));
   const removed = STARTER_MATERIALS.find(item => item.key === 'spanngurt-25')!;
   const removal = await t.send('editor', 'DELETE', `/api/workspaces/${other}/materials/${removed.key}`);
@@ -60,7 +60,7 @@ test('ensuring the starter library keeps group edits, newer revisions and remove
 
   assert.deepEqual(await ensureStarterLibrary(t.fixture.db, other), { materials: 0, revisions: 0 });
   const detail = (await t.send<PartDetail>('administrator', 'GET', `/api/workspaces/${other}/parts/${wall.id}`)).body;
-  assert.equal(detail.latestRevision, 2);
+  assert.equal(detail.latestRevision, wall.revision + 1);
   assert.equal(detail.name, 'Wandelement der Gruppe');
   const materials = (await t.send<PartMaterial[]>('administrator', 'GET', `/api/workspaces/${other}/materials`)).body;
   assert.deepEqual(materials.find(item => item.key === 'nadelholz-40x40'), changed);
@@ -521,12 +521,17 @@ test('writes leave audit entries and the read-only POSTs leave none', async () =
   await t.send('editor', 'PUT', `${t.base}/materials/nadelholz-40x40`, STARTER_MATERIALS[0]);
   await t.send('editor', 'POST', `${t.base}/library/import`, { library: { schemaVersion: 1, materials: [], parts: [] } });
   await t.send('editor', 'POST', parts(), { definition: crate(80, 'Doppelt') });
-  const actions = await entries();
   const route = (suffix: string) => `/api/workspaces/:workspaceId/${suffix}`;
-  for (const action of [
+  const expected = [
     `POST ${route('parts/:partId/revisions')}`, `POST ${route('parts/:partId/archive')}`, `PUT ${route('parts/:partId/favourite')}`,
     `PUT ${route('materials/:key')}`, `POST ${route('library/import')}`,
-  ]) assert.equal(actions.includes(action), true, action);
+  ];
+  let actions = await entries();
+  for (let attempt = 0; attempt < 20 && !expected.every(action => actions.includes(action)); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+    actions = await entries();
+  }
+  for (const action of expected) assert.equal(actions.includes(action), true, action);
   const logged = await t.send<{ action: string; resourceId: string; actorName: string }[]>('administrator', 'GET', `${t.base}/audit`);
   assert.equal(logged.body.some(item => item.action === `POST ${route('parts')}` && item.resourceId === `${t.base}/parts` && item.actorName === 'Nutzer editor'), true);
   assert.equal(actions.includes(`POST ${route('parts')}`), true);

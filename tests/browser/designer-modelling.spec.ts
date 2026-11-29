@@ -56,6 +56,7 @@ test('designer draws a rectangle, pulls it to height, undoes and saves (editable
   await page.getByTestId('designer-library').getByRole('button', { name: 'Neu', exact: true }).click();
   await expect(page.getByTestId('designer-title')).toHaveText('Neues Bauteil');
   await page.getByTestId('part-name').fill('Kiste direkt modelliert');
+  await page.getByTestId('part-name').blur();
   await expect(preview(page)).toHaveAttribute('data-solids', '0');
 
   await test.step('draw a rectangle from the origin and type its size', async () => {
@@ -231,10 +232,14 @@ test('designer splits a box into two bodies with Teilen', async ({ page }) => {
 
   await page.locator('body').press('p');
   const top = await point(page, id => id.endsWith(':side:front') || id.endsWith(':side:back'));
+  await page.mouse.move(top.x, top.y);
   await page.mouse.click(top.x, top.y);
+  await page.mouse.move(top.x, top.y - 60, { steps: 6 });
   await page.mouse.click(top.x, top.y - 60);
-  await page.keyboard.type('400');
+  await page.keyboard.type('200');
+  await expect(page.getByTestId('designer-value-box')).toHaveValue('200');
   await page.keyboard.press('Enter');
+  await expect(page.getByTestId('designer-value-box')).not.toBeFocused();
   await expect.poll(() => height(page)).toBeGreaterThan(12);
 
   await page.locator('body').press('k');
@@ -260,7 +265,7 @@ test('parametric Tisch still ties a pulled height to a per-variant option', asyn
 
   await page.locator('body').press(' ');
   await page.getByTestId('designer-tab-outline').click();
-  await page.getByRole('button', { name: 'Platte' }).click();
+  await page.getByTestId('designer-section-outline').locator('button.element-select', { hasText: 'Tischplatte' }).click();
   await page.locator('body').press('p');
   const top = await point(page, id => id === 'platte:side:front' || id === 'platte:side:back');
   await page.mouse.click(top.x, top.y);
