@@ -1,6 +1,6 @@
 /** Modelling tools of the Designer's tool rail, with single-key shortcuts where the tool has one. */
 export const MODEL_TOOLS = [
-  { id: 'select', label: 'Auswählen', key: ' ', keyLabel: 'Leertaste', hint: 'Anklicken wählt. Umschalt fügt hinzu, Strg schaltet um. Strg+A wählt alles. Ziehen von links wählt innen, von rechts schneidet. Doppelklick öffnet eine Gruppe. Strg+Rechtsklick öffnet das Werkzeug-Kreismenü.' },
+  { id: 'select', label: 'Auswählen', key: ' ', keyLabel: 'Leertaste', hint: 'Anklicken wählt. Umschalt fügt hinzu, Strg schaltet um. Strg+A wählt alles. Entf oder Rücktaste löscht die Auswahl. Ziehen von links wählt innen, von rechts schneidet. Doppelklick öffnet eine Gruppe. Strg+Rechtsklick öffnet das Werkzeug-Kreismenü.' },
   { id: 'move', label: 'Verschieben', key: 'm', keyLabel: 'M', hint: 'Bezugspunkt aus der Inferenz (Ecke, Mitte, …) klicken, dann Zielpunkt. Pfeiltasten oder Umschalt sperren eine Achse. Strg beim Ziel kopiert.' },
   { id: 'rotate', label: 'Drehen', key: 'q', keyLabel: 'Q', hint: 'Körper wählen. Drehpunkt aus der Inferenz (Mittelpunkt/Ecke — Label erscheint). Dann Hebel: Start- und Endpunkt. Pfeiltasten = Achse (rot X, grün Y, blau Z). Winkel eintippen geht auch. Strg kopiert.' },
   { id: 'pushpull', label: 'Drücken/Ziehen', key: 'p', keyLabel: 'P', hint: 'Fläche oder Öffnungsbereich anklicken, dann die neue Lage. Auf einer Öffnung: in den Körper drücken (Maß = Tiefe, Materialstärke = durch). Doppelklick wiederholt den letzten Abstand. Strg erzeugt einen neuen Körper von der Fläche.' },

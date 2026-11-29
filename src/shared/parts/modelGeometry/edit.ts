@@ -1115,6 +1115,16 @@ function addAabbBoxBody(
   return bodyId;
 }
 
+/** Drops the named bodies and any faces, edges and vertices nothing else still uses. */
+export function removeGeometryBodies(source: GeometryDocument, bodyIds: readonly GeometryId[]): GeometryDocument {
+  const doc = cloneDocument(source);
+  for (const id of bodyIds) {
+    const body = doc.bodies.find(item => item.id === id);
+    if (body) removeBodyTopology(doc, body);
+  }
+  return doc;
+}
+
 function removeBodyTopology(doc: GeometryDocument, body: GeometryBody): void {
   const faceIds = new Set(body.faceIds);
   const regionIds = new Set(

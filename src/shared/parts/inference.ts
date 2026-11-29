@@ -133,6 +133,11 @@ export type SnapInput = {
   grid?: number;
   /** Alt: no snapping. */
   bypass?: boolean;
+  /**
+   * While drawing on a face, corners and edges of other bodies within this many
+   * millimetres of the plane (the frame and gussets behind a plate) project onto it.
+   */
+  nearPlaneMm?: number;
 };
 
 const PRIORITY: Readonly<Record<InferencePoint['kind'], number>> = { endpoint: 0, origin: 0.1, midpoint: 0.2 };
@@ -161,15 +166,21 @@ export function snapPoint(input: SnapInput): Snap | undefined {
     return point && { point, kind: 'free', label: SNAP_LABELS.free, ...(hit && !locked ? { solid: hit.solid, normal: hit.normal } : {}) };
   }
 
+  const near = input.nearPlaneMm ?? 0;
+  const bringToPlane = (point: Vec3): Vec3 | undefined => {
+    if (!locked || project) return project ? projectOntoPlane(point, plane) : point;
+    if (onDrawingPlane(point, plane)) return point;
+    if (near <= 0 || Math.abs(dot(sub(point, plane.origin), normalize(plane.normal))) > near) return undefined;
+    return projectOntoPlane(point, plane);
+  };
   let bestPoint: { point: Vec3; candidate: InferencePoint; score: number } | undefined;
   for (const candidate of input.candidates.points) {
-    const point = project ? projectOntoPlane(candidate.point, plane)
-      : candidate.point;
-    if (locked && !project && !onDrawingPlane(candidate.point, plane)) continue;
+    const point = bringToPlane(candidate.point);
+    if (!point) continue;
     const distance = rayDistance(ray, point);
     if (distance > tolerance) continue;
-    // Prefer points that already lay in the plane slightly over pure projections.
-    const off = project && !onDrawingPlane(candidate.point, plane) ? 0.05 : 0;
+    // On-plane corners beat a frame or gusset that only projects onto the drawing plane.
+    const off = !locked || onDrawingPlane(candidate.point, plane) ? 0 : project ? 0.05 : 0.2;
     const score = distance / tolerance + PRIORITY[candidate.kind] + off;
     if (!bestPoint || score < bestPoint.score) bestPoint = { point, candidate, score };
   }
@@ -207,22 +218,24 @@ export function snapPoint(input: SnapInput): Snap | undefined {
 
   let bestEdge: { edge: InferenceEdge; point: Vec3; distance: number } | undefined;
   for (const edge of input.candidates.edges) {
-    const a = project ? projectOntoPlane(edge.a, plane) : edge.a;
-    const b = project ? projectOntoPlane(edge.b, plane) : edge.b;
-    if (locked && !project && (!onDrawingPlane(edge.a, plane) || !onDrawingPlane(edge.b, plane))) continue;
-    if (project && length(sub(a, b)) < EPS) continue;
+    const a = bringToPlane(edge.a);
+    const b = bringToPlane(edge.b);
+    if (!a || !b) continue;
+    if ((project || near > 0) && length(sub(a, b)) < EPS) continue;
     const found = closestOnSegment(ray, a, b);
     if (found.distance <= tolerance && (!bestEdge || found.distance < bestEdge.distance)) {
       bestEdge = { edge, point: found.point, distance: found.distance };
     }
   }
   if (bestEdge) {
-    const a = project ? projectOntoPlane(bestEdge.edge.a, plane) : bestEdge.edge.a;
-    const b = project ? projectOntoPlane(bestEdge.edge.b, plane) : bestEdge.edge.b;
-    const span = length(sub(b, a));
-    const along = span > 0 ? snapToGrid(dot(sub(bestEdge.point, a), normalize(sub(b, a))), grid) : 0;
-    const point = span > 0 ? add(a, scale(normalize(sub(b, a)), Math.max(0, Math.min(span, along)))) : a;
-    return { point, kind: 'edge', label: SNAP_LABELS.edge, solid: bestEdge.edge.solid };
+    const a = bringToPlane(bestEdge.edge.a);
+    const b = bringToPlane(bestEdge.edge.b);
+    if (a && b) {
+      const span = length(sub(b, a));
+      const along = span > 0 ? snapToGrid(dot(sub(bestEdge.point, a), normalize(sub(b, a))), grid) : 0;
+      const point = span > 0 ? add(a, scale(normalize(sub(b, a)), Math.max(0, Math.min(span, along)))) : a;
+      return { point, kind: 'edge', label: SNAP_LABELS.edge, solid: bestEdge.edge.solid };
+    }
   }
 
   // Face hit only when it lies on the drawing plane (or we are not constrained).

@@ -4,9 +4,9 @@ import { createPartContext, type PartDefinition } from '../src/shared/parts/defi
 import {
   AXIS_COLORS, angleAbout, axisOf, inferenceCandidates, snapAlongAxis, snapAngle, snapPoint, type Ray,
 } from '../src/shared/parts/inference.js';
-import { normalize, sub, type Vec3 } from '../src/shared/parts/math.js';
-import { resolvePart } from '../src/shared/parts/resolve.js';
-import { STARTER_MATERIALS } from '../src/shared/parts/starter/index.js';
+import { add, dot, normalize, quatAxes, scale, sub, type Vec3 } from '../src/shared/parts/math.js';
+import { resolvePart, solidVertices } from '../src/shared/parts/resolve.js';
+import { STARTER_MATERIALS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
 import { fixtureId } from './helpers/partsFixtures.js';
 
 const CONTEXT = createPartContext({ materials: STARTER_MATERIALS });
@@ -123,6 +123,44 @@ test('angles pull to 15° notches, else whole degrees; axisOf and angleAbout', (
   assert.equal(axisOf({ x: 0, y: -2, z: 0 }), 'y');
   assert.equal(axisOf({ x: 1, y: 1, z: 0 }), undefined);
   assert.ok(Math.abs(angleAbout({ x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }) - 90) < 1e-9);
+});
+
+test('drawing on the birch plate snaps to the frame and the triangles behind it', () => {
+  const wall = resolvePart(STARTER_WALL, { variant: 'plain' }, CONTEXT);
+  const plate = wall.solids.find(solid => solid.id === 'platte');
+  assert.ok(plate && plate.kind === 'sheet');
+  const front = scale(quatAxes(plate.rotation).z, -1);
+  const plane = { origin: plate.origin, normal: front };
+  const onto = (point: Vec3) => sub(point, scale(front, dot(sub(point, plate.origin), front)));
+  const candidates = inferenceCandidates(wall);
+
+  const stile = wall.solids.find(solid => solid.id === 'stiel-links');
+  assert.ok(stile && stile.kind === 'beam');
+  const stileVerts = solidVertices(stile);
+  const innerX = Math.max(...stileVerts.map(point => point.x));
+  const inner = stileVerts.filter(point => Math.abs(point.x - innerX) < 0.5);
+  const midY = (Math.min(...inner.map(point => point.y)) + Math.max(...inner.map(point => point.y))) / 2;
+  const stilePoint = onto({ x: innerX, y: midY, z: inner[0]!.z });
+  const open = { candidates, ray: rayTo(stilePoint), plane, constrainToPlane: true, tolerance: 8 };
+  assert.notEqual(snapPoint(open)?.solid, 'stiel-links');
+  const stileSnap = snapPoint({ ...open, nearPlaneMm: 40 });
+  assert.equal(stileSnap?.solid, 'stiel-links');
+  assert.ok(stileSnap?.kind === 'edge' || stileSnap?.kind === 'midpoint');
+  assert.ok(Math.abs(stileSnap!.point.x - innerX) < 1.5);
+
+  const triangle = wall.solids.find(solid => solid.id === 'dreieck-ul');
+  assert.ok(triangle && triangle.kind === 'sheet');
+  const axes = quatAxes(triangle.rotation);
+  const world = (index: number) => {
+    const point = triangle.outline[index]!;
+    return add(triangle.origin, add(scale(axes.x, point.x), scale(axes.y, point.y)));
+  };
+  const gusset = onto(scale(add(world(1), world(2)), 0.5));
+  const gussetOpen = { candidates, ray: rayTo(gusset), plane, constrainToPlane: true, tolerance: 8 };
+  assert.notEqual(snapPoint(gussetOpen)?.solid, 'dreieck-ul');
+  const gussetSnap = snapPoint({ ...gussetOpen, nearPlaneMm: 40 });
+  assert.equal(gussetSnap?.solid, 'dreieck-ul');
+  assert.ok(gussetSnap?.kind === 'edge' || gussetSnap?.kind === 'midpoint');
 });
 
 test('rotate lever snaps project off-plane midpoints onto the rotation plane', () => {

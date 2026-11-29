@@ -7,7 +7,7 @@ import { validateDefinition } from '../src/shared/parts/validate.js';
 import { formulaFromText, previewFormula, previewScope } from '../src/client/designer/formulaPreview.js';
 import { PART_VIEWS, buildPartView, projectPoint, solidSelection, viewDepth } from '../src/client/designer/views.js';
 import {
-  issuesForSelection, moveItem, newBody, newPartDefinition, newVariant, removeBody, removeParameter, selectionOfIssue,
+  deleteSelection, issuesForSelection, moveItem, newBody, newPartDefinition, newVariant, removeBody, removeParameter, selectionOfIssue,
   uniqueKey, updateParameter, withParameterDomain, withParameterType,
 } from '../src/client/designer/draft.js';
 import { SharedGeometryCache, resolvedGeometryKey } from '../src/client/designer/geometryCache.js';
@@ -152,6 +152,19 @@ test('list helpers move, and parameter edits keep variants consistent', () => {
   assert.equal(toggle.default, 1);
   assert.deepEqual(withParameterDomain(STARTER_BRACE.parameters[1]!, 'values').values, [500]);
   assert.deepEqual(withParameterDomain(STARTER_DECK.parameters[0]!, 'range').range, { min: 1000, max: 2000 });
+});
+
+test('deleteSelection removes the selected bodies without the element list', () => {
+  const both = deleteSelection(STARTER_TABLE, { kind: 'body', key: 'platte' }, ['bein']);
+  assert.ok(both);
+  assert.deepEqual(both.definition.bodies.map(body => body.key), []);
+  assert.deepEqual(both.definition.traits.faces, []);
+  const plate = deleteSelection(STARTER_TABLE, { kind: 'body', key: 'platte' }, []);
+  assert.deepEqual(plate?.definition.bodies.map(body => body.key), ['bein']);
+  assert.deepEqual(plate?.definition.traits.faces, []);
+  const leg = deleteSelection(STARTER_DECK, { kind: 'child', key: 'fuss' }, []);
+  assert.equal(leg?.definition.children?.some(child => child.key === 'fuss'), false);
+  assert.equal(deleteSelection(STARTER_TABLE, undefined, []), undefined);
 });
 
 test('removing a body drops the traits that named it; issues map back to the element', () => {

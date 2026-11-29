@@ -10,7 +10,7 @@ import {
 } from './document.js';
 import {
   bodyBounds, drawClosedOutline, drawOnFace, extrudeFace, extrudeNewBodyFromFace, moveGeometryBodies,
-  pushPullBodyFace, pushPullRegion, rotateGeometryBodies, splitFaceByPolyline, splitGeometryBody,
+  pushPullBodyFace, pushPullRegion, removeGeometryBodies, rotateGeometryBodies, splitFaceByPolyline, splitGeometryBody,
 } from './edit.js';
 import { loopPositions } from './validate.js';
 
@@ -28,6 +28,12 @@ export function geometryOf(definition: PartDefinition): GeometryDocument {
 
 export function withGeometry(definition: PartDefinition, geometry: GeometryDocument): PartDefinition {
   return { ...definition, geometry, bodies: definition.bodies };
+}
+
+/** Removes geometry bodies and the faces that belonged only to them. */
+export function withoutGeometryBodies(definition: PartDefinition, bodyIds: readonly string[]): PartDefinition {
+  if (!definition.geometry || !bodyIds.length) return definition;
+  return withGeometry(definition, removeGeometryBodies(definition.geometry, bodyIds));
 }
 
 function faceCentroid(doc: GeometryDocument, face: GeometryFace): Vec3 {

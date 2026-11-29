@@ -22,10 +22,8 @@ import { ApiError } from '../api.js';
 import { askConfirm } from '../ConfirmDialog.js';
 import { catalogIssues, createPart, duplicatePart, getPart, listMaterials, listParts, resolveParts, savePart, setPartFavourite } from '../partsApi.js';
 import { writeWorkspaceLocation, type WorkspaceLocation } from '../workspaceRoutes.js';
-import { FaceOpeningsSketcher } from './FaceOpeningsSketcher.js';
 import { BodyList } from './BodyList.js';
 import { LibrarySidebar } from './LibrarySidebar.js';
-import { OpeningInspector } from './OpeningInspector.js';
 import { PartEditor, type InspectorTab } from './PartEditor.js';
 import { previewBounds } from './PartPreview3D.js';
 import { firstMaterialKey, newChild, newPartDefinition, type DesignerSelection } from './draft.js';
@@ -138,7 +136,6 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   const [childDefinitions, setChildDefinitions] = useState<ReadonlyMap<string, PartDefinition>>(new Map());
   const [selection, setSelection] = useState<DesignerSelection>();
   const [multi, setMulti] = useState<string[]>([]);
-  const [openingKey, setOpeningKey] = useState<string>();
   const [previewVariant, setPreviewVariant] = useState<string>();
   const [previewValues, setPreviewValues] = useState<Record<string, number>>({});
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
@@ -176,7 +173,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     gestureStart.current = undefined;
     setSaved(detail); setDraft(definition); setIsNew(!detail); setChildDefinitions(children);
     setSelection(definition.bodies[0] ? { kind: 'body', key: definition.bodies[0].key } : undefined);
-    setMulti([]); setOpeningKey(undefined); setInPlace(undefined); setPromote(undefined);
+    setMulti([]); setInPlace(undefined); setPromote(undefined);
     setPreviewVariant(definition.variants?.[0]?.key); setPreviewValues({});
     setSaveState({ kind: 'idle' }); setSaveIssues(undefined);
     setHistory(emptyHistory()); setModelStatus(undefined);
@@ -273,11 +270,6 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     setFrame(current => ({ bounds: frameOf(resolved), revision: current.revision + 1, fitted: true }));
   }
 
-  const sketchBody = selection?.kind === 'body' && model && !model.geometry
-    ? model.bodies.find(body => body.key === selection.key) : undefined;
-  const sketchBodyKey = sketchBody?.kind === 'sheet' ? sketchBody.key : undefined;
-  useEffect(() => { setOpeningKey(undefined); }, [sketchBodyKey]);
-
   /** Shows `next` without an undo step: gesture previews and history moves. */
   function applyModel(next: PartDefinition) {
     if (inPlace) setInPlace(current => current && { ...current, draft: next });
@@ -287,7 +279,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   }
 
   /** One undo step: `before` (default: the model now) becomes undoable, `next` is shown. */
-  function commitModel(next: PartDefinition, options: { before?: PartDefinition; tag?: string; select?: DesignerSelection } = {}) {
+  function commitModel(next: PartDefinition, options: { before?: PartDefinition; tag?: string; select?: DesignerSelection | null } = {}) {
     if (readOnly || !model) return;
     const before = options.before ?? model;
     if (next === before) return;
@@ -299,7 +291,8 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
       for (const key of stalePreview) delete kept[key];
       return kept;
     });
-    if (options.select) { setSelection(options.select); setMulti([]); }
+    if (options.select === null) { setSelection(undefined); setMulti([]); }
+    else if (options.select) { setSelection(options.select); setMulti([]); }
   }
 
   function change(next: PartDefinition, select?: DesignerSelection) {
@@ -326,7 +319,8 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     gestureStart.current = undefined;
     if (amend) {
       applyModel(edit.definition);
-      if (edit.select) setSelection(edit.select);
+      if (edit.select === null) { setSelection(undefined); setMulti([]); }
+      else if (edit.select) setSelection(edit.select);
     } else commitModel(edit.definition, { before, select: edit.select });
     setModelStatus(edit.label);
   }
@@ -573,7 +567,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     if (!model || phase.kind !== 'idle') return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest?.('[role="dialog"], [data-testid="designer-face-sketcher"]')) return;
+      if (target?.closest?.('[role="dialog"]')) return;
       const typing = isTypingTarget(event.target);
       const command = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
@@ -896,20 +890,11 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
             </div>
           </div>
           {modelLive && !modelLive.resolved && <p className="error-text" role="status">Die Vorschau zeigt den letzten gültigen Stand.</p>}
-          {!sketchBodyKey && !model.geometry && model.bodies.some(body => body.kind === 'sheet') && (
+          {!model.geometry && model.bodies.some(body => body.kind === 'sheet') && (
             <p className="muted" data-testid="designer-opening-hint">
-              Loch schneiden: Vieleck oder Rechteck auf die Birke-Platte zeichnen, dann mit Drücken/Ziehen nach hinten durch die Platte ziehen. Der Umriss allein ist noch kein Loch.
+              Loch schneiden: Vieleck oder Rechteck auf die Platte zeichnen, dann mit Drücken/Ziehen nach hinten durch die Platte ziehen. Der Umriss allein ist noch kein Loch.
             </p>
           )}
-          {sketchBodyKey && <FaceOpeningsSketcher definition={model} bodyKey={sketchBodyKey} resolved={modelResolved}
-            activeVariant={inPlace ? inPlace.variant : previewVariant} materials={materials} disabled={readOnly} onChange={definition => change(definition)}
-            selectedKey={openingKey} onSelectOpening={setOpeningKey} />}
-          {sketchBodyKey && <section className="designer-opening" data-testid="designer-section-opening" aria-label="Öffnung">
-            {openingKey
-              ? <OpeningInspector definition={model} bodyKey={sketchBodyKey} holeKey={openingKey}
-                activeVariant={previewVariant} disabled={readOnly} onChange={definition => change(definition)} />
-              : <p className="muted">Öffnung auf der Fläche anklicken oder neu aufziehen.</p>}
-          </section>}
         </>}
       </div>
       <div className="designer-right">{inspector}</div>

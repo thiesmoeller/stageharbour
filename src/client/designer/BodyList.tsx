@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PartBodyKind, PartDefinition, PartMaterial } from '../../shared/parts/definition.js';
 import type { PartSummary } from '../../shared/parts/catalog.js';
-import { usesEditableGeometry, withGeometry } from '../../shared/parts/modelGeometry/designerBridge.js';
+import { usesEditableGeometry, withGeometry, withoutGeometryBodies } from '../../shared/parts/modelGeometry/designerBridge.js';
 import {
   BODY_KIND_LABELS, moveItem, newBody, newConnector, newHardware, removeAt, removeBody,
   type DesignerSelection,
@@ -79,15 +79,9 @@ export function BodyList({ definition, onChange, selection, onSelect, materials,
           }));
         }}
         onRemove={index => {
-          if (!definition.geometry) return;
           const removed = geometryBodies[index];
           if (!removed) return;
-          const faceIds = new Set(removed.faceIds);
-          onChange(withGeometry(definition, {
-            ...definition.geometry,
-            bodies: definition.geometry.bodies.filter((_, i) => i !== index),
-            faces: definition.geometry.faces.filter(face => !faceIds.has(face.id)),
-          }));
+          onChange(withoutGeometryBodies(definition, [removed.id]));
         }}>
         <p className="muted">Körper entstehen durch Zeichnen und Drücken/Ziehen. Strg+Ziehen erzeugt einen weiteren Körper.</p>
       </ElementSection>

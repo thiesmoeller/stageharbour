@@ -5,7 +5,7 @@ import {
 } from '../../shared/parts/definition.js';
 import type { PartIssueSubject } from '../../shared/parts/issues.js';
 import { emptyGeometryDocument } from '../../shared/parts/modelGeometry/document.js';
-import { usesEditableGeometry } from '../../shared/parts/modelGeometry/designerBridge.js';
+import { usesEditableGeometry, withoutGeometryBodies } from '../../shared/parts/modelGeometry/designerBridge.js';
 
 export { usesEditableGeometry };
 
@@ -183,6 +183,55 @@ export function removeBody(definition: PartDefinition, index: number): PartDefin
   if (traits.surface?.body === removed.key) delete traits.surface;
   if (traits.faces) traits.faces = traits.faces.filter(face => face.body !== removed.key);
   return { ...definition, bodies: removeAt(definition.bodies, index), traits };
+}
+
+/**
+ * Deletes the current selection, including every extra key in a multi-selection.
+ * Formula bodies, geometry bodies, groups, connectors and one hardware row.
+ * `undefined` when nothing selected can be removed.
+ */
+export function deleteSelection(
+  definition: PartDefinition,
+  selection: DesignerSelection | undefined,
+  multi: readonly string[] = [],
+): { definition: PartDefinition; label: string } | undefined {
+  const keys = new Set<string>();
+  if (selection && 'key' in selection) keys.add(selection.key);
+  for (const key of multi) keys.add(key);
+  let next = definition;
+  let count = 0;
+  if (usesEditableGeometry(next) && next.geometry) {
+    const ids = next.geometry.bodies.filter(body => keys.has(body.id)).map(body => body.id);
+    if (ids.length) {
+      next = withoutGeometryBodies(next, ids);
+      count += ids.length;
+    }
+  } else {
+    const indexes = next.bodies.flatMap((body, index) => keys.has(body.key) ? [index] : []).reverse();
+    for (const index of indexes) next = removeBody(next, index);
+    count += indexes.length;
+  }
+  const children = next.children ?? [];
+  const keptChildren = children.filter(child => !keys.has(child.key));
+  if (keptChildren.length !== children.length) {
+    next = { ...next, children: keptChildren };
+    count += children.length - keptChildren.length;
+  }
+  const connectors = next.connectors ?? [];
+  const keptConnectors = connectors.filter(connector => !keys.has(connector.key));
+  if (keptConnectors.length !== connectors.length) {
+    next = { ...next, connectors: keptConnectors };
+    count += connectors.length - keptConnectors.length;
+  }
+  if (selection?.kind === 'hardware') {
+    const hardware = next.hardware ?? [];
+    if (selection.index >= 0 && selection.index < hardware.length) {
+      next = { ...next, hardware: removeAt(hardware, selection.index) };
+      count += 1;
+    }
+  }
+  if (!count) return undefined;
+  return { definition: next, label: count === 1 ? 'Gelöscht.' : `${count} gelöscht.` };
 }
 
 type IssueLike = PartIssueSubject & { message: string; severity: 'error' | 'warning' };

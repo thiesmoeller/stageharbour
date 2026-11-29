@@ -16,9 +16,6 @@ test('open-part Designer fills the viewport without document scroll', async ({ p
   await expect(page.getByRole('navigation', { name: 'Arbeitsbereiche' })).toBeHidden();
   await expect(page.locator('.workspace-heading')).toBeHidden();
 
-  // Hide the openings sketcher so the 3D cell owns the centre column height.
-  await page.getByTestId('designer-tab-outline').click();
-  await page.getByTestId('designer-section-outline').getByRole('button', { name: /Bein/ }).first().click();
   await expect(page.getByTestId('designer-face-sketcher')).toHaveCount(0);
 
   const metrics = await page.evaluate(() => {

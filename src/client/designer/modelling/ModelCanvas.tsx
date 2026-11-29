@@ -30,7 +30,7 @@ import { add, boundsOf, cross, dot, length, normalize, quatAxes, rotate, scale, 
 import { solidFace, solidVertices, type ResolvedPart, type ResolvedSolid } from '../../../shared/parts/resolve.js';
 import type { StageBounds } from '../../stage/cameraFraming.js';
 import { StageCanvas } from '../../stage/StageCanvas.js';
-import type { DesignerSelection } from '../draft.js';
+import { deleteSelection, type DesignerSelection } from '../draft.js';
 import { outlineOnPlate, outlinePushThrough } from '../faceSketchView.js';
 import { resolvedGeometryKey } from '../geometryCache.js';
 import { sameSelection, solidSelection } from '../views.js';
@@ -87,7 +87,7 @@ const SIDE_OF_SLOT: Record<'box' | 'sheet', readonly PartFaceSide[]> = {
   sheet: Object.entries(SHEET_SIDE_SLOTS).sort((a, b) => a[1] - b[1]).map(([side]) => side as PartFaceSide),
 };
 
-export type ModelEdit = { definition: PartDefinition; select?: DesignerSelection; label: string };
+export type ModelEdit = { definition: PartDefinition; select?: DesignerSelection | null; label: string };
 
 /** What the value box shows and what typing into it changes. */
 export type ValueReadout = { label: string; value?: string };
@@ -1337,6 +1337,7 @@ function ModelScene(props: ModelCanvasProps & {
         ...(drawPlane ? { plane: drawPlane } : {}),
         ...(locked ? { constrainToPlane: true } : {}),
         ...(projectCandidates ? { projectCandidates: true } : {}),
+        ...(locked && !projectCandidates ? { nearPlaneMm: 40 } : {}),
         ...(hit.solid && hit.point && hit.normal
           ? { hit: { point: hit.point, normal: hit.normal, solid: hit.solid.id } }
           : {}),
@@ -2034,6 +2035,18 @@ function ModelScene(props: ModelCanvasProps & {
 
     function onKey(event: KeyboardEvent) {
       const state = drag.current;
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !state && !draw.current) {
+        const target = event.target;
+        if (isTypingTarget(target)) return;
+        if (target instanceof HTMLElement && target.closest('[role="dialog"]')) return;
+        if (latest.current.readOnly) return;
+        const removed = deleteSelection(latest.current.definition, latest.current.selection, latest.current.multi);
+        if (!removed) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        latest.current.onCommit({ definition: removed.definition, select: null, label: 'Löschen' }, false);
+        return;
+      }
       if (event.key === 'Escape') {
         if (state) { event.preventDefault(); event.stopImmediatePropagation(); endDrag(true); return; }
         if (draw.current || pendingPlaneLock.current) {
