@@ -90,7 +90,7 @@ function projectFace2(points: readonly Vec3[], normal: Vec3): Vector2[] {
  * Triangulate a planar face, including holes. Hole-free faces use ear clipping; faces with
  * openings use Three's Earcut (same path as sheet cut-outs) so the annulus stays intact.
  */
-function triangulateFace(doc: GeometryDocument, face: GeometryFace): { positions: Vec3[]; indices: number[] } {
+export function triangulateGeometryFace(doc: GeometryDocument, face: GeometryFace): { positions: Vec3[]; indices: number[] } {
   const outer = loopPositions(doc, face.outer);
   if (outer.length < 3) return { positions: [], indices: [] };
 
@@ -110,7 +110,7 @@ function triangulateFace(doc: GeometryDocument, face: GeometryFace): { positions
     .map(hole => loopPositions(doc, hole))
     .filter(pts => pts.length >= 3);
   if (holeRings.length === 0) {
-    return triangulateFace(doc, { ...face, holes: [] });
+    return triangulateGeometryFace(doc, { ...face, holes: [] });
   }
 
   let contour = projectFace2(outer, face.normal);
@@ -203,7 +203,7 @@ export function placementOf(doc: GeometryDocument): GeometryPlacement {
 
   for (const body of doc.bodies) {
     for (const f of bodyFaces(doc, body)) {
-      const tri = triangulateFace(doc, f);
+      const tri = triangulateGeometryFace(doc, f);
       const base = positions.length / 3;
       for (const p of tri.positions) {
         positions.push(p.x, p.y, p.z);
@@ -216,7 +216,7 @@ export function placementOf(doc: GeometryDocument): GeometryPlacement {
   // Include loose faces (authoring surfaces) for bounds when no body yet.
   if (doc.bodies.length === 0) {
     for (const f of doc.faces.filter(face => face.role === 'face')) {
-      const tri = triangulateFace(doc, f);
+      const tri = triangulateGeometryFace(doc, f);
       const base = positions.length / 3;
       for (const p of tri.positions) {
         positions.push(p.x, p.y, p.z);

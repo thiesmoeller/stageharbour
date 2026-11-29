@@ -87,6 +87,8 @@ test('move and pushpull tool hints describe base point and double-click repeat',
   assert.match(MODEL_TOOLS.find(tool => tool.id === 'rotate')!.hint, /Strg/);
   assert.match(MODEL_TOOLS.find(tool => tool.id === 'select')!.hint, /Strg\+A/);
   assert.match(MODEL_TOOLS.find(tool => tool.id === 'rect')!.hint, /Pfeiltasten.*Ebene/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'line')!.hint, /Umschalt.*Achse/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'line')!.hint, /Schließen/);
 });
 
 test('pushPullPreviewScale grows about the opposite face without needing a draft rewrite', () => {

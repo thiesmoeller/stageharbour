@@ -18,6 +18,8 @@
     "check:ci": "npm test && npm run test:integration && npm run test:e2e",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file=.env --import tsx src/server/db/migrate.ts",
+    "db:migrate-venues": "node --env-file=.env --import tsx scripts/migrate-venues.ts",
+    "db:bundle-venues-from-dump": "node --import tsx scripts/bundle-venues-from-dump.ts",
     "admin:bootstrap": "node --env-file=.env --import tsx scripts/bootstrap.ts",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:integration": "node --import tsx --test --test-concurrency=1 tests/integration/*.test.ts",
