@@ -79,26 +79,26 @@ test('a pull moves exactly the pulled face of a box, upright, turned or turned a
 });
 
 test('a pull moves exactly the pulled end or side of a beam, also a diagonal one without its own section', () => {
-  assertPullsExactly(part([{ kind: 'beam', key: 'l', material: 'latte-40x40', from: [0, 0, 0], to: [0, 1000, 0] }]));
-  assertPullsExactly(part([{ kind: 'beam', key: 'l', material: 'latte-40x40', from: [-300, 0, 100], to: [200, 800, -400], roll: 15 }]));
+  assertPullsExactly(part([{ kind: 'beam', key: 'l', material: 'nadelholz-40x40', from: [0, 0, 0], to: [0, 1000, 0] }]));
+  assertPullsExactly(part([{ kind: 'beam', key: 'l', material: 'nadelholz-40x40', from: [-300, 0, 100], to: [200, 800, -400], roll: 15 }]));
 });
 
 test('a pull moves exactly the pulled face or edge of a sheet in every plane, anchor and pose', () => {
   for (const plane of ['xy', 'xz', 'yz'] as const) {
     for (const anchor of ['face', 'centre', 'back'] as const) {
       assertPullsExactly(part([{
-        kind: 'sheet', key: 'p', material: 'sperrholz-12', plane, anchor, at: [10, 20, 30],
+        kind: 'sheet', key: 'p', material: 'birch-12', plane, anchor, at: [10, 20, 30],
         outline: { shape: 'rect', x: -200, y: 0, width: 400, height: 600 },
       }]));
     }
   }
   assertPullsExactly(part([{
-    kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xz', anchor: 'back', at: [0, 100, 0], rotation: [20, 0, 10], pivot: [50, 0, 0],
+    kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xz', anchor: 'back', at: [0, 100, 0], rotation: [20, 0, 10], pivot: [50, 0, 0],
     outline: { shape: 'polygon', points: [[0, 0], [500, 0], [600, 400], [100, 300]] },
   }]));
   // A clockwise loop pulls outwards all the same.
   assertPullsExactly(part([{
-    kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+    kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
     outline: { shape: 'polygon', points: [[0, 0], [0, 400], [500, 400], [500, 0]] },
   }]));
 });
@@ -130,7 +130,7 @@ test('Ctrl+push/pull leaves the face and adds a new body extruded from it', () =
 
 test('Ctrl+push/pull on a sheet face keeps the outline as a new thick sheet', () => {
   const definition = part([{
-    kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xz', anchor: 'face', at: [0, 100, 0],
+    kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xz', anchor: 'face', at: [0, 100, 0],
     outline: { shape: 'polygon', points: [[0, 0], [500, 0], [400, 300], [50, 250]] },
   }]);
   const back = handle(definition, 'p:side:back');
@@ -150,7 +150,7 @@ test('Ctrl+push/pull on a sheet face keeps the outline as a new thick sheet', ()
 test('Ctrl+push/pull on a formula table top bakes the outline so sides pull independently', () => {
   const definition = part(
     [{
-      kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xz', at: [0, 'H', 0],
+      kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xz', at: [0, 'H', 0],
       outline: { shape: 'rect', x: '-B / 2', y: '-T / 2', width: 'B', height: 'T' },
     }],
     {
@@ -183,7 +183,7 @@ test('Ctrl+push/pull on a formula table top bakes the outline so sides pull inde
 
 test('Ctrl+push/pull refuses edges and tiny distances', () => {
   const sheet = part([{
-    kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+    kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
     outline: { shape: 'rect', x: 0, y: 0, width: 400, height: 600 },
   }]);
   assert.equal(pushPullNewBody(sheet, resolved(sheet), handle(sheet, 'p:edge:right'), 50).ok, false);
@@ -282,7 +282,7 @@ test('Tischplatte push/pull snaps Höhe to its step so the second click can pers
 
 test('polygon sheet edges carry a measure so side push/pull can preview and commit', () => {
   const definition = part([{
-    kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xz', at: [0, 0, 0], thickness: 400,
+    kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xz', at: [0, 0, 0], thickness: 400,
     outline: { shape: 'polygon', points: [[0, 0], [1200, 0], [1200, 600], [0, 600]] },
   }]);
   const edge = handle(definition, 'p:edge:1');
@@ -294,11 +294,11 @@ test('polygon sheet edges carry a measure so side push/pull can preview and comm
 });
 
 test('typing a measure sets it exactly; a beam measures its length', () => {
-  const definition = part([{ kind: 'beam', key: 'l', material: 'latte-40x40', from: [0, 0, 0], to: [0, 1000, 0] }]);
+  const definition = part([{ kind: 'beam', key: 'l', material: 'nadelholz-40x40', from: [0, 0, 0], to: [0, 1000, 0] }]);
   const end = handle(definition, 'l:side:top');
   assert.deepEqual(end.measure, { label: 'Länge', value: 1000 });
   const next = ok(setHandleMeasure(definition, resolved(definition), end, 1250));
-  assert.deepEqual(next.bodies[0], { kind: 'beam', key: 'l', material: 'latte-40x40', from: [0, 0, 0], to: [0, 1250, 0] });
+  assert.deepEqual(next.bodies[0], { kind: 'beam', key: 'l', material: 'nadelholz-40x40', from: [0, 0, 0], to: [0, 1250, 0] });
   const side = handle(definition, 'l:side:right');
   const wider = ok(setHandleMeasure(definition, resolved(definition), side, 60));
   assert.deepEqual((wider.bodies[0] as { section?: unknown }).section, [60, 40], 'the section is written out from the profile');
@@ -307,7 +307,7 @@ test('typing a measure sets it exactly; a beam measures its length', () => {
 test('moving a body moves every point of it; a pivot moves along', () => {
   const definition = part([
     { kind: 'box', key: 'k', material: 'holz-koerper', size: [100, 100, 100], at: [0, 50, 0], rotation: [0, 30, 0], pivot: [50, 0, 0] },
-    { kind: 'beam', key: 'l', material: 'latte-40x40', from: [0, 0, 0], to: [300, 400, 0] },
+    { kind: 'beam', key: 'l', material: 'nadelholz-40x40', from: [0, 0, 0], to: [300, 400, 0] },
   ]);
   const delta = { x: 120, y: -10, z: 33 };
   const before = resolved(definition);
@@ -345,9 +345,9 @@ test('rotating turns every point about the pivot, for each body kind and for a c
   const bodies: PartBody[] = [
     { kind: 'box', key: 'k', material: 'holz-koerper', size: [100, 200, 300], at: [0, 100, 0] },
     { kind: 'box', key: 'kp', material: 'holz-koerper', size: [100, 200, 300], at: [400, 100, 0], rotation: [15, 0, 0], pivot: [300, 0, 0] },
-    { kind: 'beam', key: 'l', material: 'latte-40x40', from: [0, 0, 500], to: [300, 400, 500] },
+    { kind: 'beam', key: 'l', material: 'nadelholz-40x40', from: [0, 0, 500], to: [300, 400, 500] },
     {
-      kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xz', anchor: 'back', at: [0, 0, -400],
+      kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xz', anchor: 'back', at: [0, 0, -400],
       outline: { shape: 'rect', x: 0, y: 0, width: 300, height: 200 },
     },
   ];
@@ -386,8 +386,8 @@ test('a rotation held by a bare parameter turns the parameter', () => {
 
 test('point handles move a polygon corner or a beam end freely', () => {
   const definition = part([
-    { kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0], outline: { shape: 'polygon', points: [[0, 0], [500, 0], [250, 400]] } },
-    { kind: 'beam', key: 'l', material: 'latte-40x40', from: [0, 0, 0], to: [0, 500, 0] },
+    { kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xy', at: [0, 0, 0], outline: { shape: 'polygon', points: [[0, 0], [500, 0], [250, 400]] } },
+    { kind: 'beam', key: 'l', material: 'nadelholz-40x40', from: [0, 0, 0], to: [0, 500, 0] },
   ]);
   const corner = handle(definition, 'p:point:2');
   assert.deepEqual(corner.position, { x: 250, y: 400, z: 6 });
@@ -398,7 +398,7 @@ test('point handles move a polygon corner or a beam end freely', () => {
 });
 
 test('a pick on a sheet rim grabs the nearest edge', () => {
-  const definition = part([{ kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0], outline: { shape: 'rect', x: 0, y: 0, width: 400, height: 600 } }]);
+  const definition = part([{ kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xy', at: [0, 0, 0], outline: { shape: 'rect', x: 0, y: 0, width: 400, height: 600 } }]);
   const handles = partHandles(definition, resolved(definition));
   assert.equal(handleForPick(handles, 'p', 'edge', { x: 395, y: 300, z: 6 })?.name, 'edge:right');
   assert.equal(handleForPick(handles, 'p', 'edge', { x: 100, y: 3, z: 6 })?.name, 'edge:bottom');
@@ -407,7 +407,7 @@ test('a pick on a sheet rim grabs the nearest edge', () => {
 
 test('a circle sheet exposes centre and radius handles, not every chord vertex', () => {
   const definition = part([{
-    kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+    kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
     outline: { shape: 'circle', cx: 100, cy: 50, r: 200 },
   }]);
   const handles = partHandles(definition, resolved(definition));
@@ -440,7 +440,7 @@ test('drawn boxes, outlines and beams become bodies with plain numbers', () => {
 
   for (const [normal, at] of [[{ x: 0, y: 1, z: 0 }, 0], [{ x: 0, y: -1, z: 0 }, 300], [{ x: 0, y: 0, z: -1 }, -50], [{ x: 0, y: 0, z: 1 }, 50], [{ x: 1, y: 0, z: 0 }, 70], [{ x: -1, y: 0, z: 0 }, -70]] as const) {
     const flat = (u: number, v: number): Vec3 => normal.y ? { x: u, y: at, z: v } : normal.z ? { x: u, y: v, z: at } : { x: at, y: v, z: u };
-    const result = addSheetFromOutline(part([]), { points: [flat(0, 0), flat(400, 0), flat(400, 300), flat(0, 300)], normal }, 'sperrholz-12');
+    const result = addSheetFromOutline(part([]), { points: [flat(0, 0), flat(400, 0), flat(400, 300), flat(0, 300)], normal }, 'birch-12');
     assert.ok(result.ok, JSON.stringify(normal));
     const sheet = resolved(result.definition).solids[0]!;
     const vertices = solidVertices(sheet);
@@ -449,21 +449,21 @@ test('drawn boxes, outlines and beams become bodies with plain numbers', () => {
     assert.ok(vertices.every(v => depth(v) >= level - 1e-6 && depth(v) <= level + 12 + 1e-6), `the sheet lies on the ${JSON.stringify(normal)} side`);
     assert.ok(vertices.some(v => Math.abs(depth(v) - level) < 1e-6), 'the drawn loop is its back face');
   }
-  assert.equal(addSheetFromOutline(part([]), { points: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }], normal: { x: 0, y: 1, z: 0 } }, 'sperrholz-12').ok, false);
-  const beam = addBeam(part([]), { x: 0, y: 0, z: 0 }, { x: 0, y: 1200.0004, z: 0 }, 'latte-40x40');
+  assert.equal(addSheetFromOutline(part([]), { points: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }], normal: { x: 0, y: 1, z: 0 } }, 'birch-12').ok, false);
+  const beam = addBeam(part([]), { x: 0, y: 0, z: 0 }, { x: 0, y: 1200.0004, z: 0 }, 'nadelholz-40x40');
   assert.ok(beam.ok);
-  assert.deepEqual(beam.definition.bodies[0], { kind: 'beam', key: 'latte', material: 'latte-40x40', from: [0, 0, 0], to: [0, 1200, 0] });
+  assert.deepEqual(beam.definition.bodies[0], { kind: 'beam', key: 'latte', material: 'nadelholz-40x40', from: [0, 0, 0], to: [0, 1200, 0] });
 });
 
 test('addFaceFromCircle creates a sheet with a circle outline', () => {
   const result = addFaceFromCircle(
     part([]),
     { centre: { x: 100, y: 0, z: 50 }, radius: 200, normal: { x: 0, y: 1, z: 0 } },
-    'sperrholz-12',
+    'birch-12',
   );
   assert.ok(result.ok);
   assert.deepEqual(result.definition.bodies[0], {
-    kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xz', anchor: 'back', at: [0, 0, 0],
+    kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xz', anchor: 'back', at: [0, 0, 0],
     outline: { shape: 'circle', cx: 100, cy: 50, r: 200 },
   });
   const solid = resolved(result.definition).solids[0]!;
@@ -473,7 +473,7 @@ test('addFaceFromCircle creates a sheet with a circle outline', () => {
   const withSegments = addFaceFromCircle(
     part([]),
     { centre: { x: 0, y: 0, z: 0 }, radius: 100, normal: { x: 0, y: 1, z: 0 }, segments: 12 },
-    'sperrholz-12',
+    'birch-12',
   );
   assert.ok(withSegments.ok);
   assert.deepEqual(
@@ -481,8 +481,8 @@ test('addFaceFromCircle creates a sheet with a circle outline', () => {
     { shape: 'circle', cx: 0, cy: 0, r: 100, segments: 12 },
   );
 
-  assert.equal(addFaceFromCircle(part([]), { centre: { x: 0, y: 0, z: 0 }, radius: 0.5, normal: { x: 0, y: 1, z: 0 } }, 'sperrholz-12').ok, false);
-  assert.equal(addFaceFromCircle(part([]), { centre: { x: 0, y: 0, z: 0 }, radius: 100, normal: { x: 1, y: 1, z: 0 } }, 'sperrholz-12').ok, false);
+  assert.equal(addFaceFromCircle(part([]), { centre: { x: 0, y: 0, z: 0 }, radius: 0.5, normal: { x: 0, y: 1, z: 0 } }, 'birch-12').ok, false);
+  assert.equal(addFaceFromCircle(part([]), { centre: { x: 0, y: 0, z: 0 }, radius: 100, normal: { x: 1, y: 1, z: 0 } }, 'birch-12').ok, false);
 });
 
 test('splitBody cuts a box into two push-pullable halves', () => {
@@ -514,7 +514,7 @@ test('splitBody cuts a box into two push-pullable halves', () => {
 
 test('splitBody cuts a rect sheet along width or height', () => {
   const definition = part([{
-    kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xz', at: [0, 0, 0],
+    kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xz', at: [0, 0, 0],
     outline: { shape: 'rect', x: -300, y: -200, width: 600, height: 400 },
   }]);
   const before = resolved(definition);
@@ -532,7 +532,7 @@ test('splitBody cuts a rect sheet along width or height', () => {
   }
   const drawn = addFaceFromRect(part([]), {
     corner: { x: 0, y: 0, z: 0 }, opposite: { x: 800, y: 0, z: 400 }, u: { x: 1, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 },
-  }, 'sperrholz-12');
+  }, 'birch-12');
   assert.ok(drawn.ok);
   const drawnResolved = resolved(drawn.definition);
   const drawnSplit = splitBody(drawn.definition, drawnResolved, drawn.key, { x: 1, y: 0, z: 0 }, { x: 300, y: 0, z: 200 });
@@ -542,7 +542,7 @@ test('splitBody cuts a rect sheet along width or height', () => {
 
 test('split halves get distinct keys — push/pull one leaves the other', () => {
   const definition = part([{
-    kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xz', at: [0, 0, 0], thickness: 1000,
+    kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xz', at: [0, 0, 0], thickness: 1000,
     outline: { shape: 'rect', x: -300, y: -250, width: 600, height: 500 },
   }]);
   const before = resolved(definition);
@@ -572,7 +572,7 @@ test('split halves get distinct keys — push/pull one leaves the other', () => 
 
 test('splitBody cuts a thick sheet along its thickness (pulled-up Würfel)', () => {
   const definition = part([{
-    kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xz', at: [0, 0, 0], thickness: 1000,
+    kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xz', at: [0, 0, 0], thickness: 1000,
     outline: { shape: 'rect', x: -300, y: -250, width: 600, height: 500 },
   }]);
   const before = resolved(definition);

@@ -3,7 +3,6 @@ import test from 'node:test';
 import { Euler, Matrix4, Vector3 } from 'three';
 import { braceCorners, braceMembers } from '../src/shared/braceTransforms.js';
 import { STAGE_DECK_LEG_HEIGHTS_MM, STAGE_DECK_MODULES_MM, stageDeckLegPositions } from '../src/shared/stageDeck.js';
-import { wallCorners } from '../src/shared/wallPlan.js';
 import { PART_LIMITS, createPartContext, type PartDefinition } from '../src/shared/parts/definition.js';
 import { hasErrors } from '../src/shared/parts/issues.js';
 import { boundsOf, polygonArea, signedArea, type Vec2, type Vec3 } from '../src/shared/parts/math.js';
@@ -140,6 +139,7 @@ test('Bühnenelement puts its Steckfüße where stageDeckLegPositions puts them'
     const variant = STARTER_DECK.variants!.find(item => item.values.B === module.width && item.values.T === module.depth);
     assert.ok(variant, `variant for ${module.label}`);
     assert.equal(variant.label, module.label);
+    assert.ok(variant.geometry, `${module.label} has baked geometry`);
     for (const height of STAGE_DECK_LEG_HEIGHTS_MM) {
       const resolved = resolvePart(STARTER_DECK, { variant: variant.key, values: { H: height } }, STARTER_CONTEXT);
       assert.deepEqual(resolved.issues, [], `${module.label} at ${height}`);
@@ -169,10 +169,45 @@ test('Bühnenelement puts its Steckfüße where stageDeckLegPositions puts them'
   }
 });
 
+test('Bühnenelement multi-module outline places 4 Steckfüße per module', () => {
+  const resolved = resolvePart(STARTER_DECK, { variant: '2x1', values: { BO: 4000, TO: 1000, H: 600 } }, STARTER_CONTEXT);
+  assert.deepEqual(resolved.issues, []);
+  const tubes = resolved.solids.filter(item => item.body === 'rohr' && item.path.length === 1);
+  assert.equal(tubes.length, 8);
+  const actual = tubes.map(item => {
+    assert.equal(item.kind, 'beam');
+    if (item.kind !== 'beam') throw new Error('unreachable');
+    return `${Math.round(item.center.x * 1e6) / 1e6},${Math.round(item.center.z * 1e6) / 1e6}`;
+  }).sort();
+  const expected = stageDeckLegPositions(4000, 1000).map(leg => `${leg.x},${leg.y}`).sort();
+  assert.deepEqual(actual, expected);
+  assert.equal(resolved.partCounts.find(row => row.name === 'Steckfuß')?.count, 8);
+  assert.equal(resolved.cutList.sheets.reduce((sum, row) => sum + row.count, 0), 2);
+  assert.ok(resolved.placementMesh);
+  assert.equal(resolved.height, 600);
+  assertPoint(resolved.bounds.min, [-2000, 0, -500]);
+  assertPoint(resolved.bounds.max, [2000, 600, 500]);
+});
+
+test('Bühnenelement placementMesh follows placement-scope H away from bake height', () => {
+  const low = resolvePart(STARTER_DECK, { variant: '2x1', values: { H: 400 } }, STARTER_CONTEXT);
+  const high = resolvePart(STARTER_DECK, { variant: '2x1', values: { H: 800 } }, STARTER_CONTEXT);
+  assert.ok(low.placementMesh && high.placementMesh);
+  const plateY = (mesh: NonNullable<typeof low.placementMesh>) => {
+    let maxY = -Infinity;
+    for (let i = 1; i < mesh.positions.length; i += 3) maxY = Math.max(maxY, mesh.positions[i]!);
+    return maxY;
+  };
+  assertClose(plateY(low.placementMesh), 400, 'plate top at H=400');
+  assertClose(plateY(high.placementMesh), 800, 'plate top at H=800');
+  assert.equal(low.height, 400);
+  assert.equal(high.height, 800);
+});
+
 test('Bühnenelement: frame, deck, connectors and children', () => {
   const resolved = resolvePart(STARTER_DECK, {}, STARTER_CONTEXT);
   assert.equal(resolved.variant, '2x1');
-  assert.deepEqual(resolved.values, { B: 2000, T: 1000, BO: 0, TO: 0, H: 600, HO: 0 });
+  assert.deepEqual(resolved.values, { B: 2000, T: 1000, BO: 0, TO: 0, H: 600 });
   assert.deepEqual(resolved.solids.map(item => item.id), [
     'platte', 'rahmen-lang[0]', 'rahmen-lang[1]', 'rahmen-quer[0]', 'rahmen-quer[1]',
     'fuss[0,0]/gummifuss', 'fuss[0,0]/rohr', 'fuss[0,1]/gummifuss', 'fuss[0,1]/rohr',
@@ -222,13 +257,16 @@ test('Bühnenelement: frame, deck, connectors and children', () => {
   assertPoint(resolved.faces[0]!.plane!.normal, [0, 1, 0]);
 });
 
-test('Wandelement footprint equals wallCorners for a rotated placement', () => {
+test('Wandelement footprint places the framed outline for a rotated placement', () => {
   const resolved = resolvePart(STARTER_WALL, {}, STARTER_CONTEXT);
   assert.deepEqual(resolved.issues, []);
+  // Birch face + flat 25×50 frame + flush edge gussets: axis-aligned upright AABB.
+  assertPolygon(resolved.footprint, [
+    [-600, -16.5], [600, -16.5], [600, 16.5], [-600, 16.5],
+  ], 'local');
   for (const placement of [{ x: 3210, y: -1540, rotation: 37 }, { x: -250, y: 800, rotation: 180 }, { x: 0, y: 0, rotation: -90 }]) {
-    const expected = wallCorners({ ...placement, width: 1200, thickness: 28 });
-    assertPolygon(placeFootprint(resolved, placement), expected.map(point => [point.x, point.y] as const), `rotation ${placement.rotation}`);
-    assertPolygon(placeResolvedPart(resolved, placement).footprint, expected.map(point => [point.x, point.y] as const), 'placed');
+    const placed = placeResolvedPart(resolved, placement).footprint;
+    assertPolygon(placeFootprint(resolved, placement), placed.map(point => [point.x, point.y] as const), `rotation ${placement.rotation}`);
   }
 });
 
@@ -271,7 +309,7 @@ test('Wandelement: full panel and door variant', () => {
   assertPolygon(panelSheet.outline, [[-600, 0], [600, 0], [600, 2400], [-600, 2400]], 'outline');
   assert.deepEqual(panelSheet.holes, []);
   assert.deepEqual(panelSheet.openings, []);
-  assertBounds(full, 'platte', [-600, 0, -14], [600, 2400, 14]);
+  assertBounds(full, 'platte', [-600, 0, -16.5], [600, 2400, -12.5]);
   assert.equal(full.height, 2400);
 
   const door = resolvePart(STARTER_WALL, { variant: 'doorLeft' }, STARTER_CONTEXT);
@@ -285,7 +323,7 @@ test('Wandelement: full panel and door variant', () => {
     [['tuer', 'rect', 'edge', { x: -400, y: 0, width: 800, height: 2000 }]]);
   assert.deepEqual(cut.blank, { width: 1200, height: 2400 });
   assertPolygon(door.footprint, [
-    [-425, -64], [425, -64], [600, -14], [600, 14], [-600, 14], [-600, -14],
+    [-425, -66.5], [425, -66.5], [600, -16.5], [600, 16.5], [-600, 16.5], [-600, -16.5],
   ], 'footprint');
 
   const connector = (id: string) => door.connectors.find(item => item.id === id)!;
@@ -296,15 +334,15 @@ test('Wandelement: full panel and door variant', () => {
   assertPoint(connector('rechts').position, [600, 0, 0]);
   assertPoint(connector('links').axis, [0, 1, 0]);
   assert.equal(connector('links').length, 2400);
-  assertPoint(connector('stuetze').position, [0, 0, 14]);
+  assertPoint(connector('stuetze').position, [0, 0, 16.5]);
 
   const faces = Object.fromEntries(door.faces.map(face => [face.key, face]));
   assert.deepEqual(Object.keys(faces), ['front', 'back', 'edge', 'tuer/blatt']);
-  // The front faces the audience (-Z), as the wall panel of wallMeshGeometry does.
+  // The front faces the audience (-Z); the birch face plate sits at the front of the 33 mm depth.
   assertPoint(faces.front!.plane!.normal, [0, 0, -1]);
-  assertPoint(faces.front!.plane!.origin, [0, 0, -14]);
+  assertPoint(faces.front!.plane!.origin, [0, 0, -16.5]);
   assertPoint(faces.back!.plane!.normal, [0, 0, 1]);
-  assertPoint(faces.back!.plane!.origin, [0, 0, 14]);
+  assertPoint(faces.back!.plane!.origin, [0, 0, -12.5]);
   assert.equal(faces.edge!.plane, undefined);
 });
 
@@ -312,7 +350,7 @@ test('sheet planes and anchors', () => {
   const at = (plane: 'xy' | 'xz' | 'yz', anchor?: 'face' | 'centre' | 'back') => resolvePart(panel({
     parameters: [],
     bodies: [{
-      kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane, at: [100, 200, 300], ...(anchor ? { anchor } : {}),
+      kind: 'sheet', key: 'platte', material: 'birch-12', plane, at: [100, 200, 300], ...(anchor ? { anchor } : {}),
       outline: { shape: 'rect', x: 0, y: 0, width: 400, height: 250 },
     }],
   }), {}, FIXTURE_CONTEXT);
@@ -328,7 +366,7 @@ test('sheet planes and anchors', () => {
 test('holes: inside, arch, polygon, and the cases that are refused', () => {
   const withHoles = (holes: NonNullable<Extract<PartDefinition['bodies'][number], { kind: 'sheet' }>['holes']>) => resolvePart(panel({
     bodies: [{
-      kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+      kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
       outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' }, holes,
     }],
   }), {}, FIXTURE_CONTEXT);
@@ -391,7 +429,7 @@ test('a circle outline tessellates to a closed loop near πr²', () => {
   const withCircle = (outline: { shape: 'circle'; cx: number | string; cy: number | string; r: number | string; segments?: number | string }) =>
     resolvePart(panel({
       parameters: [],
-      bodies: [{ kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0], outline }],
+      bodies: [{ kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0], outline }],
     }), {}, FIXTURE_CONTEXT);
 
   const defaulted = withCircle({ shape: 'circle', cx: 100, cy: 50, r: radius });
@@ -416,7 +454,7 @@ test('a circle outline tessellates to a closed loop near πr²', () => {
 test('polygon outlines are accepted in either winding', () => {
   const lShape = (points: [number, number][]) => resolvePart(panel({
     parameters: [],
-    bodies: [{ kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xz', at: [0, 100, 0], outline: { shape: 'polygon', points } }],
+    bodies: [{ kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xz', at: [0, 100, 0], outline: { shape: 'polygon', points } }],
     traits: { stock: 'none', surface: { body: 'platte' } },
   }), {}, FIXTURE_CONTEXT);
   const points: [number, number][] = [[0, 0], [2000, 0], [2000, 1000], [1000, 1000], [1000, 2000], [0, 2000]];
@@ -614,7 +652,7 @@ test('variants and scopes', () => {
   assert.match(unmatched.issues[0]!.message, /T = 510, H = 1200/);
 
   const deck = resolvePart(STARTER_DECK, { variant: '1x05', values: { H: 1000 } }, STARTER_CONTEXT);
-  assert.deepEqual(deck.values, { B: 1000, T: 500, BO: 0, TO: 0, H: 1000, HO: 0 });
+  assert.deepEqual(deck.values, { B: 1000, T: 500, BO: 0, TO: 0, H: 1000 });
   assert.equal(deck.partCounts[0]!.variant, '1000');
   // Without variants the variant-scope parameters keep their defaults.
   assert.equal(resolvePart(DOOR_WALL, {}, FIXTURE_CONTEXT).variant, undefined);
@@ -726,7 +764,7 @@ test('problems in the data come back as issues, never as exceptions', () => {
 
   const wrongKind = resolvePart(panel({
     parameters: [],
-    bodies: [{ kind: 'beam', key: 'balken', material: 'sperrholz-12', from: [0, 0, 0], to: [0, 100, 0] }],
+    bodies: [{ kind: 'beam', key: 'balken', material: 'birch-12', from: [0, 0, 0], to: [0, 100, 0] }],
   }), {}, FIXTURE_CONTEXT);
   assert.deepEqual(codes(wrongKind), ['error:material-kind']);
   assert.match(wrongKind.issues[0]!.message, /ist Platte, gebraucht wird Profil/);
@@ -752,7 +790,7 @@ test('problems in the data come back as issues, never as exceptions', () => {
 
   const tilted = resolvePart(panel({
     parameters: [],
-    bodies: [{ kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0], outline: { shape: 'rect', x: 0, y: 0, width: 100, height: 100 } }],
+    bodies: [{ kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0], outline: { shape: 'rect', x: 0, y: 0, width: 100, height: 100 } }],
     traits: { stock: 'none', surface: { body: 'platte' } },
   }), {}, FIXTURE_CONTEXT);
   assert.deepEqual(codes(tilted), ['error:surface-not-horizontal']);

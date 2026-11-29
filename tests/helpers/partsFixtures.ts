@@ -27,9 +27,9 @@ export const WIDE_BRACE: PartDefinition = {
     { key: 'spitzeZ', formula: 'T / 2 - s / 2' },
   ],
   bodies: [
-    { kind: 'beam', key: 'stiel', material: 'latte-40x40', section: ['W', 's'], from: [0, 0, 'wandZ'], to: [0, 'H', 'wandZ'] },
-    { kind: 'beam', key: 'schwelle', material: 'latte-40x40', section: ['W', 's'], from: [0, 's / 2', '-T / 2'], to: [0, 's / 2', 'T / 2'] },
-    { kind: 'beam', key: 'strebe', material: 'latte-40x40', section: ['W', 's'], from: [0, 's / 2', 'spitzeZ'], to: [0, 'H - s / 2', 'wandZ'] },
+    { kind: 'beam', key: 'stiel', material: 'nadelholz-40x40', section: ['W', 's'], from: [0, 0, 'wandZ'], to: [0, 'H', 'wandZ'] },
+    { kind: 'beam', key: 'schwelle', material: 'nadelholz-40x40', section: ['W', 's'], from: [0, 's / 2', '-T / 2'], to: [0, 's / 2', 'T / 2'] },
+    { kind: 'beam', key: 'strebe', material: 'nadelholz-40x40', section: ['W', 's'], from: [0, 's / 2', 'spitzeZ'], to: [0, 'H - s / 2', 'wandZ'] },
   ],
   traits: { stock: 'count' },
 };
@@ -106,7 +106,7 @@ export const STAIR: PartDefinition = {
       repeat: { count: 'n', step: [0, 0, 0], index: 'stufe_nr' },
     },
     {
-      kind: 'beam', key: 'wange', material: 'latte-40x40',
+      kind: 'beam', key: 'wange', material: 'nadelholz-40x40',
       from: ['-B / 2 - 20', 20, 0], to: ['-B / 2 - 20', 'n * steigung - 20', 'n * auftritt'],
       repeat: { count: 2, step: ['B + 40', 0, 0] },
     },
@@ -138,11 +138,11 @@ export const CHAIR: PartDefinition = {
   bodies: [
     { kind: 'box', key: 'sitz', material: 'kiste', size: [440, 40, 440], at: [0, 450, 0] },
     {
-      kind: 'beam', key: 'bein', material: 'latte-40x40', from: [-200, 0, -200], to: [-200, 430, -200],
+      kind: 'beam', key: 'bein', material: 'nadelholz-40x40', from: [-200, 0, -200], to: [-200, 430, -200],
       repeat: [{ count: 2, step: [400, 0, 0] }, { count: 2, step: [0, 0, 400] }],
     },
     {
-      kind: 'sheet', key: 'lehne', material: 'sperrholz-12', plane: 'xy', at: [0, 470, 208],
+      kind: 'sheet', key: 'lehne', material: 'birch-12', plane: 'xy', at: [0, 470, 208],
       outline: { shape: 'rect', x: -220, y: 0, width: 440, height: 400 },
     },
   ],
@@ -162,7 +162,7 @@ export function panel(overrides: Partial<PartDefinition> = {}): PartDefinition {
     ],
     bodies: [
       {
-        kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+        kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
         outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' },
       },
     ],

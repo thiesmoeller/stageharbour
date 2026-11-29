@@ -10,7 +10,7 @@ import type { Scene } from '../../src/shared/layout.js';
 import { AUDIENCE_FLOOR_ID, newPlatform } from '../../src/shared/levels.js';
 import { newOverheadBox } from '../../src/shared/overhead.js';
 import { newKeepClearZone } from '../../src/shared/keepClear.js';
-import { STARTER_PART_IDS } from '../../src/shared/parts/starter/index.js';
+import { STARTER_WALL } from '../../src/shared/parts/starter/index.js';
 import { testAdministrator, testDatabase } from '../helpers/database.js';
 
 let fixture: Awaited<ReturnType<typeof testDatabase>>;
@@ -21,9 +21,9 @@ let base: string;
 function wallObject(id: string, x: number, y: number, support: string, height = 2400) {
   return {
     id, label: 'Wandelement',
-    part: { id: STARTER_PART_IDS.wall, revision: 1 },
+    part: { id: STARTER_WALL.id, revision: STARTER_WALL.revision },
     variant: 'plain',
-    values: { B: 1200, H: height, D: 28 },
+    values: { B: 1200, H: height, D: 33 },
     x, y, rotation: 0, support,
   };
 }

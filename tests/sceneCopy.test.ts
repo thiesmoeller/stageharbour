@@ -14,9 +14,9 @@ function fixture() {
   const sourceOther = randomUUID();
   const targetPodium = randomUUID();
   const deck: LayoutObject = { id: randomUUID(), label: 'Podest', part: { id: STARTER_PART_IDS.deck, revision: 1 }, variant: '2x1', x: 1000, y: 1000, rotation: 0, support: sourcePodium, stockItemId: randomUUID() };
-  const onDeck: LayoutObject = { id: randomUUID(), label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 1 }, variant: 'plain', x: 1000, y: 1000, rotation: 0, support: deck.id, stockItemId: randomUUID() };
-  const onOther: LayoutObject = { id: randomUUID(), label: 'Wand 2', part: { id: STARTER_PART_IDS.wall, revision: 1 }, variant: 'plain', x: 3000, y: 1000, rotation: 0, support: sourceOther };
-  const onFloor: LayoutObject = { id: randomUUID(), label: 'Wand 3', part: { id: STARTER_PART_IDS.wall, revision: 1 }, variant: 'plain', x: 4200, y: 1000, rotation: 0, support: AUDIENCE_FLOOR_ID };
+  const onDeck: LayoutObject = { id: randomUUID(), label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 3 }, variant: 'plain', x: 1000, y: 1000, rotation: 0, support: deck.id, stockItemId: randomUUID() };
+  const onOther: LayoutObject = { id: randomUUID(), label: 'Wand 2', part: { id: STARTER_PART_IDS.wall, revision: 3 }, variant: 'plain', x: 3000, y: 1000, rotation: 0, support: sourceOther };
+  const onFloor: LayoutObject = { id: randomUUID(), label: 'Wand 3', part: { id: STARTER_PART_IDS.wall, revision: 3 }, variant: 'plain', x: 4200, y: 1000, rotation: 0, support: AUDIENCE_FLOOR_ID };
   const dimension = (a: object, b: object) => ({ id: randomUUID(), orientation: 'aligned' as const, offset: 300, a, b }) as NonNullable<Layout['dimensions']>[number];
   const layout: Layout = {
     schemaVersion: 2,

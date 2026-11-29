@@ -7,7 +7,7 @@ import { emptyLayout, layoutSchema, type Layout, type LayoutObject } from '../sr
 import { layoutV1ToV2, layoutV1Schema, migrateLayout } from '../src/shared/layoutMigrate.js';
 import { createLayoutPartIndex, layoutSupportOptions, resolveLayoutObjectDetails } from '../src/shared/layoutObjects.js';
 import { resolvedObjectOverlapWarnings } from '../src/shared/overlap.js';
-import { STARTER_LIBRARY, STARTER_PART_IDS } from '../src/shared/parts/starter/index.js';
+import { STARTER_LIBRARY, STARTER_PART_IDS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
 import { membersInBounds } from '../src/shared/selection.js';
 import { snapObjectConnectors } from '../src/shared/snapping.js';
 
@@ -32,9 +32,9 @@ const member = (id: string) => ({ kind: 'object' as const, id });
 const wallObject = (id: string, x: number, y = 0): LayoutObject => ({
   id,
   label: `Wand ${id.at(-1)}`,
-  part: { id: STARTER_PART_IDS.wall, revision: 1 },
+  part: { id: STARTER_PART_IDS.wall, revision: STARTER_WALL.revision },
   variant: 'plain',
-  values: { B: 1200, H: 2400, D: 28 },
+  values: { B: 1200, H: 2400, D: 33 },
   x,
   y,
   rotation: 0,
@@ -167,7 +167,10 @@ test('v1 migration maps every per-kind object, stock/finish/state, groups and hi
   assert.deepEqual(wall.finishes?.front, { full: { kind: 'paint', ral: '3000' } });
   const brace = layout.objects.find(object => object.id === ids.brace)!;
   assert.deepEqual(brace.values, { B: 40, TO: 650, HO: 1500, ballast: 2 });
-  assert.equal(layout.objects.find(object => object.id === ids.platform)?.part.id, STARTER_PART_IDS.deck);
+  const podium = layout.objects.find(object => object.id === ids.platform)!;
+  assert.equal(podium.part.id, STARTER_PART_IDS.deck);
+  assert.equal(podium.variant, '2x1');
+  assert.equal(podium.values, undefined);
   assert.equal(layout.objects.find(object => object.id === ids.stair)?.part.id, STARTER_PART_IDS.stair);
   assert.equal(layout.objects.find(object => object.id === ids.chair)?.part.id, STARTER_PART_IDS.chair);
   assert.deepEqual(layout.groups?.[0]?.members, [member(ids.wallA), member(ids.brace)]);
@@ -195,7 +198,7 @@ test('resolved layout objects provide world footprints, support elevation and di
   const details = resolveLayoutObjectDetails(layout, index, { supportElevations: { [ids.floor]: 0 } });
   assert.deepEqual(details.issues, []);
   assert.equal(details.byId.get(ids.wallA)?.elevation, 400);
-  assert.equal(details.byId.get(ids.wallA)?.bounds.min.y, 400);
+  assert.ok(Math.abs(details.byId.get(ids.wallA)!.bounds.min.y - 400) < 1e-6);
   assert.equal(details.byId.get(ids.platform)?.footprint.length, 4);
 
   const unresolved = resolveLayoutObjectDetails({
@@ -334,16 +337,64 @@ test('a wall on a deck that stands on a venue podium uses the stacked height', (
     id: upperDeckId,
     label: 'Oberpodest',
     part: { id: STARTER_PART_IDS.solidPlatform, revision: 1 },
-    values: { B: 1000, T: 1000, H: 200 },
+    // Must cover the 1200 mm wall footprint so auto-support prefers this surface over the lower deck.
+    values: { B: 2000, T: 1000, H: 200 },
     x: 2000,
     y: 2000,
     rotation: 0,
   };
-  const wall = bareWall(ids.wallA, 2000, 2000);
+  const wall = { ...bareWall(ids.wallA, 2000, 2000), values: { B: 800, H: 2400, D: 33 } };
   const layout: Layout = { schemaVersion: 2, objects: [deck, upper, wall], joints: [] };
   const details = resolveLayoutObjectDetails(layout, index, layoutSupportOptions(venue));
   assert.deepEqual(details.issues, []);
   assert.equal(details.byId.get(deckId)?.elevation, 250);
   assert.equal(details.byId.get(upperDeckId)?.elevation, 650);
   assert.equal(details.byId.get(ids.wallA)?.elevation, 850);
+});
+
+test('migrateLayout snaps free Podest Altbestand to catalog size and clears HO', () => {
+  const free: Layout = {
+    schemaVersion: 2,
+    objects: [{
+      id: ids.platform,
+      label: 'Altpodest',
+      part: { id: STARTER_PART_IDS.deck, revision: 1 },
+      variant: '2x1',
+      values: { BO: 2100, TO: 900, HO: 730 },
+      x: 0,
+      y: 0,
+      rotation: 0,
+    }],
+    joints: [],
+  };
+  const migrated = migrateLayout(free, migrationIndex);
+  const deck = migrated.objects[0]!;
+  assert.equal(deck.variant, '2x1');
+  assert.equal(deck.values?.BO, undefined);
+  assert.equal(deck.values?.TO, undefined);
+  assert.equal(deck.values?.HO, undefined);
+  assert.equal(deck.values?.H, 800);
+});
+
+test('migrateLayout keeps snapped BO/TO for a multi-module podium', () => {
+  const wide: Layout = {
+    schemaVersion: 2,
+    objects: [{
+      id: ids.platform,
+      label: 'Breit',
+      part: { id: STARTER_PART_IDS.deck, revision: 1 },
+      variant: '2x1',
+      values: { BO: 4100, TO: 1000, H: 600, HO: 0 },
+      x: 0,
+      y: 0,
+      rotation: 0,
+    }],
+    joints: [],
+  };
+  const migrated = migrateLayout(wide, migrationIndex);
+  const deck = migrated.objects[0]!;
+  assert.equal(deck.values?.BO, 4000);
+  assert.equal(deck.values?.TO, 1000);
+  assert.equal(deck.values?.HO, undefined);
+  assert.equal(deck.values?.H, undefined);
 });

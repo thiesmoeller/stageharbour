@@ -68,7 +68,7 @@ test('a body under 1 mm at one end of a range is rejected, naming body and param
   assert.match(validateDefinition(strip('1500 - B'), FIXTURE_CONTEXT).issues[0]!.message, /Breite -500 mm/);
   const sheet = validateDefinition(panel({
     bodies: [{
-      kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0], thickness: '(B - 499) / 100',
+      kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0], thickness: '(B - 499) / 100',
       outline: { shape: 'rect', x: 0, y: 0, width: 'B', height: '3000.5 - H' },
     }],
   }), FIXTURE_CONTEXT);
@@ -77,7 +77,7 @@ test('a body under 1 mm at one end of a range is rejected, naming body and param
     ['body-too-small', 'platte', 'outline.height', 'H'],
   ]);
   const beam = validateDefinition(panel({
-    bodies: [{ kind: 'beam', key: 'latte', material: 'latte-40x40', from: [0, 0, 0], to: [0, 'H - 1000', 0] }],
+    bodies: [{ kind: 'beam', key: 'latte', material: 'nadelholz-40x40', from: [0, 0, 0], to: [0, 'H - 1000', 0] }],
   }), FIXTURE_CONTEXT);
   assert.deepEqual(beam.issues.map(item => [item.code, item.body, item.parameter]), [['body-too-small', 'latte', 'H']]);
   assert.match(beam.issues[0]!.message, /Körper „latte“: Länge 0 mm .* Tritt auf bei H = 1000\.$/);
@@ -182,7 +182,7 @@ test('errors inside child parts are attributed to the parameter that reaches the
 test('sheet cut-outs that break at an end of a range are rejected', () => {
   const definition = panel({
     bodies: [{
-      kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+      kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
       outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' },
       holes: [{ shape: 'rect', key: 'tuer', x: -400, y: 0, width: 800, height: 2000 }],
     }],
@@ -197,7 +197,7 @@ test('sheet cut-outs that break at an end of a range are rejected', () => {
 test('warnings do not reject', () => {
   const result = validateDefinition(panel({
     bodies: [{
-      kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+      kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
       outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' },
       holes: [{ shape: 'rect', key: 'griff', x: 800, y: 500, width: 100, height: 100 }],
     }],
@@ -247,19 +247,19 @@ test('keys, formulas and trait references are checked before anything is evaluat
 test('materials must exist and be of the kind the body needs', () => {
   const missing = validateDefinition(strip('B', {
     bodies: [{ kind: 'box', key: 'leiste', material: 'gold', size: ['B', 10, 10], at: [0, 5, 0] }],
-    hardware: [{ material: 'schraube', quantity: 4 }, { material: 'latte-40x40', quantity: 1 }],
+    hardware: [{ material: 'schraube', quantity: 4 }, { material: 'nadelholz-40x40', quantity: 1 }],
   }), FIXTURE_CONTEXT);
   assert.equal(missing.ok, false);
   assert.equal(missing.evaluated, 0);
   assert.deepEqual(missing.issues.map(item => [item.code, item.body, item.hardware, item.material]), [
     ['unknown-material', 'leiste', undefined, 'gold'],
     ['unknown-material', undefined, 'schraube', 'schraube'],
-    ['material-kind', undefined, 'latte-40x40', 'latte-40x40'],
+    ['material-kind', undefined, 'nadelholz-40x40', 'nadelholz-40x40'],
   ]);
   assert.equal(missing.issues[0]!.message, 'Körper „leiste“: Das Material „gold“ ist nicht vorhanden.');
   assert.match(missing.issues[2]!.message, /ist Profil, gebraucht wird Zubehör/);
   const kind = validateDefinition(strip('B', {
-    bodies: [{ kind: 'box', key: 'leiste', material: 'sperrholz-12', size: ['B', 10, 10], at: [0, 5, 0] }],
+    bodies: [{ kind: 'box', key: 'leiste', material: 'birch-12', size: ['B', 10, 10], at: [0, 5, 0] }],
   }), FIXTURE_CONTEXT);
   assert.deepEqual(codes(kind.issues), ['error:material-kind']);
 });
@@ -355,9 +355,9 @@ test('a library is checked part by part against its own materials and parts', ()
   // What the file leaves out may come from the catalog it is imported into.
   assert.equal(validateLibrary({ ...STARTER_LIBRARY, parts: STARTER_PARTS.filter(part => part.name !== 'Steckfuß') }, STARTER_CONTEXT).ok, true);
 
-  const withoutLatte = validateLibrary({ ...STARTER_LIBRARY, materials: STARTER_MATERIALS.filter(material => material.key !== 'latte-40x40') });
+  const withoutLatte = validateLibrary({ ...STARTER_LIBRARY, materials: STARTER_MATERIALS.filter(material => material.key !== 'nadelholz-40x40') });
   assert.deepEqual([...new Set(withoutLatte.issues.map(item => item.partName))], ['Stützdreieck', 'Tisch', 'Stützdreieck mit Beschwerung']);
-  assert.ok(withoutLatte.issues.every(item => item.code === 'unknown-material' && item.material === 'latte-40x40'));
+  assert.ok(withoutLatte.issues.every(item => item.code === 'unknown-material' && item.material === 'nadelholz-40x40'));
 
   const malformed = validateLibrary({ schemaVersion: 1, materials: [], parts: [{ ...STARTER_PARTS[0], extra: 1 }] });
   assert.equal(malformed.ok, false);

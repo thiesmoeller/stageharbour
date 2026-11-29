@@ -63,9 +63,9 @@ export function createSeedSnapshot(): LocalSnapshot {
       layout: {
         schemaVersion: 2,
         objects: [
-          { id: LOCAL_SEED_IDS.wall1, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 1 }, variant: 'plain', values: { B: 1200, H: 2400, D: 28 }, x: 2000, y: 2000, rotation: 0 },
-          { id: LOCAL_SEED_IDS.wall2, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 1 }, variant: 'plain', values: { B: 1200, H: 2400, D: 28 }, x: 3200, y: 2000, rotation: 0 },
-          { id: LOCAL_SEED_IDS.wall3, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 1 }, variant: 'plain', values: { B: 1200, H: 2400, D: 28 }, x: 4400, y: 2000, rotation: 90 },
+          { id: LOCAL_SEED_IDS.wall1, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 3 }, variant: 'plain', values: { B: 1200, H: 2400, D: 33 }, x: 2000, y: 2000, rotation: 0 },
+          { id: LOCAL_SEED_IDS.wall2, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 3 }, variant: 'plain', values: { B: 1200, H: 2400, D: 33 }, x: 3200, y: 2000, rotation: 0 },
+          { id: LOCAL_SEED_IDS.wall3, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 3 }, variant: 'plain', values: { B: 1200, H: 2400, D: 33 }, x: 4400, y: 2000, rotation: 90 },
         ],
         joints: [],
       },

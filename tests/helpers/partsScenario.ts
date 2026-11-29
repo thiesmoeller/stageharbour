@@ -118,10 +118,10 @@ export async function runPartsScenario(world: ScenarioWorld): Promise<TraceStep[
   await step('material key differs from the address', 'editor', 'PUT', `${base}/materials/andere-platte`, strip);
   await step('material as viewer', 'viewer', 'PUT', `${base}/materials/${strip.key}`, strip);
   await step('material with a bad body', 'editor', 'PUT', `${base}/materials/${strip.key}`, { ...strip, thickness: -1 });
-  await step('change the kind of a material in use', 'editor', 'PUT', `${base}/materials/latte-40x40`, {
-    kind: 'sheet', key: 'latte-40x40', name: 'Latte', thickness: 40, weightKgPerM2: 10, color: '#aaaaaa',
+  await step('change the kind of a material in use', 'editor', 'PUT', `${base}/materials/nadelholz-40x40`, {
+    kind: 'sheet', key: 'nadelholz-40x40', name: 'Latte', thickness: 40, weightKgPerM2: 10, color: '#aaaaaa',
   });
-  await step('delete material in use', 'editor', 'DELETE', `${base}/materials/latte-40x40`);
+  await step('delete material in use', 'editor', 'DELETE', `${base}/materials/nadelholz-40x40`);
   await step('delete unknown material', 'editor', 'DELETE', `${base}/materials/gibt-es-nicht`);
   await step('delete material as viewer', 'viewer', 'DELETE', `${base}/materials/${strip.key}`);
 
@@ -134,7 +134,7 @@ export async function runPartsScenario(world: ScenarioWorld): Promise<TraceStep[
   const changedParts: PartDefinition[] = exported.library.parts.map((part: PartDefinition) =>
     part.id === first.id && part.revision === 2 ? { ...part, name: 'Kiste Eins, importiert' } : part);
   const changedMaterials: PartMaterial[] = exported.library.materials.map((item: PartMaterial) =>
-    item.key === 'latte-40x40' ? { ...item, color: '#112233' } : item);
+    item.key === 'nadelholz-40x40' ? { ...item, color: '#112233' } : item);
   const changed = { ...exported.library, parts: changedParts, materials: changedMaterials };
   await step('import with a change, keeping materials', 'editor', 'POST', `${base}/library/import`, { library: changed });
   await step('import with a change, overwriting materials', 'editor', 'POST', `${base}/library/import`, { library: changed, overwriteMaterials: true });
@@ -142,7 +142,7 @@ export async function runPartsScenario(world: ScenarioWorld): Promise<TraceStep[
   await step('import a new part with a missing material', 'editor', 'POST', `${base}/library/import`, {
     library: { ...imported, parts: [{ ...imported.parts[0], bodies: [{ kind: 'beam', key: 'latte', material: 'gibt-es-nicht', from: [0, 0, 0], to: [500, 0, 0] }] }] },
   });
-  await step('import a new part', 'editor', 'POST', `${base}/library/import`, { library: { ...imported, materials: [STARTER_MATERIALS.find(item => item.key === 'latte-40x40')!] } });
+  await step('import a new part', 'editor', 'POST', `${base}/library/import`, { library: { ...imported, materials: [STARTER_MATERIALS.find(item => item.key === 'nadelholz-40x40')!] } });
   await step('import a document that is not a library', 'editor', 'POST', `${base}/library/import`, { library: { schemaVersion: 1, materials: 5 } });
   await step('import without a library', 'editor', 'POST', `${base}/library/import`, {});
   await step('import as viewer', 'viewer', 'POST', `${base}/library/import`, { library: exported.library });
@@ -193,7 +193,7 @@ export async function runPartsScenario(world: ScenarioWorld): Promise<TraceStep[
   await step('count a part without its variant', 'editor', 'PUT', `${stock}/counts`, { partId: STARTER_DECK_LEG.id, quantity: 12 });
   await step('count an unknown variant', 'editor', 'PUT', `${stock}/counts`, { partId: STARTER_DECK_LEG.id, variantKey: '1', quantity: 12 });
   await step('count a part with variants', 'editor', 'PUT', `${stock}/counts`, { partId: STARTER_BRACE.id, variantKey: 'standard', quantity: 3 });
-  await step('count a profile material', 'editor', 'PUT', `${stock}/counts`, { materialKey: 'latte-40x40', quantity: 40 });
+  await step('count a profile material', 'editor', 'PUT', `${stock}/counts`, { materialKey: 'nadelholz-40x40', quantity: 40 });
   await step('count an unknown material', 'editor', 'PUT', `${stock}/counts`, { materialKey: 'gibt-es-nicht', quantity: 1 });
   await step('count an unknown part', 'editor', 'PUT', `${stock}/counts`, { partId: testId(404), quantity: 1 });
   await step('count a part stocked as items', 'editor', 'PUT', `${stock}/counts`, { partId: first.id, variantKey: 'klein', quantity: 1 });

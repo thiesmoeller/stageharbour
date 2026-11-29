@@ -14,7 +14,7 @@ import { snapshotPlanSymbols } from '../src/shared/planFeatures.js';
 const freshIndex = () => createLayoutPartIndex(structuredClone(STARTER_LIBRARY));
 const ref = (id: string) => ({ id, revision: freshIndex().latestRevision(id)! });
 const wall = (label: string, x: number, variant = 'plain', extra: Partial<LayoutObject> = {}): LayoutObject => ({
-  id: randomUUID(), label, part: ref(STARTER_PART_IDS.wall), variant, values: { B: 1200, H: 2400, D: 28 },
+  id: randomUUID(), label, part: ref(STARTER_PART_IDS.wall), variant, values: { B: 1200, H: 2400, D: 33 },
   x, y: 3000, rotation: 0, ...extra,
 });
 
@@ -40,10 +40,11 @@ test('a frozen snapshot inlines the exact revisions, child parts and materials i
   const other = { id: randomUUID(), label: 'T-01', partId: STARTER_PART_IDS.table, variantKey: null, usable: true, archived: false };
   const snapshot = freezeSnapshot(scene({ schemaVersion: 2, objects: [wall('Glatt', 0), { ...door, stockItemId: piece.id }], joints: [] }),
     { id: randomUUID(), name: 'Fassung 1', issuedAt: new Date('2026-11-01T10:00:00Z') },
-    { index: freshIndex(), stock: { items: [piece, other], counts: [{ materialKey: 'betonplatte-400', partId: null, variantKey: null, quantity: 4 }] } });
+    { index: freshIndex(), stock: { items: [piece, other], counts: [{ materialKey: 'concrete-400', partId: null, variantKey: null, quantity: 4 }] } });
   assert.deepEqual(snapshot.library.parts.map(part => part.id).sort(), [STARTER_PART_IDS.wall, STARTER_PART_IDS.door].sort());
   const materials = snapshot.library.materials.map(material => material.key);
-  assert.ok(materials.includes('tischlerplatte-28'));
+  assert.ok(materials.includes('birch-4'));
+  assert.ok(materials.includes('nadelholz-25x50'));
   assert.ok(materials.includes('tuerrahmen-25x50'), 'materials of the child door are inlined');
   assert.deepEqual(snapshot.stock.items.map(item => item.label), ['W-07'], 'only pieces of the parts in use');
   assert.deepEqual(snapshot.stock.counts, [], 'counts of materials the layout does not use are left out');
@@ -63,12 +64,12 @@ test('a frozen snapshot renders the same after the library changes and after a J
   }, { index });
   const before = { lists: frozenLists(snapshot), faces: elevationFaces(snapshot), symbols: snapshotPlanSymbols(snapshot) };
   const live = index.part(ref(STARTER_PART_IDS.wall))!;
-  live.bodies[0] = { ...live.bodies[0]!, material: 'sperrholz-12' } as typeof live.bodies[number];
+  live.bodies[0] = { ...live.bodies[0]!, material: 'birch-12' } as typeof live.bodies[number];
   live.name = 'Umbenannt';
   const reparsed = constructionSnapshotSchema.parse(JSON.parse(JSON.stringify(snapshot)));
   const after = { lists: frozenLists(reparsed), faces: elevationFaces(reparsed), symbols: snapshotPlanSymbols(reparsed) };
   assert.deepEqual(after, before);
-  assert.equal(before.lists.cutList.sheets[0]?.material, 'tischlerplatte-28');
+  assert.equal(before.lists.cutList.sheets[0]?.material, 'birch-4');
   assert.equal(before.lists.objects[0]?.partName, 'Wandelement');
   assert.notDeepEqual(
     resolveLayoutObjects(layout, index)[0]!.resolved.cutList.sheets[0]?.material,
@@ -139,7 +140,13 @@ test('an open door is a wall with a thin leaf, a rectangular reveal and a frame 
   assert.equal(plain.frames.length, 0);
   assert.deepEqual(plain.fill, placed('plain', 0).footprint);
   assert.ok(shutObject.footprint.some(point => point.y < 2980), 'the selection hull still includes the frame');
-  assert.deepEqual(shut.fill, plain.fill, 'a shut door paints the wall sheet, not a chamfer into the frame');
+  // Upright sheets (face plate + gussets) hull from the audience face (y = 2983.5) through the back (y = 3016.5).
+  assert.ok(shut.fill.every(point => point.y <= 3016.5 + 1), 'shut door paints the upright sheets, not the swung leaf');
+  assert.ok(shut.fill.some(point => point.y <= 2983.5 + 1), 'fill reaches the audience face');
+  assert.ok(shut.fill.some(point => point.y >= 3016.5 - 1), 'fill reaches the back of the framed stack');
+  // Flush edge gussets: plan fill is the upright AABB for plain and door; the notch is openings.
+  assert.deepEqual(shut.fill, plain.fill, 'flush gussets share the upright AABB in plan');
+  assert.equal(plain.openings.length, 0);
   assert.equal(shut.openings.length, 1);
   assertRectilinear(shut.openings, 'reveal');
   assertRectilinear(shut.frames, 'frame');
@@ -152,15 +159,16 @@ test('an open door is a wall with a thin leaf, a rectangular reveal and a frame 
   const open = placed('doorLeft', 40);
   const figure = planFigure(open);
   assert.ok(open.footprint.some(point => point.y < 3000 - 200), 'the stored hull still covers the swung leaf');
-  assert.deepEqual(figure.fill, plain.fill, 'the painted wall stays the sheet, without diagonal jambs');
+  assert.ok(figure.fill.every(point => point.y <= 3016.5 + 1), 'the painted wall stays the upright sheets');
   assert.equal(figure.leaves.length, 1);
   assert.equal(figure.openings.length, 1);
   assertRectilinear(figure.openings, 'reveal');
   assertRectilinear(figure.frames, 'frame');
   const frameXs = figure.frames.flatMap(frame => frame.map(point => point.x));
   const frameYs = figure.frames.flatMap(frame => frame.map(point => point.y));
-  assert.ok(Math.min(...frameXs) > -500 && Math.max(...frameXs) < 500, 'the frame rims the opening instead of cutting the wall ends');
-  assert.ok(Math.min(...frameYs) < 2986 - 20, 'the frame stands proud of the wall face as a rectangular rim');
+  assert.ok(Math.min(...frameXs) > -600 && Math.max(...frameXs) < 600, 'the frame stays inside the wall ends');
+  assert.ok(Math.min(...frameXs) < -400 && Math.max(...frameXs) > 400, 'timber rim and jambs appear in the frame set');
+  assert.ok(Math.min(...frameYs) < 2983.5 - 20, 'the frame stands proud of the wall face as a rectangular rim');
   const [hinge, tip] = figure.leaves[0]!.points;
   assert.ok(tip.y < hinge.y - 200, 'the leaf swings toward the audience');
   assert.ok(Math.abs(Math.hypot(tip.x - hinge.x, tip.y - hinge.y) - 800) < 2, 'leaf length is the clear opening');
@@ -186,7 +194,7 @@ test('elevations project front faces with their cut-outs and heights above the f
   const index = freshIndex();
   const [window, door, turned] = resolveLayoutObjects({
     schemaVersion: 2, joints: [], objects: [
-      wall('Fenster', 0, 'window', { values: { B: 1200, H: 2400, D: 28, fensterLeft: 200, fensterSill: 900, fensterB: 600, fensterH: 800 } }),
+      wall('Fenster', 0, 'window', { values: { B: 1200, H: 2400, D: 33, fensterLeft: 200, fensterSill: 900, fensterB: 600, fensterH: 800 } }),
       wall('Tür', 2000, 'doorLeft'),
       wall('Gedreht', 4000, 'plain', { rotation: 90 }),
     ],
@@ -215,7 +223,7 @@ test('technical documents list parts, cuts, stock demand and the assembly order'
   };
   const frozen = scene(layout);
   const snapshot = freezeSnapshot(frozen, { id: randomUUID(), name: 'Fassung', issuedAt: new Date('2026-11-01T10:00:00Z') }, {
-    index, stock: { items: [], counts: [{ materialKey: 'betonplatte-400', partId: null, variantKey: null, quantity: 1 }] },
+    index, stock: { items: [], counts: [{ materialKey: 'concrete-400', partId: null, variantKey: null, quantity: 1 }] },
   });
   const titles = studioTitles(composeDocument({
     spec: {
@@ -230,6 +238,6 @@ test('technical documents list parts, cuts, stock demand and the assembly order'
     assert.ok(titles.titles.includes(title), `${title} in ${titles.titles.join(', ')}`);
   }
   assert.match(titles.text, /Montagefolge Verbund 1: 1 A → 2 B/);
-  assert.match(titles.text, /Betonplatte 400 × 400 × 50 mm: 2 gebraucht, 1 im Bestand – es fehlen 1\./);
+  assert.match(titles.text, /Beton Gehwegplatte 400 × 400 × 50 mm: 2 gebraucht, 1 im Bestand – es fehlen 1\./);
   assert.match(titles.text, /Gesamtgewicht/);
 });

@@ -105,6 +105,7 @@ test('feedback remains available without an editor screenshot and sign-out clear
   await expect(dialog.getByRole('button', { name: 'Feedback senden' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Schließen', exact: true }).click();
   await page.getByRole('button', { name: 'Abmelden', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Passwort' })).toBeVisible();
   await signInToPlans(page);
   await entry(page).click();
   await expect(dialog.getByRole('textbox')).toHaveValue('');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  STARTER_BRACE, STARTER_DECK, STARTER_DECK_LEG, STARTER_LIBRARY, STARTER_MATERIALS, STARTER_PARTS, STARTER_TABLE,
+  STARTER_BRACE, STARTER_DECK, STARTER_DECK_LEG, STARTER_LIBRARY, STARTER_MATERIALS, STARTER_PARTS, STARTER_TABLE, STARTER_WALL,
   buildLibraryExport, buildPartDetail, buildPartSummary, buildStockCount, buildStockItem, canonicalJson, closureOf, createPartContext,
   duplicateName, libraryFilename, newStockItemFields, partRefKey, planCreatePart, planDuplicatePart, planLibraryImport,
   planMaterialDelete, planMaterialUpsert, planSavePart, planStarterLibrary, rawChildRefs, sameDefinitionContent, sortMaterials,
@@ -70,17 +70,17 @@ test('duplicates are named "Kopie", "Kopie 2" … and share nothing with the sou
 test('materials stay while a part uses them and keep their kind while it does', () => {
   const users = [STARTER_BRACE, crate(1)];
   assert.equal(fail(planMaterialDelete('gibt-es-nicht', undefined, users)).status, 404);
-  const used = fail(planMaterialDelete('latte-40x40', material('latte-40x40'), users));
+  const used = fail(planMaterialDelete('nadelholz-40x40', material('nadelholz-40x40'), users));
   assert.equal(used.status, 409);
   assert.match(used.message, /„Kiste 1“, „Stützdreieck“/);
   const many = Array.from({ length: 8 }, (_, index) => crate(index + 1, `Kiste ${index + 1}`));
-  assert.match(fail(planMaterialDelete('latte-40x40', material('latte-40x40'), many)).message, /und 3 weitere/);
-  assert.deepEqual(value(planMaterialDelete('betonplatte-400', material('betonplatte-400'), [crate(1)])), null);
-  const sheet: PartMaterial = { kind: 'sheet', key: 'latte-40x40', name: 'Latte', thickness: 40, weightKgPerM2: 1, color: '#aaaaaa' };
-  assert.equal(fail(planMaterialUpsert(sheet, material('latte-40x40'), users)).status, 409);
-  assert.deepEqual(value(planMaterialUpsert(sheet, material('latte-40x40'), [])), { created: false });
+  assert.match(fail(planMaterialDelete('nadelholz-40x40', material('nadelholz-40x40'), many)).message, /und 3 weitere/);
+  assert.deepEqual(value(planMaterialDelete('concrete-400', material('concrete-400'), [crate(1)])), null);
+  const sheet: PartMaterial = { kind: 'sheet', key: 'nadelholz-40x40', name: 'Latte', thickness: 40, weightKgPerM2: 1, color: '#aaaaaa' };
+  assert.equal(fail(planMaterialUpsert(sheet, material('nadelholz-40x40'), users)).status, 409);
+  assert.deepEqual(value(planMaterialUpsert(sheet, material('nadelholz-40x40'), [])), { created: false });
   assert.deepEqual(value(planMaterialUpsert(sheet, undefined, users)), { created: true });
-  assert.deepEqual(value(planMaterialUpsert({ ...material('latte-40x40'), name: 'Neu' }, material('latte-40x40'), users)), { created: false });
+  assert.deepEqual(value(planMaterialUpsert({ ...material('nadelholz-40x40'), name: 'Neu' }, material('nadelholz-40x40'), users)), { created: false });
 });
 
 test('summaries, details and sorting follow the German collation and break ties by id', () => {
@@ -145,17 +145,17 @@ test('an export holds the chosen parts, the exact revisions they reference and t
     roots: [top], part: ref => byRef.get(partRefKey(ref)), material: key => STARTER_MATERIALS.find(item => item.key === key),
   });
   assert.deepEqual(exported.parts.map(item => item.name), ['Gestell 2', 'Gestell 3', 'Kiste 1'], 'ordered by name');
-  assert.deepEqual(exported.materials.map(item => item.key), ['latte-40x40']);
+  assert.deepEqual(exported.materials.map(item => item.key), ['nadelholz-40x40']);
   const again = buildLibraryExport({ roots: [top, leaf], part: ref => byRef.get(partRefKey(ref)), material: key => STARTER_MATERIALS.find(item => item.key === key) });
   assert.deepEqual(again, exported);
 });
 
 test('importing creates unknown parts under the file revisions, skips identical ones and adds changed ones as n + 1', () => {
   const leaf = crate(1);
-  const library = { schemaVersion: 1, materials: [material('latte-40x40')], parts: [leaf] };
+  const library = { schemaVersion: 1, materials: [material('nadelholz-40x40')], parts: [leaf] };
   const empty = workspaceOf([], []);
   const first = value(planLibraryImport({ input: library, overwriteMaterials: false, workspace: empty }));
-  assert.deepEqual(first.materials.create.map(item => item.key), ['latte-40x40']);
+  assert.deepEqual(first.materials.create.map(item => item.key), ['nadelholz-40x40']);
   assert.deepEqual(first.parts.map(item => [item.definition.id, item.newPart]), [[leaf.id, true]]);
   assert.deepEqual(first.report.created, [{ id: leaf.id, name: leaf.name, fileRevision: 1, revision: 1 }]);
 
@@ -163,7 +163,7 @@ test('importing creates unknown parts under the file revisions, skips identical 
   const same = value(planLibraryImport({ input: library, overwriteMaterials: false, workspace: stored }));
   assert.deepEqual(same.parts, []);
   assert.deepEqual(same.report.skipped.map(item => item.revision), [1]);
-  assert.deepEqual(same.report.materials.skipped, ['latte-40x40']);
+  assert.deepEqual(same.report.materials.skipped, ['nadelholz-40x40']);
 
   const changed = { ...library, parts: [{ ...leaf, name: 'Kiste, geändert' }] };
   const revised = value(planLibraryImport({ input: changed, overwriteMaterials: false, workspace: stored }));
@@ -177,7 +177,7 @@ test('importing rewrites child references to the revisions the workspace ended u
   const leaf = crate(1);
   const parent = assembly(2, leaf);
   const stored = workspaceOf([{ ...leaf, name: 'Kiste, schon geändert' }, { ...leaf, name: 'Kiste, schon geändert', revision: 2 }].slice(0, 1));
-  const library = { schemaVersion: 1, materials: [material('latte-40x40')], parts: [leaf, parent] };
+  const library = { schemaVersion: 1, materials: [material('nadelholz-40x40')], parts: [leaf, parent] };
   const plan = value(planLibraryImport({ input: library, overwriteMaterials: false, workspace: stored }));
   const child = plan.parts.find(item => item.definition.id === parent.id)!.definition.children![0]!;
   const written = plan.parts.find(item => item.definition.id === leaf.id)!.definition;
@@ -191,7 +191,7 @@ test('importing rejects a broken part and the parts built on it, and still plans
   const broken = crate(2, 'Defekt', { bodies: [{ kind: 'beam', key: 'a', material: 'gibt-es-nicht', from: [0, 0, 0], to: [1, 0, 0] }] });
   const dependent = assembly(3, broken);
   const plan = value(planLibraryImport({
-    input: { schemaVersion: 1, materials: [material('latte-40x40')], parts: [good, broken, dependent] },
+    input: { schemaVersion: 1, materials: [material('nadelholz-40x40')], parts: [good, broken, dependent] },
     overwriteMaterials: false, workspace: workspaceOf([]),
   }));
   assert.deepEqual(plan.report.created.map(item => item.id), [good.id]);
@@ -205,14 +205,14 @@ test('importing refuses something that is not a library and honours overwriteMat
   assert.deepEqual([refused.status, refused.message], [422, 'Die Datei ist keine gültige Bauteilbibliothek.']);
   assert.ok(refused.issues!.length > 0);
 
-  const recoloured = { ...material('latte-40x40'), color: '#123456' };
+  const recoloured = { ...material('nadelholz-40x40'), color: '#123456' };
   const library = { schemaVersion: 1, materials: [recoloured], parts: [] };
   const kept = value(planLibraryImport({ input: library, overwriteMaterials: false, workspace: workspaceOf([crate(1)]) }));
-  assert.deepEqual([kept.materials.overwrite, kept.report.materials.skipped], [[], ['latte-40x40']]);
+  assert.deepEqual([kept.materials.overwrite, kept.report.materials.skipped], [[], ['nadelholz-40x40']]);
   const replaced = value(planLibraryImport({ input: library, overwriteMaterials: true, workspace: workspaceOf([crate(1)]) }));
-  assert.deepEqual([replaced.materials.overwrite.length, replaced.report.materials.overwritten], [1, ['latte-40x40']]);
+  assert.deepEqual([replaced.materials.overwrite.length, replaced.report.materials.overwritten], [1, ['nadelholz-40x40']]);
   const kindChange = fail(planLibraryImport({
-    input: { schemaVersion: 1, materials: [{ kind: 'sheet', key: 'latte-40x40', name: 'Latte', thickness: 40, weightKgPerM2: 1, color: '#aaaaaa' }], parts: [] },
+    input: { schemaVersion: 1, materials: [{ kind: 'sheet', key: 'nadelholz-40x40', name: 'Latte', thickness: 40, weightKgPerM2: 1, color: '#aaaaaa' }], parts: [] },
     overwriteMaterials: true, workspace: workspaceOf([crate(1)]),
   }));
   assert.equal(kindChange.status, 409);
@@ -236,6 +236,15 @@ test('the starter plan adds only what is missing and never edits what a group ch
     materialKeys: new Set(), parts: new Map([[STARTER_TABLE.id, { latestRevision: 5, revisions: new Set([1, 5]) }]]),
   });
   assert.equal(own.parts.some(item => item.definition.id === STARTER_TABLE.id), false);
+  const wallBehind = planStarterLibrary(STARTER_LIBRARY, {
+    materialKeys: new Set(STARTER_MATERIALS.map(item => item.key)),
+    parts: new Map([[STARTER_WALL.id, { latestRevision: 1, revisions: new Set([1]) }]]),
+  });
+  assert.equal(
+    wallBehind.parts.some(item => item.definition.id === STARTER_WALL.id && item.definition.revision === STARTER_WALL.revision),
+    true,
+    'fill missing revisions including newer than the workspace latest',
+  );
 });
 
 const item = (overrides: Partial<PartDefinition> = {}) => ({ definition: crate(1, 'Kiste', overrides), archived: false });
@@ -275,7 +284,7 @@ test('stock count targets: counted parts and hardware only', () => {
   assert.match(stockCountPartIssue(item(), 'klein')!, /einzelne Bestandsstücke/);
   assert.equal(stockCountMaterialIssue(material('gummifuss-50')), undefined);
   assert.equal(stockCountMaterialIssue(undefined), 'Das Material ist nicht vorhanden.');
-  assert.match(stockCountMaterialIssue(material('latte-40x40'))!, /nur Zubehör/);
+  assert.match(stockCountMaterialIssue(material('nadelholz-40x40'))!, /nur Zubehör/);
 });
 
 test('stock item fields: defaults on create, partial update on patch, finish stamped as confirmed now', () => {

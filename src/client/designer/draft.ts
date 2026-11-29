@@ -4,6 +4,10 @@ import {
   type PartMaterial, type PartParameter, type PartRef, type PartVariant,
 } from '../../shared/parts/definition.js';
 import type { PartIssueSubject } from '../../shared/parts/issues.js';
+import { emptyGeometryDocument } from '../../shared/parts/modelGeometry/document.js';
+import { usesEditableGeometry, withoutGeometryBodies } from '../../shared/parts/modelGeometry/designerBridge.js';
+
+export { usesEditableGeometry };
 
 /** What the inspector edits and the views highlight. */
 export type DesignerSelection =
@@ -55,37 +59,24 @@ export function firstMaterialKey(materials: readonly PartMaterial[], kind: PartM
   return materials.find(material => material.kind === kind)?.key ?? fallback;
 }
 
-/** A small, valid starting point: a top sheet on four legs whose size the placement sets. */
-export function newPartDefinition(id: string, materials: readonly PartMaterial[]): PartDefinition {
-  const sheet = firstMaterialKey(materials, 'sheet', 'sperrholz-12');
-  const profile = firstMaterialKey(materials, 'profile', 'latte-40x40');
+/**
+ * Empty editable-geometry part (ADR 0014): draw in the 3D view from a blank document.
+ * Parametric starters remain available via „… als Kopie anlegen“ from the library.
+ */
+export function newPartDefinition(id: string, _materials: readonly PartMaterial[] = []): PartDefinition {
   return {
     id, revision: 1, name: 'Neues Bauteil', category: 'Eigene Bauteile',
-    parameters: [
-      { key: 'B', label: 'Breite', type: 'length', default: 1000, scope: 'placement', range: { min: 300, max: 3000, step: 10 } },
-      { key: 'T', label: 'Tiefe', type: 'length', default: 600, scope: 'placement', range: { min: 300, max: 2000, step: 10 } },
-      { key: 'H', label: 'Höhe', type: 'length', default: 500, scope: 'placement', range: { min: 100, max: 1500, step: 10 } },
-    ],
-    derived: [{ key: 'einzug', label: 'Beinachse ab Kante', formula: 40 }],
-    bodies: [
-      {
-        kind: 'sheet', key: 'platte', label: 'Platte', material: sheet, plane: 'xz', at: [0, 'H', 0],
-        outline: { shape: 'rect', x: '-B / 2', y: '-T / 2', width: 'B', height: 'T' },
-      },
-      {
-        kind: 'beam', key: 'bein', label: 'Bein', material: profile,
-        from: ['-(B / 2 - einzug)', 0, '-(T / 2 - einzug)'], to: ['-(B / 2 - einzug)', 'H - 20', '-(T / 2 - einzug)'],
-        repeat: [{ count: 2, step: ['B - 2 * einzug', 0, 0] }, { count: 2, step: [0, 0, 'T - 2 * einzug'] }],
-      },
-    ],
-    traits: { surface: { body: 'platte' }, stock: 'none' },
+    parameters: [],
+    bodies: [],
+    geometry: emptyGeometryDocument(),
+    traits: { stock: 'none' },
   };
 }
 
 export const BODY_KIND_LABELS: Record<PartBodyKind, string> = { box: 'Quader', beam: 'Profil', sheet: 'Platte', mesh: 'Importiertes Mesh' };
 
 export function newBody(kind: PartBodyKind, definition: PartDefinition, materials: readonly PartMaterial[]): PartBody {
-  const material = firstMaterialKey(materials, BODY_MATERIAL_KIND[kind], kind === 'box' ? 'gummifuss-50' : kind === 'beam' ? 'latte-40x40' : 'sperrholz-12');
+  const material = firstMaterialKey(materials, BODY_MATERIAL_KIND[kind], kind === 'box' ? 'gummifuss-50' : kind === 'beam' ? 'nadelholz-40x40' : 'birch-12');
   const key = uniqueKey(kind === 'box' ? 'quader' : kind === 'beam' ? 'profil' : 'platte', elementKeys(definition));
   if (kind === 'mesh') throw new Error('Ein Mesh wird aus einem Arbeitsbereich-Modell eingefügt.');
   if (kind === 'box') return { kind, key, material, size: [100, 100, 100], at: [0, 50, 0] };
@@ -106,7 +97,7 @@ export function newConnector(definition: PartDefinition): PartConnector {
 }
 
 export function newHardware(materials: readonly PartMaterial[]): PartHardware {
-  return { material: firstMaterialKey(materials, 'hardware', 'betonplatte-400'), quantity: 1 };
+  return { material: firstMaterialKey(materials, 'hardware', 'concrete-400'), quantity: 1 };
 }
 
 export function newParameter(definition: PartDefinition): PartParameter {
@@ -192,6 +183,55 @@ export function removeBody(definition: PartDefinition, index: number): PartDefin
   if (traits.surface?.body === removed.key) delete traits.surface;
   if (traits.faces) traits.faces = traits.faces.filter(face => face.body !== removed.key);
   return { ...definition, bodies: removeAt(definition.bodies, index), traits };
+}
+
+/**
+ * Deletes the current selection, including every extra key in a multi-selection.
+ * Formula bodies, geometry bodies, groups, connectors and one hardware row.
+ * `undefined` when nothing selected can be removed.
+ */
+export function deleteSelection(
+  definition: PartDefinition,
+  selection: DesignerSelection | undefined,
+  multi: readonly string[] = [],
+): { definition: PartDefinition; label: string } | undefined {
+  const keys = new Set<string>();
+  if (selection && 'key' in selection) keys.add(selection.key);
+  for (const key of multi) keys.add(key);
+  let next = definition;
+  let count = 0;
+  if (usesEditableGeometry(next) && next.geometry) {
+    const ids = next.geometry.bodies.filter(body => keys.has(body.id)).map(body => body.id);
+    if (ids.length) {
+      next = withoutGeometryBodies(next, ids);
+      count += ids.length;
+    }
+  } else {
+    const indexes = next.bodies.flatMap((body, index) => keys.has(body.key) ? [index] : []).reverse();
+    for (const index of indexes) next = removeBody(next, index);
+    count += indexes.length;
+  }
+  const children = next.children ?? [];
+  const keptChildren = children.filter(child => !keys.has(child.key));
+  if (keptChildren.length !== children.length) {
+    next = { ...next, children: keptChildren };
+    count += children.length - keptChildren.length;
+  }
+  const connectors = next.connectors ?? [];
+  const keptConnectors = connectors.filter(connector => !keys.has(connector.key));
+  if (keptConnectors.length !== connectors.length) {
+    next = { ...next, connectors: keptConnectors };
+    count += connectors.length - keptConnectors.length;
+  }
+  if (selection?.kind === 'hardware') {
+    const hardware = next.hardware ?? [];
+    if (selection.index >= 0 && selection.index < hardware.length) {
+      next = { ...next, hardware: removeAt(hardware, selection.index) };
+      count += 1;
+    }
+  }
+  if (!count) return undefined;
+  return { definition: next, label: count === 1 ? 'Gelöscht.' : `${count} gelöscht.` };
 }
 
 type IssueLike = PartIssueSubject & { message: string; severity: 'error' | 'warning' };

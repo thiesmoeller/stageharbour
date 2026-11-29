@@ -436,7 +436,11 @@ export function ElementEditor(props: Shared & {
   if (!selection) return <p className="muted">Links oder in einer Ansicht einen Körper, ein Unterbauteil oder einen Verbinder wählen.</p>;
   if (selection.kind === 'body') {
     const index = definition.bodies.findIndex(body => body.key === selection.key);
-    return index < 0 ? null : <BodyEditor {...props} body={definition.bodies[index]!} index={index} />;
+    if (index >= 0) return <BodyEditor {...props} body={definition.bodies[index]!} index={index} />;
+    if (definition.geometry?.bodies.some(body => body.id === selection.key)) {
+      return <p className="muted">Material dieses Körpers steht oben bei den Attributen.</p>;
+    }
+    return null;
   }
   if (selection.kind === 'child') {
     const index = (definition.children ?? []).findIndex(child => child.key === selection.key);

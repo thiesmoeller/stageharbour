@@ -110,12 +110,12 @@ test('stock counts: set by material and by part variant, validated and upserted'
   const empty = await t.send<StockCount[]>('viewer', 'GET', counts());
   assert.deepEqual(empty.body, []);
 
-  const plate = await t.send<StockCount>('editor', 'PUT', counts(), { materialKey: 'betonplatte-400', quantity: 12 });
+  const plate = await t.send<StockCount>('editor', 'PUT', counts(), { materialKey: 'concrete-400', quantity: 12 });
   assert.equal(plate.status, 200, JSON.stringify(plate.body));
   const parsed = stockCountSchema.parse(plate.body);
   assert.deepEqual([parsed.materialKey, parsed.partId, parsed.variantKey, parsed.name, parsed.quantity],
-    ['betonplatte-400', null, null, 'Betonplatte 400 × 400 × 50 mm', 12]);
-  const again = await t.send<StockCount>('editor', 'PUT', counts(), { materialKey: 'betonplatte-400', quantity: 7 });
+    ['concrete-400', null, null, 'Beton Gehwegplatte 400 × 400 × 50 mm', 12]);
+  const again = await t.send<StockCount>('editor', 'PUT', counts(), { materialKey: 'concrete-400', quantity: 7 });
   assert.equal(again.body.id, parsed.id, 'the same target keeps its row');
   assert.equal(again.body.quantity, 7);
 
@@ -130,9 +130,9 @@ test('stock counts: set by material and by part variant, validated and upserted'
   const listed = await t.send<StockCount[]>('viewer', 'GET', counts());
   assert.equal(listed.body.length, 4);
   assert.deepEqual(listed.body.map(item => [item.name, item.variantKey, item.quantity]), [
-    ['Betonplatte 400 × 400 × 50 mm', null, 7], ['Steckfuß', '600', 24], ['Steckfuß', '800', 8], ['Stützdreieck', 'standard', 4],
+    ['Beton Gehwegplatte 400 × 400 × 50 mm', null, 7], ['Steckfuß', '600', 24], ['Steckfuß', '800', 8], ['Stützdreieck', 'standard', 4],
   ]);
-  assert.equal((await t.send<StockCount>('editor', 'PUT', counts(), { materialKey: 'betonplatte-400', quantity: 0 })).body.quantity, 0);
+  assert.equal((await t.send<StockCount>('editor', 'PUT', counts(), { materialKey: 'concrete-400', quantity: 0 })).body.quantity, 0);
 
   const reject = async (payload: object, pattern: RegExp) => {
     const reply = await t.send('editor', 'PUT', counts(), payload);
@@ -140,13 +140,13 @@ test('stock counts: set by material and by part variant, validated and upserted'
     assert.match(reply.body.message, pattern);
   };
   await reject({ materialKey: 'gibt-es-nicht', quantity: 1 }, /Material ist nicht vorhanden/);
-  await reject({ materialKey: 'latte-40x40', quantity: 1 }, /nur Zubehör/);
+  await reject({ materialKey: 'nadelholz-40x40', quantity: 1 }, /nur Zubehör/);
   await reject({ partId: STARTER_DECK.id, variantKey: '2x1', quantity: 1 }, /einzelne Bestandsstücke/);
   await reject({ partId: STARTER_DECK_LEG.id, variantKey: '999', quantity: 1 }, /keine Variante/);
   await reject({ partId: STARTER_DECK_LEG.id, quantity: 1 }, /Variante wählen/);
   await reject({ partId: randomUUID(), variantKey: null, quantity: 1 }, /nicht vorhanden/);
-  for (const bad of [{ materialKey: 'betonplatte-400', quantity: -1 }, { materialKey: 'betonplatte-400', quantity: 1.5 },
-    { materialKey: 'betonplatte-400', partId: STARTER_BRACE.id, quantity: 1 }, { quantity: 1 }]) {
+  for (const bad of [{ materialKey: 'concrete-400', quantity: -1 }, { materialKey: 'concrete-400', quantity: 1.5 },
+    { materialKey: 'concrete-400', partId: STARTER_BRACE.id, quantity: 1 }, { quantity: 1 }]) {
     assert.equal((await t.send('editor', 'PUT', counts(), bad)).status, 400, JSON.stringify(bad));
   }
 });
@@ -166,7 +166,7 @@ test('permissions: viewers read stock, editors write it, anonymous callers do ne
     ['PATCH', `${items()}/${item.id}`, { usable: true }],
     ['POST', `${items()}/${item.id}/archive`, undefined],
     ['POST', `${items()}/${item.id}/unarchive`, undefined],
-    ['PUT', counts(), { materialKey: 'betonplatte-400', quantity: 1 }],
+    ['PUT', counts(), { materialKey: 'concrete-400', quantity: 1 }],
   ];
   for (const [method, url, payload] of writes) {
     assert.equal((await t.send('viewer', method, url, payload)).status, 403, `viewer ${method} ${url}`);
@@ -196,12 +196,12 @@ test('workspace ownership: stock of one workspace is invisible and untouchable f
   const sameStarter = await t.send<StockItem>('administrator', 'POST', `${base}/items`, { label: 'W-1', partId: STARTER_DECK.id, variantKey: '1x1' });
   assert.equal(sameStarter.status, 201);
   assert.deepEqual((await t.send<StockItem[]>('viewer', 'GET', items())).body.some(item => item.label === 'W-1'), false);
-  const count = await t.send<StockCount>('administrator', 'PUT', `${base}/counts`, { materialKey: 'betonplatte-400', quantity: 99 });
+  const count = await t.send<StockCount>('administrator', 'PUT', `${base}/counts`, { materialKey: 'concrete-400', quantity: 99 });
   assert.equal(count.status, 200);
-  const here = (await t.send<StockCount[]>('viewer', 'GET', counts())).body.find(item => item.materialKey === 'betonplatte-400');
+  const here = (await t.send<StockCount[]>('viewer', 'GET', counts())).body.find(item => item.materialKey === 'concrete-400');
   assert.notEqual(here?.quantity, 99);
   assert.equal((await t.send('viewer', 'GET', `${base}/items`)).status, 404);
-  assert.equal((await t.send('viewer', 'PUT', `${base}/counts`, { materialKey: 'betonplatte-400', quantity: 1 })).status, 404);
+  assert.equal((await t.send('viewer', 'PUT', `${base}/counts`, { materialKey: 'concrete-400', quantity: 1 })).status, 404);
   assert.equal((await t.send('anonymous', 'GET', `${base}/items`)).status, 401);
 });
 

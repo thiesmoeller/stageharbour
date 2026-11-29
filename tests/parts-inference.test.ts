@@ -4,9 +4,9 @@ import { createPartContext, type PartDefinition } from '../src/shared/parts/defi
 import {
   AXIS_COLORS, angleAbout, axisOf, inferenceCandidates, snapAlongAxis, snapAngle, snapPoint, type Ray,
 } from '../src/shared/parts/inference.js';
-import { normalize, sub, type Vec3 } from '../src/shared/parts/math.js';
-import { resolvePart } from '../src/shared/parts/resolve.js';
-import { STARTER_MATERIALS } from '../src/shared/parts/starter/index.js';
+import { add, dot, normalize, quatAxes, scale, sub, type Vec3 } from '../src/shared/parts/math.js';
+import { resolvePart, solidVertices } from '../src/shared/parts/resolve.js';
+import { STARTER_MATERIALS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
 import { fixtureId } from './helpers/partsFixtures.js';
 
 const CONTEXT = createPartContext({ materials: STARTER_MATERIALS });
@@ -15,7 +15,7 @@ const BOXES: PartDefinition = {
   bodies: [
     { kind: 'box', key: 'a', material: 'holz-koerper', size: [400, 300, 200], at: [0, 150, 0] },
     { kind: 'box', key: 'b', material: 'holz-koerper', size: [100, 500, 100], at: [600, 250, 0] },
-    { kind: 'sheet', key: 'p', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 500], outline: { shape: 'polygon', points: [[0, 0], [300, 0], [0, 300]] } },
+    { kind: 'sheet', key: 'p', material: 'birch-12', plane: 'xy', at: [0, 0, 500], outline: { shape: 'polygon', points: [[0, 0], [300, 0], [0, 300]] } },
   ],
 };
 const resolved = resolvePart(BOXES, {}, CONTEXT);
@@ -50,6 +50,23 @@ test('on a face the point stays in the face plane, on the grid', () => {
   const ray = rayTo({ x: 50.4, y: 300, z: 20.6 });
   const snap = snapPoint({ candidates, ray, hit: { point: { x: 50.4, y: 300, z: 20.6 }, normal: { x: 0, y: 1, z: 0 }, solid: 'a' }, tolerance: 5 });
   assert.deepEqual(snap && { point: snap.point, label: snap.label, solid: snap.solid }, { point: { x: 50, y: 300, z: 21 }, label: 'Auf Fläche', solid: 'a' });
+});
+
+test('constrainToPlane ignores a ground face hit so a vertical drawing stays in the air', () => {
+  const wallPlane = { origin: { x: 0, y: 1000, z: 0 }, normal: { x: 0, y: 0, z: 1 } };
+  const target = { x: 100, y: 1500, z: 0 };
+  const stolen = snapPoint({
+    candidates: { points: [], edges: [] },
+    ray: rayTo(target),
+    plane: wallPlane,
+    // Floor under the ray would previously yank the second corner down.
+    hit: { point: { x: 100, y: 0, z: 50 }, normal: { x: 0, y: 1, z: 0 }, solid: 'ground' },
+    tolerance: 5,
+    constrainToPlane: true,
+  });
+  assert.equal(stolen?.kind, 'grid');
+  assert.ok(Math.abs(stolen!.point.z) < 1e-6);
+  assert.ok(Math.abs(stolen!.point.y - 1500) < 2, `expected ~1500 high, got ${stolen!.point.y}`);
 });
 
 test('without a hit the point lies on the floor grid; Alt keeps the exact pointer point', () => {
@@ -101,8 +118,65 @@ test('angles pull to 15° notches, else whole degrees; axisOf and angleAbout', (
   assert.equal(snapAngle(44), 45);
   assert.equal(snapAngle(38.6), 39);
   assert.equal(snapAngle(-1.9), 0);
+  assert.equal(snapAngle(86), 90, '±90° pulls within 5°');
   assert.equal(snapAngle(38.6, true), 38.6);
   assert.equal(axisOf({ x: 0, y: -2, z: 0 }), 'y');
   assert.equal(axisOf({ x: 1, y: 1, z: 0 }), undefined);
   assert.ok(Math.abs(angleAbout({ x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }) - 90) < 1e-9);
+});
+
+test('drawing on the birch plate snaps to the frame and the triangles behind it', () => {
+  const wall = resolvePart(STARTER_WALL, { variant: 'plain' }, CONTEXT);
+  const plate = wall.solids.find(solid => solid.id === 'platte');
+  assert.ok(plate && plate.kind === 'sheet');
+  const front = scale(quatAxes(plate.rotation).z, -1);
+  const plane = { origin: plate.origin, normal: front };
+  const onto = (point: Vec3) => sub(point, scale(front, dot(sub(point, plate.origin), front)));
+  const candidates = inferenceCandidates(wall);
+
+  const stile = wall.solids.find(solid => solid.id === 'stiel-links');
+  assert.ok(stile && stile.kind === 'beam');
+  const stileVerts = solidVertices(stile);
+  const innerX = Math.max(...stileVerts.map(point => point.x));
+  const inner = stileVerts.filter(point => Math.abs(point.x - innerX) < 0.5);
+  const midY = (Math.min(...inner.map(point => point.y)) + Math.max(...inner.map(point => point.y))) / 2;
+  const stilePoint = onto({ x: innerX, y: midY, z: inner[0]!.z });
+  const open = { candidates, ray: rayTo(stilePoint), plane, constrainToPlane: true, tolerance: 8 };
+  assert.notEqual(snapPoint(open)?.solid, 'stiel-links');
+  const stileSnap = snapPoint({ ...open, nearPlaneMm: 40 });
+  assert.equal(stileSnap?.solid, 'stiel-links');
+  assert.ok(stileSnap?.kind === 'edge' || stileSnap?.kind === 'midpoint');
+  assert.ok(Math.abs(stileSnap!.point.x - innerX) < 1.5);
+
+  const triangle = wall.solids.find(solid => solid.id === 'dreieck-ul');
+  assert.ok(triangle && triangle.kind === 'sheet');
+  const axes = quatAxes(triangle.rotation);
+  const world = (index: number) => {
+    const point = triangle.outline[index]!;
+    return add(triangle.origin, add(scale(axes.x, point.x), scale(axes.y, point.y)));
+  };
+  const gusset = onto(scale(add(world(1), world(2)), 0.5));
+  const gussetOpen = { candidates, ray: rayTo(gusset), plane, constrainToPlane: true, tolerance: 8 };
+  assert.notEqual(snapPoint(gussetOpen)?.solid, 'dreieck-ul');
+  const gussetSnap = snapPoint({ ...gussetOpen, nearPlaneMm: 40 });
+  assert.equal(gussetSnap?.solid, 'dreieck-ul');
+  assert.ok(gussetSnap?.kind === 'edge' || gussetSnap?.kind === 'midpoint');
+});
+
+test('rotate lever snaps project off-plane midpoints onto the rotation plane', () => {
+  const pivot = { x: 0, y: 100, z: 0 };
+  const plane = { origin: pivot, normal: { x: 0, y: 1, z: 0 } };
+  const mid = { x: 200, y: 50, z: 0 }; // 50 mm below the rotation plane
+  const snap = snapPoint({
+    candidates: { points: [{ point: mid, kind: 'midpoint', solid: 'a' }], edges: [] },
+    ray: rayTo({ x: 200, y: 100, z: 0 }),
+    from: pivot,
+    plane,
+    constrainToPlane: true,
+    projectCandidates: true,
+    tolerance: 15,
+  });
+  assert.equal(snap?.kind, 'midpoint');
+  assert.deepEqual(snap?.point, { x: 200, y: 100, z: 0 });
+  assert.equal(snap?.label, 'Mittelpunkt');
 });

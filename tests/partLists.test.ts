@@ -13,7 +13,7 @@ const ref = (id: string) => ({ id, revision: index.latestRevision(id)! });
 function wall(label: string, x: number, extra: Partial<LayoutObject> = {}): LayoutObject {
   return {
     id: randomUUID(), label, part: ref(STARTER_PART_IDS.wall), variant: 'plain',
-    values: { B: 1200, H: 2400, D: 28 }, x, y: 3000, rotation: 0, ...extra,
+    values: { B: 1200, H: 2400, D: 33 }, x, y: 3000, rotation: 0, ...extra,
   };
 }
 const deck = (label: string, x: number, extra: Partial<LayoutObject> = {}): LayoutObject => ({
@@ -42,15 +42,16 @@ test('parts list counts placed parts and the children built into them', () => {
 });
 
 test('cut list sums equal rows across objects and the weight is their total', () => {
-  const { objects } = resolve([wall('W1', 0), wall('W2', 1200), wall('W3', 2400, { values: { B: 600, H: 2400, D: 28 } })]);
+  const { objects } = resolve([wall('W1', 0), wall('W2', 1200), wall('W3', 2400, { values: { B: 600, H: 2400, D: 33 } })]);
   const lists = sceneLists({ objects, context: index.context });
   const sheets = lists.cutList.sheets;
-  assert.equal(sheets.length, 2, 'two sizes of Tischlerplatte');
+  assert.equal(sheets.length, 3, 'face plate in two widths plus gussets');
   const wide = sheets.find(row => row.widthMm === 1200);
   assert.equal(wide?.count, 2);
-  assert.equal(wide?.materialName, 'Tischlerplatte 28 mm');
+  assert.equal(wide?.materialName, 'Birke 4 mm (Sperrholz)');
+  assert.equal(sheets.find(row => row.widthMm === 150)?.count, 24);
   const single = objects.reduce((sum, item) => sum + item.resolved.weightKg, 0);
-  assert.ok(Math.abs(lists.weightKg - single) < 1e-6, `${lists.weightKg} vs ${single}`);
+  assert.ok(Math.abs(lists.weightKg - single) < 1e-3, `${lists.weightKg} vs ${single}`);
 });
 
 test('hardware and count stock are demanded and compared with counted stock', () => {
@@ -58,12 +59,12 @@ test('hardware and count stock are demanded and compared with counted stock', ()
   const stock: StockInventory = {
     items: [],
     counts: [
-      { materialKey: 'betonplatte-400', partId: null, variantKey: null, quantity: 2 },
+      { materialKey: 'concrete-400', partId: null, variantKey: null, quantity: 2 },
       { materialKey: null, partId: STARTER_PART_IDS.deckLeg, variantKey: '400', quantity: 10 },
     ],
   };
   const lists = sceneLists({ objects, context: index.context, stock });
-  const slabs = lists.stock.rows.find(row => row.materialKey === 'betonplatte-400');
+  const slabs = lists.stock.rows.find(row => row.materialKey === 'concrete-400');
   assert.deepEqual({ required: slabs?.required, available: slabs?.available, shortage: slabs?.shortage }, { required: 3, available: 2, shortage: 1 });
   const straps = lists.stock.rows.find(row => row.materialKey === 'spanngurt-25');
   assert.deepEqual({ required: straps?.required, available: straps?.available, shortage: straps?.shortage }, { required: 1, available: null, shortage: 0 });
@@ -71,12 +72,12 @@ test('hardware and count stock are demanded and compared with counted stock', ()
   assert.deepEqual({ kind: braces?.kind, required: braces?.required, available: braces?.available }, { kind: 'count', required: 2, available: null });
   const legs = lists.stock.rows.find(row => row.partId === STARTER_PART_IDS.deckLeg);
   assert.deepEqual({ required: legs?.required, available: legs?.available, shortage: legs?.shortage }, { required: 4, available: 10, shortage: 0 });
-  assert.ok(lists.stock.warnings.some(warning => warning.kind === 'shortage' && /Betonplatte/.test(warning.message)));
+  assert.ok(lists.stock.warnings.some(warning => warning.kind === 'shortage' && /Beton/.test(warning.message)));
 });
 
 test('item stock reports assignment, missing, unusable, incompatible and duplicate pieces', () => {
   const pieces = [
-    { id: randomUUID(), label: 'W-01', partId: STARTER_PART_IDS.wall, variantKey: 'plain', values: { B: 1200, H: 2400, D: 28 }, usable: true, archived: false },
+    { id: randomUUID(), label: 'W-01', partId: STARTER_PART_IDS.wall, variantKey: 'plain', values: { B: 1200, H: 2400, D: 33 }, usable: true, archived: false },
     { id: randomUUID(), label: 'W-02', partId: STARTER_PART_IDS.wall, variantKey: 'plain', usable: false, archived: false },
     { id: randomUUID(), label: 'W-03', partId: STARTER_PART_IDS.wall, variantKey: 'window', usable: true, archived: false },
   ];
@@ -102,18 +103,18 @@ test('item stock reports assignment, missing, unusable, incompatible and duplica
 });
 
 test('a venue visit takes the largest quantity of every row and checks shortage again', () => {
-  const stock: StockInventory = { items: [], counts: [{ materialKey: 'betonplatte-400', partId: null, variantKey: null, quantity: 2 }] };
+  const stock: StockInventory = { items: [], counts: [{ materialKey: 'concrete-400', partId: null, variantKey: null, quantity: 2 }] };
   const first = sceneLists({ objects: resolve([brace('S1', 2)]).objects, context: index.context, stock, scene: { id: 'a', name: 'A' } });
   const second = sceneLists({ objects: resolve([brace('S1', 1), brace('S2', 1), brace('S3', 1)]).objects, context: index.context, stock, scene: { id: 'b', name: 'B' } });
   const visit = combineLists([first, second], stock);
-  const slabs = visit.stock.rows.find(row => row.materialKey === 'betonplatte-400');
+  const slabs = visit.stock.rows.find(row => row.materialKey === 'concrete-400');
   assert.deepEqual({ required: slabs?.required, shortage: slabs?.shortage }, { required: 3, shortage: 1 });
   assert.equal(visit.stock.rows.find(row => row.partId === STARTER_PART_IDS.brace)?.required, 3);
   assert.equal(visit.stock.rows.find(row => row.materialKey === 'spanngurt-25')?.required, 1);
   assert.equal(visit.stock.warnings.filter(warning => warning.kind === 'shortage').length, 1);
   assert.deepEqual(visit.scenes.map(scene => scene.name), ['A', 'B']);
   assert.equal(visit.objects.length, 4);
-  const beams = visit.cutList.beams.find(row => row.material === 'latte-40x40');
+  const beams = visit.cutList.beams.find(row => row.material === 'nadelholz-40x40');
   assert.equal(beams?.count, second.cutList.beams.find(row => row.key === beams?.key)?.count);
 });
 

@@ -1,4 +1,5 @@
 import type { PartDefinition, PartRef } from '../definition.js';
+import { bakePodesteGeometry } from './bakePodeste.js';
 
 const id = (serial: number) => `5a17e9a0-0000-4000-8000-${String(serial).padStart(12, '0')}`;
 
@@ -33,11 +34,11 @@ export const STARTER_BRACE: PartDefinition = {
     { key: 'gurtH', label: 'Höhe des Gurts', formula: 's + 2 * platteH' },
   ],
   bodies: [
-    { kind: 'beam', key: 'stiel', label: 'Wandstiel', material: 'latte-40x40', section: ['B', 's'], from: [0, 0, 'wandZ'], to: [0, 'L', 'wandZ'] },
-    { kind: 'beam', key: 'schwelle', label: 'Bodenschwelle', material: 'latte-40x40', section: ['B', 's'], from: [0, 's / 2', '-D / 2'], to: [0, 's / 2', 'D / 2'] },
-    { kind: 'beam', key: 'strebe', label: 'Strebe', material: 'latte-40x40', section: ['B', 's'], from: [0, 's / 2', 'spitzeZ'], to: [0, 'L - s / 2', 'wandZ'] },
+    { kind: 'beam', key: 'stiel', label: 'Wandstiel', material: 'nadelholz-40x40', section: ['B', 's'], from: [0, 0, 'wandZ'], to: [0, 'L', 'wandZ'] },
+    { kind: 'beam', key: 'schwelle', label: 'Bodenschwelle', material: 'nadelholz-40x40', section: ['B', 's'], from: [0, 's / 2', '-D / 2'], to: [0, 's / 2', 'D / 2'] },
+    { kind: 'beam', key: 'strebe', label: 'Strebe', material: 'nadelholz-40x40', section: ['B', 's'], from: [0, 's / 2', 'spitzeZ'], to: [0, 'L - s / 2', 'wandZ'] },
     {
-      kind: 'box', key: 'betonplatte', label: 'Betonplatte', material: 'betonplatte-400',
+      kind: 'box', key: 'betonplatte', label: 'Betonplatte', material: 'concrete-400',
       size: ['platte', 'platteH', 'platte'], at: [0, 's + platteH / 2', 'platteZ'],
       repeat: { count: 'ballast', step: [0, 'platteH', 0], index: 'lage' },
     },
@@ -64,11 +65,10 @@ export const STARTER_DECK_LEG: PartDefinition = {
   description: 'Steckfuß 50 × 50 mm mit Gummifuß. Die Höhe nennt die Podesthöhe, die er mit einem 80 mm hohen Bühnenelement ergibt.',
   parameters: [
     { key: 'H', label: 'Podesthöhe', type: 'length', default: 600, scope: 'variant', values: LEG_HEIGHTS_MM },
-    { key: 'HO', label: 'Höhe Altbestand', type: 'count', default: 0, scope: 'placement', range: { min: 0, max: 10000 } },
   ],
   variants: LEG_HEIGHTS_MM.map(height => ({ key: String(height), label: `${height / 10} cm`, values: { H: height } })),
   derived: [
-    { key: 'E', label: 'Wirksame Podesthöhe', formula: 'if(HO > 0, HO, H)' },
+    { key: 'E', label: 'Podesthöhe', formula: 'H' },
     { key: 'aufbau', label: 'Aufbauhöhe Bühnenelement', formula: 80 },
     { key: 'gummi', label: 'Höhe Gummifuß', formula: 12 },
     { key: 'kopf', label: 'Oberkante Rohr', formula: 'E - aufbau' },
@@ -86,18 +86,18 @@ export const STARTER_DECK_LEG: PartDefinition = {
 
 const DECK_LEG_REF: PartRef = { id: STARTER_DECK_LEG.id, revision: STARTER_DECK_LEG.revision };
 
-/** Stage deck module on four legs. */
+/** Stage deck module on four legs. Catalog sizes only; BO/TO store a multi-module outline on the 0.5 m grid. */
 export const STARTER_DECK: PartDefinition = {
   id: id(3), revision: 1, name: 'Bühnenelement', category: 'Podeste',
   description: 'Bühnenelement mit Aluminiumrahmen, Deckplatte und vier Steckfüßen.',
   parameters: [
     { key: 'B', label: 'Breite', type: 'length', default: 2000, scope: 'variant', values: [1000, 2000] },
     { key: 'T', label: 'Tiefe', type: 'length', default: 1000, scope: 'variant', values: [500, 1000] },
-    { key: 'BO', label: 'Breite Altbestand', type: 'count', default: 0, scope: 'placement', range: { min: 0, max: 20000 } },
-    { key: 'TO', label: 'Tiefe Altbestand', type: 'count', default: 0, scope: 'placement', range: { min: 0, max: 20000 } },
+    { key: 'BO', label: 'Breite Podest', type: 'count', default: 0, scope: 'placement', range: { min: 0, max: 20000 } },
+    { key: 'TO', label: 'Tiefe Podest', type: 'count', default: 0, scope: 'placement', range: { min: 0, max: 20000 } },
     { key: 'H', label: 'Podesthöhe', type: 'length', default: 600, scope: 'placement', values: LEG_HEIGHTS_MM },
-    { key: 'HO', label: 'Höhe Altbestand', type: 'count', default: 0, scope: 'placement', range: { min: 0, max: 10000 } },
   ],
+  // Geometry per size baked at DECK_GEOMETRY_BAKE_HEIGHT_MM; resolve shifts Y by (E − bake height).
   variants: [
     { key: '2x1', label: '2 × 1 m', values: { B: 2000, T: 1000 } },
     { key: '2x05', label: '2 × 0,5 m', values: { B: 2000, T: 500 } },
@@ -107,7 +107,7 @@ export const STARTER_DECK: PartDefinition = {
   derived: [
     { key: 'W', label: 'Wirksame Breite', formula: 'if(BO > 0, BO, B)' },
     { key: 'D', label: 'Wirksame Tiefe', formula: 'if(TO > 0, TO, T)' },
-    { key: 'E', label: 'Wirksame Höhe', formula: 'if(HO > 0, HO, H)' },
+    { key: 'E', label: 'Podesthöhe', formula: 'H' },
     { key: 'einzug', label: 'Fußachse ab Kante', formula: 33 },
     { key: 'staerke', label: 'Stärke Deckplatte', formula: 12 },
     { key: 'rahmenB', label: 'Rahmenbreite', formula: 40 },
@@ -119,7 +119,7 @@ export const STARTER_DECK: PartDefinition = {
   ],
   bodies: [
     {
-      kind: 'sheet', key: 'platte', label: 'Deckplatte', material: 'sperrholz-12', plane: 'xz', at: [0, 'E', 0],
+      kind: 'sheet', key: 'platte', label: 'Deckplatte', material: 'birch-12', plane: 'xz', at: [0, 'E', 0],
       outline: { shape: 'rect', x: '-W / 2', y: '-D / 2', width: 'W', height: 'D' },
     },
     {
@@ -135,7 +135,7 @@ export const STARTER_DECK: PartDefinition = {
   ],
   children: [
     {
-      key: 'fuss', label: 'Steckfuß', part: DECK_LEG_REF, values: { H: 'H', HO: 'HO' }, at: ['-fussX', 0, '-fussZ'],
+      key: 'fuss', label: 'Steckfuß', part: DECK_LEG_REF, values: { H: 'H' }, at: ['-fussX', 0, '-fussZ'],
       repeat: [{ count: 2, step: ['2 * fussX', 0, 0] }, { count: 2, step: [0, 0, '2 * fussZ'] }],
     },
   ],
@@ -155,6 +155,8 @@ export const STARTER_DECK: PartDefinition = {
     stock: 'item',
   },
 };
+
+bakePodesteGeometry(STARTER_DECK_LEG, STARTER_DECK);
 
 /** White door leaf and scenery frame. The parent wall supplies opening size, hinge hand and state. */
 export const STARTER_DOOR: PartDefinition = {
@@ -195,14 +197,19 @@ export const STARTER_DOOR: PartDefinition = {
 
 const DOOR_REF: PartRef = { id: STARTER_DOOR.id, revision: STARTER_DOOR.revision };
 
-/** Wall panel with the six group variants. Dimensions remain placement values for one-time v1 conversion. */
+/**
+ * Travelling-group flat (1200 × 2400): 4 mm birch face, 25 × 50 Nadelholz rim + mid rail
+ * lying flat on the back (25 mm proud, 50 mm face), then 4 mm birch triangles on top of the
+ * timber into the panel edges (four corners + both ends of the mid rail). Overall depth = 33 mm.
+ */
 export const STARTER_WALL: PartDefinition = {
-  id: id(4), revision: 1, name: 'Wandelement', category: 'Wände',
-  description: 'Wandelement mit Voll-, Tür-, Fenster-, Bogen- und Halbwand-Varianten.',
+  id: id(4), revision: 3, name: 'Wandelement', category: 'Wände',
+  description: 'Wandelement 1200 × 2400 aus Birke 4 mm, Nadelholz 25 × 50 flach auf der Rückseite (Rand und Mittelriegel) und 150 × 150-Birke-Dreiecken auf dem Holz in die Kanten (Ecken und Mittelriegel). Varianten: Voll-, Tür-, Fenster-, Bogen- und Halbwand.',
   parameters: [
-    { key: 'B', label: 'Breite', type: 'length', default: 1200, scope: 'placement', range: { min: 100, max: 10000 } },
+    // Rails span W − 2×railW; at B ≤ 100 the riegels collapse to 0 mm and validation fails.
+    { key: 'B', label: 'Breite', type: 'length', default: 1200, scope: 'placement', range: { min: 200, max: 10000 } },
     { key: 'H', label: 'Höhe', type: 'length', default: 2400, scope: 'placement', range: { min: 100, max: 10000 } },
-    { key: 'D', label: 'Stärke', type: 'length', default: 28, scope: 'placement', range: { min: 1, max: 1000 } },
+    { key: 'D', label: 'Stärke', type: 'length', default: 33, scope: 'placement', range: { min: 1, max: 1000 } },
     { key: 'shape', label: 'Bauart', type: 'count', default: 0, scope: 'variant', values: [0, 1, 2, 3, 4, 5] },
     { key: 'tuerLeft', label: 'Tür links · Linke Kante', type: 'length', default: 200, scope: 'placement', range: { min: 0, max: 9000 } },
     { key: 'tuerSill', label: 'Tür links · Brüstung', type: 'length', default: 0, scope: 'placement', values: [0] },
@@ -230,11 +237,26 @@ export const STARTER_WALL: PartDefinition = {
     { key: 'arch', label: 'Bogen', values: { shape: 4 } },
     { key: 'half', label: 'Halbe Wand', values: { shape: 5 } },
   ],
-  derived: [{ key: 'W', label: 'Wirksame Breite', formula: 'if(shape == 5, min(B, 600), B)' }],
+  derived: [
+    { key: 'W', label: 'Wirksame Breite', formula: 'if(shape == 5, min(B, 600), B)' },
+    { key: 'plateT', label: 'Plattenstärke', formula: 4 },
+    /** Face of the flat 25 × 50 along the panel (rim width). */
+    { key: 'railW', label: 'Rahmenbreite flach', formula: 50 },
+    /** Proud depth of the flat 25 × 50. */
+    { key: 'railD', label: 'Rahmentiefe flach', formula: 25 },
+    { key: 'gusset', label: 'Eckdreieck Schenkel', formula: 150 },
+    { key: 'gussetT', label: 'Eckdreieck Stärke', formula: 4 },
+    { key: 'frontZ', label: 'Vorderkante', formula: '-D / 2' },
+    { key: 'plateZ', label: 'Plattenmitte', formula: 'frontZ + plateT / 2' },
+    { key: 'frameZ', label: 'Rahmenmitte', formula: 'frontZ + plateT + railD / 2' },
+    { key: 'gussetZ', label: 'Dreieckmitte', formula: 'frontZ + plateT + railD + gussetT / 2' },
+    { key: 'stileX', label: 'Stielachse', formula: 'W / 2 - railW / 2' },
+    { key: 'railSpan', label: 'Riegel innen', formula: 'W - 2 * railW' },
+  ],
   bodies: [
     {
-      kind: 'sheet', key: 'platte', label: 'Wandplatte', material: 'tischlerplatte-28', plane: 'xy', anchor: 'centre', at: [0, 0, 0],
-      thickness: 'D',
+      kind: 'sheet', key: 'platte', label: 'Birke 4 mm', material: 'birch-4', plane: 'xy', anchor: 'centre',
+      at: [0, 0, 'plateZ'], thickness: 'plateT',
       outline: { shape: 'rect', x: '-W / 2', y: 0, width: 'W', height: 'H' },
       holes: [
         {
@@ -263,6 +285,94 @@ export const STARTER_WALL: PartDefinition = {
         },
       ],
     },
+    {
+      kind: 'beam', key: 'stiel-links', label: 'Stiel links', material: 'nadelholz-25x50',
+      section: ['railW', 'railD'], from: ['-stileX', 0, 'frameZ'], to: ['-stileX', 'H', 'frameZ'],
+    },
+    {
+      kind: 'beam', key: 'stiel-rechts', label: 'Stiel rechts', material: 'nadelholz-25x50',
+      section: ['railW', 'railD'], from: ['stileX', 0, 'frameZ'], to: ['stileX', 'H', 'frameZ'],
+    },
+    {
+      kind: 'beam', key: 'riegel-unten', label: 'Riegel unten', material: 'nadelholz-25x50',
+      section: ['railW', 'railD'], roll: 90,
+      from: ['-railSpan / 2', 'railW / 2', 'frameZ'], to: ['railSpan / 2', 'railW / 2', 'frameZ'],
+    },
+    {
+      kind: 'beam', key: 'riegel-oben', label: 'Riegel oben', material: 'nadelholz-25x50',
+      section: ['railW', 'railD'], roll: 90,
+      from: ['-railSpan / 2', 'H - railW / 2', 'frameZ'], to: ['railSpan / 2', 'H - railW / 2', 'frameZ'],
+    },
+    {
+      kind: 'beam', key: 'riegel-mitte', label: 'Mittelriegel', material: 'nadelholz-25x50',
+      section: ['railW', 'railD'], roll: 90,
+      from: ['-railSpan / 2', 'H / 2', 'frameZ'], to: ['railSpan / 2', 'H / 2', 'frameZ'],
+    },
+    // Triangles sit on the timber, flush into the panel edges (not inset to the inner rim).
+    {
+      kind: 'sheet', key: 'dreieck-ul', label: 'Eckdreieck unten links', material: 'birch-4',
+      plane: 'xy', anchor: 'centre', at: [0, 0, 'gussetZ'], thickness: 'gussetT',
+      outline: {
+        shape: 'polygon',
+        points: [['-W / 2', 0], ['-W / 2 + gusset', 0], ['-W / 2', 'gusset']],
+      },
+    },
+    {
+      kind: 'sheet', key: 'dreieck-ur', label: 'Eckdreieck unten rechts', material: 'birch-4',
+      plane: 'xy', anchor: 'centre', at: [0, 0, 'gussetZ'], thickness: 'gussetT',
+      outline: {
+        shape: 'polygon',
+        points: [['W / 2', 0], ['W / 2 - gusset', 0], ['W / 2', 'gusset']],
+      },
+    },
+    {
+      kind: 'sheet', key: 'dreieck-ol', label: 'Eckdreieck oben links', material: 'birch-4',
+      plane: 'xy', anchor: 'centre', at: [0, 0, 'gussetZ'], thickness: 'gussetT',
+      outline: {
+        shape: 'polygon',
+        points: [['-W / 2', 'H'], ['-W / 2 + gusset', 'H'], ['-W / 2', 'H - gusset']],
+      },
+    },
+    {
+      kind: 'sheet', key: 'dreieck-or', label: 'Eckdreieck oben rechts', material: 'birch-4',
+      plane: 'xy', anchor: 'centre', at: [0, 0, 'gussetZ'], thickness: 'gussetT',
+      outline: {
+        shape: 'polygon',
+        points: [['W / 2', 'H'], ['W / 2 - gusset', 'H'], ['W / 2', 'H - gusset']],
+      },
+    },
+    {
+      kind: 'sheet', key: 'dreieck-ml-oben', label: 'Mittelriegel links oben', material: 'birch-4',
+      plane: 'xy', anchor: 'centre', at: [0, 0, 'gussetZ'], thickness: 'gussetT',
+      outline: {
+        shape: 'polygon',
+        points: [['-W / 2', 'H / 2'], ['-W / 2 + gusset', 'H / 2'], ['-W / 2', 'H / 2 + gusset']],
+      },
+    },
+    {
+      kind: 'sheet', key: 'dreieck-ml-unten', label: 'Mittelriegel links unten', material: 'birch-4',
+      plane: 'xy', anchor: 'centre', at: [0, 0, 'gussetZ'], thickness: 'gussetT',
+      outline: {
+        shape: 'polygon',
+        points: [['-W / 2', 'H / 2'], ['-W / 2 + gusset', 'H / 2'], ['-W / 2', 'H / 2 - gusset']],
+      },
+    },
+    {
+      kind: 'sheet', key: 'dreieck-mr-oben', label: 'Mittelriegel rechts oben', material: 'birch-4',
+      plane: 'xy', anchor: 'centre', at: [0, 0, 'gussetZ'], thickness: 'gussetT',
+      outline: {
+        shape: 'polygon',
+        points: [['W / 2', 'H / 2'], ['W / 2 - gusset', 'H / 2'], ['W / 2', 'H / 2 + gusset']],
+      },
+    },
+    {
+      kind: 'sheet', key: 'dreieck-mr-unten', label: 'Mittelriegel rechts unten', material: 'birch-4',
+      plane: 'xy', anchor: 'centre', at: [0, 0, 'gussetZ'], thickness: 'gussetT',
+      outline: {
+        shape: 'polygon',
+        points: [['W / 2', 'H / 2'], ['W / 2 - gusset', 'H / 2'], ['W / 2', 'H / 2 - gusset']],
+      },
+    },
   ],
   children: [
     {
@@ -276,7 +386,7 @@ export const STARTER_WALL: PartDefinition = {
       at: [
         '-W / 2 + if(shape == 1, tuerLeft + tuerB / 2, tuer_hrechtsLeft + tuer_hrechtsB / 2)',
         'if(shape == 1, tuerSill, tuer_hrechtsSill)',
-        '-D / 2',
+        'frontZ',
       ],
     },
   ],
@@ -315,7 +425,7 @@ export const STARTER_TABLE: PartDefinition = {
       outline: { shape: 'rect', x: '-B / 2', y: '-T / 2', width: 'B', height: 'T' },
     },
     {
-      kind: 'beam', key: 'bein', label: 'Bein', material: 'latte-40x40',
+      kind: 'beam', key: 'bein', label: 'Bein', material: 'nadelholz-40x40',
       from: ['-beinX', 0, '-beinZ'], to: ['-beinX', 'H - staerke', '-beinZ'],
       repeat: [{ count: 2, step: ['2 * beinX', 0, 0] }, { count: 2, step: [0, 0, '2 * beinZ'] }],
     },

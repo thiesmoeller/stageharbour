@@ -65,11 +65,11 @@ test('Stützdreieck mit Beschwerung: the drawn plates are the count, the drawn s
   assert.deepEqual(none.hardware, []);
   assert.equal(none.solids.length, 3);
   const one = pieces(1);
-  assert.deepEqual(one.hardware, [{ material: 'betonplatte-400', quantity: 1, weightKg: 18 }]);
+  assert.deepEqual(one.hardware, [{ material: 'concrete-400', quantity: 1, weightKg: 18 }]);
   assert.equal(one.solids.filter(solid => solid.body.startsWith('gurt')).length, 0, 'no strap below two plates');
   const two = pieces(2);
   assert.deepEqual(two.hardware, [
-    { material: 'betonplatte-400', quantity: 2, weightKg: 36 },
+    { material: 'concrete-400', quantity: 2, weightKg: 36 },
     { material: 'spanngurt-25', quantity: 1, weightKg: 0.3 },
   ]);
   const straps = two.solids.filter(solid => solid.body.startsWith('gurt'));

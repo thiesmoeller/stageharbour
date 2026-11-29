@@ -28,13 +28,13 @@ function assertBraceBallast(part: typeof STARTER_BRACE, ballast: 0 | 1 | 2) {
     assert.ok(straps(resolved).length >= 1, `${part.name}: strap when ballast >= 2`);
     assert.ok(straps(resolved).every(solid => solid.displayOnly === true));
   }
-  const beton = resolved.hardware.find(row => row.material === 'betonplatte-400');
+  const beton = resolved.hardware.find(row => row.material === 'concrete-400');
   if (ballast === 0) assert.equal(beton, undefined, `${part.name}: no plate hardware`);
   else {
     assert.equal(beton?.quantity, ballast, `${part.name}: hardware plate count once`);
   }
   assert.equal(
-    resolved.cutList.sheets.filter(row => row.material === 'betonplatte-400').length,
+    resolved.cutList.sheets.filter(row => row.material === 'concrete-400').length,
     0,
     `${part.name}: plates are hardware, not sheet cutlist`,
   );
@@ -60,10 +60,10 @@ test('buildPartGeometry slots for ballast=2 brace carry starter materials with r
   const resolved = resolvePart(STARTER_BRACE, { values: { ballast: 2 } }, STARTER_CONTEXT);
   const { slots } = buildPartGeometry(resolved);
   const materials = new Set(slots.map(slot => slot.material));
-  assert.ok(materials.has('latte-40x40'));
-  assert.ok(materials.has('betonplatte-400'));
+  assert.ok(materials.has('nadelholz-40x40'));
+  assert.ok(materials.has('concrete-400'));
   assert.ok(materials.has('spanngurt-25'));
-  for (const key of ['latte-40x40', 'betonplatte-400', 'spanngurt-25'] as const) {
+  for (const key of ['nadelholz-40x40', 'concrete-400', 'spanngurt-25'] as const) {
     const color = materialColor(key);
     assert.notEqual(color.toLowerCase(), FALLBACK_COLOR, `${key} is not the StageParts fallback`);
     assert.ok(/^#[0-9a-fA-F]{6}$/.test(color), `${key} colour ${color}`);

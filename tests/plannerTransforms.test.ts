@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layoutSchema, venueGeometrySchema, type Layout, type LayoutObject } from '../src/shared/layout.js';
 import { createLayoutPartIndex, resolveLayoutObjects } from '../src/shared/layoutObjects.js';
-import { STARTER_LIBRARY, STARTER_PART_IDS } from '../src/shared/parts/starter/index.js';
+import { STARTER_LIBRARY, STARTER_PART_IDS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
 import { objectSnapShapes, transformLayoutGesture } from '../src/shared/plannerTransforms.js';
 
 const ids = {
@@ -17,8 +17,8 @@ const venue = venueGeometrySchema.parse({ schemaVersion: 1, width: 8000, depth: 
 
 function wall(id: string, x: number, y: number, rotation = 0): LayoutObject {
   return {
-    id, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: 1 }, variant: 'plain',
-    values: { B: 1200, H: 2400, D: 28 }, x, y, rotation,
+    id, label: 'Wand', part: { id: STARTER_PART_IDS.wall, revision: STARTER_WALL.revision }, variant: 'plain',
+    values: { B: 1200, H: 2400, D: 33 }, x, y, rotation,
   };
 }
 function part(id: string, partId: string, x: number, y: number, variant?: string): LayoutObject {
@@ -34,7 +34,7 @@ test('snap shapes describe the footprint box of an object in its own frame', () 
   const layout = layoutOf(wall(ids.wallA, 2000, 2500, 90));
   const shape = objectSnapShapes(resolve(layout)).get(ids.wallA)!;
   assert.equal(Math.round(shape.width), 1200);
-  assert.equal(Math.round(shape.thickness), 28);
+  assert.equal(Math.round(shape.thickness), 33);
   assert(Math.abs(shape.cx) < 1e-6);
 });
 
@@ -72,8 +72,8 @@ test('Alt or a switched-off snap toggle keeps the free pointer position', () => 
 test('furniture snaps its edge flush to a wall face', () => {
   const layout = layoutOf(wall(ids.wallA, 2000, 2500), part(ids.table, STARTER_PART_IDS.table, 2000, 1500));
   const shape = objectSnapShapes(resolve(layout)).get(ids.table)!;
-  // Bring the table's far edge within 60 mm of the wall's audience face (y = 2500 - 14).
-  const target = 2500 - 14 - shape.thickness / 2 - shape.cy;
+  // Bring the table's far edge within 60 mm of the wall's audience face (y = 2500 - 16.5).
+  const target = 2500 - 16.5 - shape.thickness / 2 - shape.cy;
   const result = transformLayoutGesture(layout, venue, [member(ids.table)], { x: 0, y: target - 60 - 1500, rotation: 0 }, 'translate', false, resolve(layout));
   assert(Math.abs(objectOf(result.layout, ids.table).y - target) < 1e-6);
   assert(result.guides.some(guide => guide.kind === 'wall-edge'));

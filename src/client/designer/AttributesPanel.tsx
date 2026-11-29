@@ -4,12 +4,15 @@ import { calculateFormula, type Formula } from '../../shared/parts/formula.js';
 import type { Handle } from '../../shared/parts/handles.js';
 import { formatNumber, type PartIssue } from '../../shared/parts/issues.js';
 import type { PartSummary } from '../../shared/parts/catalog.js';
+import {
+  GEOMETRY_MATERIAL_KINDS, setGeometryBodyMaterial, usesEditableGeometry,
+} from '../../shared/parts/modelGeometry/designerBridge.js';
 import type { ResolvedPart } from '../../shared/parts/resolve.js';
 import { definitionFormulaSites, type FormulaSite } from '../../shared/parts/sites.js';
 import { ElementEditor, MaterialSelect, TraitsEditor, type EditorIssue } from './ElementEditor.js';
 import { FormulaField } from './FormulaField.js';
 import { ParameterTable } from './ParameterTable.js';
-import { moveItem, newDerived, removeAt, replaceAt, type DesignerSelection } from './draft.js';
+import { firstMaterialKey, moveItem, newDerived, removeAt, replaceAt, type DesignerSelection } from './draft.js';
 import { previewScope } from './formulaPreview.js';
 import { PLAN_SYMBOLS, STOCK_MODES } from '../../shared/parts/definition.js';
 
@@ -181,6 +184,9 @@ export function AttributesPanel(props: AttributesPanelProps) {
   const [pinned, setPinned] = useState<Record<string, string[]>>({});
   const editorIssues = issues as readonly EditorIssue[];
   const found = elementOf(definition, selection);
+  const geometryBody = usesEditableGeometry(definition) && selection?.kind === 'body'
+    ? definition.geometry?.bodies.find(body => body.id === selection.key)
+    : undefined;
   const ownKey = selectionKey(selection);
   const promoteField = promote?.measure?.path ? promote.measure.path.reduce<string>((text, part) =>
     typeof part === 'number' ? `${text}[${part}]` : text ? `${text}.${part}` : part, '') : undefined;
@@ -193,10 +199,9 @@ export function AttributesPanel(props: AttributesPanelProps) {
   const rows = sites.filter(site => typeof site.formula === 'string' || pins.has(site.field));
   const writeSite = (site: FormulaSite, formula: Formula) => onChange(setAt(definition, site.location, formula));
   const derived = definition.derived ?? [];
-
   return <div className="designer-attributes" data-testid="designer-attributes">
     <div className="attribute-head">
-      <strong data-testid="attribute-target">{found ? found.element.label || found.element.key : 'Bauteil · abgeleitete Werte'}</strong>
+      <strong data-testid="attribute-target">{geometryBody ? geometryBody.id : found ? found.element.label || found.element.key : 'Bauteil · abgeleitete Werte'}</strong>
       <div className="segmented" role="group" aria-label="Anzeige der Attribute">
         <button type="button" aria-pressed={mode === 'values'} data-testid="attribute-mode-values" onClick={() => setMode('values')}>Werte</button>
         <button type="button" aria-pressed={mode === 'formulas'} data-testid="attribute-mode-formulas" onClick={() => setMode('formulas')}>Formeln</button>
@@ -209,10 +214,26 @@ export function AttributesPanel(props: AttributesPanelProps) {
       <button type="button" className="quiet icon-button" aria-label="Schließen" onClick={props.onDismissPromote}>×</button>
     </div>}
 
-    {!rows.length && !pins.has('material') && <p className="muted" data-testid="attribute-empty">{found
+    {!rows.length && !pins.has('material') && !geometryBody && <p className="muted" data-testid="attribute-empty">{found
       ? 'Alle Felder sind feste Zahlen – ziehe im 3D-Fenster oder füge ein Attribut hinzu.'
       : 'Wähle einen Körper im 3D-Fenster, um seine Formeln zu sehen.'}</p>}
     <ul className="attribute-list">
+      {geometryBody && selection?.kind === 'body' && <li className="attribute-row" data-testid="geometry-body-material">
+        <MaterialSelect
+          kind={[...GEOMETRY_MATERIAL_KINDS]}
+          value={geometryBody.material ?? firstMaterialKey(
+            props.materials.filter(item => (GEOMETRY_MATERIAL_KINDS as readonly string[]).includes(item.kind)),
+            'sheet',
+            'birch-12',
+          )}
+          materials={props.materials}
+          disabled={disabled}
+          onChange={key => {
+            const next = setGeometryBodyMaterial(definition, selection.key, key);
+            if (next.ok) onChange(next.definition);
+          }}
+        />
+      </li>}
       {rows.map(site => {
         const value = evaluateSite(site, scope);
         const own = issues.filter(item => item.field === site.field && (found ? (found.isBody ? item.body : item.child) === found.element.key : item.derived === site.owner.key));
@@ -238,7 +259,7 @@ export function AttributesPanel(props: AttributesPanelProps) {
       </li>}
     </ul>
 
-    {found && <label className="designer-field attribute-add">Attribut hinzufügen
+    {found && !geometryBody && <label className="designer-field attribute-add">Attribut hinzufügen
       <select value="" disabled={disabled} data-testid="attribute-add" onChange={event => {
         const kind = event.target.value as AttributeKind;
         if (!kind || !selection) return;

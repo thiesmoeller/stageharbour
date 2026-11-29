@@ -1,9 +1,4 @@
-import { MODEL_TOOLS, type ModelToolId } from './tools.js';
-
-const ICONS: Record<ModelToolId, string> = {
-  select: '↖', move: '✥', rotate: '⟳', pushpull: '⇳', split: '✂', rect: '▭', line: '╱', circle: '○', polygon: '⬠', beam: '▬', tape: '⟷', interact: '☝',
-};
-const VIEW_TOOLS: readonly ModelToolId[] = ['select', 'tape', 'interact'];
+import { MODEL_TOOL_ICONS, MODEL_TOOLS, VIEW_TOOLS, type ModelToolId } from './tools.js';
 
 /** The modelling tools down the left edge of the canvas. */
 export function ToolRail({ tool, onTool, readOnly, canUndo, canRedo, onUndo, onRedo }: {
@@ -16,7 +11,7 @@ export function ToolRail({ tool, onTool, readOnly, canUndo, canRedo, onUndo, onR
       return <button key={item.id} type="button" className={item.id === tool ? 'model-tool active' : 'model-tool'} aria-pressed={item.id === tool}
         disabled={disabled} data-testid={`designer-tool-${item.id}`} title={`${item.label} (${item.keyLabel}) – ${item.hint}`} aria-keyshortcuts={item.key === ' ' ? 'Space' : item.key.toUpperCase()}
         onClick={() => onTool(item.id)}>
-        <span className="model-tool-icon" aria-hidden="true">{ICONS[item.id]}</span>
+        <span className="model-tool-icon" aria-hidden="true">{MODEL_TOOL_ICONS[item.id]}</span>
         <span className="model-tool-label">{item.label}</span>
       </button>;
     })}

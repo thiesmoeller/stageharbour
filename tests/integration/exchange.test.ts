@@ -8,7 +8,7 @@ import { account, membership, user } from '../../src/server/db/schema.js';
 import { readZip } from '../../src/shared/exchange/index.js';
 import type { Layout, LayoutObject, Scene } from '../../src/shared/layout.js';
 import { AUDIENCE_FLOOR_ID } from '../../src/shared/levels.js';
-import { STARTER_PART_IDS } from '../../src/shared/parts/starter/index.js';
+import { STARTER_CHAIR, STARTER_DECK, STARTER_WALL } from '../../src/shared/parts/starter/index.js';
 import { testAdministrator, testDatabase } from '../helpers/database.js';
 
 let fixture: Awaited<ReturnType<typeof testDatabase>>;
@@ -18,8 +18,8 @@ let scene: Scene;
 const headers: Record<string, { cookie: string; origin: string }> = {};
 const viewerId = randomUUID();
 
-const part = (partId: string, label: string, x: number, extra: Partial<LayoutObject> = {}): LayoutObject => ({
-  id: randomUUID(), label, part: { id: partId, revision: 1 }, x, y: 2000, rotation: 0, support: AUDIENCE_FLOOR_ID, ...extra,
+const part = (starter: { id: string; revision: number }, label: string, x: number, extra: Partial<LayoutObject> = {}): LayoutObject => ({
+  id: randomUUID(), label, part: { id: starter.id, revision: starter.revision }, x, y: 2000, rotation: 0, support: AUDIENCE_FLOOR_ID, ...extra,
 });
 
 before(async () => {
@@ -46,9 +46,9 @@ before(async () => {
   const layout: Layout = {
     schemaVersion: 2,
     objects: [
-      part(STARTER_PART_IDS.wall, 'Wand', 3000, { variant: 'plain', values: { B: 1200, H: 2400, D: 28 }, rotation: 30 }),
-      part(STARTER_PART_IDS.deck, 'Podest', 6000, { variant: '2x1', values: { H: 400 } }),
-      part(STARTER_PART_IDS.chair, 'Stuhl', 8000),
+      part(STARTER_WALL, 'Wand', 3000, { variant: 'plain', values: { B: 1200, H: 2400, D: 33 }, rotation: 30 }),
+      part(STARTER_DECK, 'Podest', 6000, { variant: '2x1', values: { H: 400 } }),
+      part(STARTER_CHAIR, 'Stuhl', 8000),
     ],
     joints: [],
   };

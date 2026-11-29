@@ -34,7 +34,7 @@ test('the starter library and the test fixtures are valid', () => {
     'Stuhl', 'Person', 'Lautsprecher', 'Kiste', 'Treppe', 'Schwebendes Podest', 'Massives Podest',
     'Rohrrahmen mit Stoff', 'Stützdreieck mit Beschwerung',
   ]);
-  for (const key of ['latte-40x40', 'sperrholz-12', 'steckfuss-rohr-50', 'gummifuss-50', 'betonplatte-400', 'spanngurt-25', 'alurohr-30', 'nessel-bemalt']) {
+  for (const key of ['nadelholz-40x40', 'nadelholz-25x50', 'birch-4', 'birch-12', 'tischlerplatte-28', 'steckfuss-rohr-50', 'gummifuss-50', 'concrete-400', 'spanngurt-25', 'alurohr-30', 'nessel-bemalt']) {
     assert.ok(STARTER_MATERIALS.some(material => material.key === key), key);
   }
   for (const fixture of [WIDE_BRACE, DOOR_LEAF, DOOR_WALL, STAIR, DECK_ROW, CHAIR, panel()]) {
@@ -107,7 +107,7 @@ test('formulas must parse and use known names only', () => {
   const base = panel();
   const withOutline = (width: string | number): PartDefinition => ({
     ...base,
-    bodies: [{ kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0], outline: { shape: 'rect', x: 0, y: 0, width, height: 'H' } }],
+    bodies: [{ kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0], outline: { shape: 'rect', x: 0, y: 0, width, height: 'H' } }],
   });
   assertRejected(withOutline('B +'), 'bodies.0.outline.width', /Zeichen 4/);
   assertRejected(withOutline('breite'), 'bodies.0.outline.width', /unbekannten Namen „breite“/);
@@ -132,7 +132,7 @@ test('a sheet outline may be a circle with formula centre, radius and optional s
   const circle = {
     ...base,
     bodies: [{
-      kind: 'sheet' as const, key: 'platte', material: 'sperrholz-12', plane: 'xy' as const, at: [0, 0, 0] as [number, number, number],
+      kind: 'sheet' as const, key: 'platte', material: 'birch-12', plane: 'xy' as const, at: [0, 0, 0] as [number, number, number],
       outline: { shape: 'circle' as const, cx: 'B / 2', cy: 'H / 2', r: 'B / 4', segments: 32 },
     }],
   };
@@ -142,7 +142,7 @@ test('a sheet outline may be a circle with formula centre, radius and optional s
   const withoutSegments = {
     ...base,
     bodies: [{
-      kind: 'sheet' as const, key: 'platte', material: 'sperrholz-12', plane: 'xy' as const, at: [0, 0, 0] as [number, number, number],
+      kind: 'sheet' as const, key: 'platte', material: 'birch-12', plane: 'xy' as const, at: [0, 0, 0] as [number, number, number],
       outline: { shape: 'circle' as const, cx: 0, cy: 0, r: 200 },
     }],
   };
@@ -152,7 +152,7 @@ test('a sheet outline may be a circle with formula centre, radius and optional s
   assertRejected({
     ...base,
     bodies: [{
-      kind: 'sheet', key: 'platte', material: 'sperrholz-12', plane: 'xy', at: [0, 0, 0],
+      kind: 'sheet', key: 'platte', material: 'birch-12', plane: 'xy', at: [0, 0, 0],
       outline: { shape: 'circle', cx: 0, cy: 0, r: 'radius' },
     }],
   }, 'bodies.0.outline.r', /„radius“/);
@@ -260,17 +260,17 @@ test('formula sites and dependencies cover every element', () => {
   assert.ok(sites.some(site => site.location.join('.') === 'children.0.values.H'));
   assert.ok(sites.some(site => site.location.join('.') === 'bodies.1.repeat.step.2'));
   const dependencies = definitionDependencies(STARTER_DECK);
-  assert.deepEqual([...(dependencies.get('body:platte') ?? [])].sort(), ['B', 'BO', 'H', 'HO', 'T', 'TO']);
-  assert.deepEqual([...(dependencies.get('child:fuss') ?? [])].sort(), ['B', 'BO', 'H', 'HO', 'T', 'TO']);
+  assert.deepEqual([...(dependencies.get('body:platte') ?? [])].sort(), ['B', 'BO', 'H', 'T', 'TO']);
+  assert.deepEqual([...(dependencies.get('child:fuss') ?? [])].sort(), ['B', 'BO', 'H', 'T', 'TO']);
   assert.deepEqual(dependencies.get('derived:fussX'), ['BO', 'B']);
-  assert.deepEqual(dependencies.get('connector:kante-vorn')?.slice().sort(), ['B', 'BO', 'H', 'HO', 'T', 'TO']);
+  assert.deepEqual(dependencies.get('connector:kante-vorn')?.slice().sort(), ['B', 'BO', 'H', 'T', 'TO']);
   assert.ok((definitionDependencies(STARTER_BRACE).get('body:betonplatte') ?? []).includes('ballast'));
   assert.deepEqual(definitionDependencies(STARTER_BRACE).get('hardware:spanngurt-25'), ['ballast']);
 });
 
 test('a context looks materials up by key and parts by id and revision', () => {
   const context = createPartContext(STARTER_LIBRARY);
-  assert.equal(context.material('latte-40x40')?.kind, 'profile');
+  assert.equal(context.material('nadelholz-40x40')?.kind, 'profile');
   assert.equal(context.material('unbekannt'), undefined);
   assert.equal(context.part({ id: STARTER_DECK.id, revision: 1 })?.name, 'Bühnenelement');
   assert.equal(context.part({ id: STARTER_DECK.id, revision: 2 }), undefined);

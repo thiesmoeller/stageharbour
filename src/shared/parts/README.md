@@ -150,6 +150,16 @@ Selecting a sheet body in the Designer opens the face sketcher for drawing, movi
 rectangular, arched and polygonal openings without editing formulas directly. New openings are
 stored as sheet holes and per-opening parameters as decided in [ADR 0011](../../../docs/adr/0011-face-openings-sketcher.md).
 
+## Editable geometry (ADR 0014)
+
+A Bauteil revision may carry an application-owned `geometry` document (`modelGeometry/`): vertices,
+edges, faces, bodies and open contours in part-local millimetres. Direct modelling edits that
+document; `placementOf` / `resolvePart` produce a kernel-free placement mesh, bounds, plan outline
+and insertion point for the Bühnenbild. Formula `bodies` remain for parametric parts. Solidcore is
+the provisional solid kernel behind a worker adapter; the planar edit engine is the current
+implementation until the ADR acceptance check passes in the browser. Storage cutover for existing
+revisions is a separate, explicit decision — this path is additive.
+
 ## Drawing
 
 `buildPartGeometry(resolvedOrPlaced)` returns one indexed `BufferGeometry` and `slots`: one

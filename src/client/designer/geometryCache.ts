@@ -14,8 +14,13 @@ export function hashText(text: string, seed = 0): string {
 }
 
 /** Identity of the geometry a resolved part produces: equal solids and faces give an equal key. */
-export function resolvedGeometryKey(part: Pick<ResolvedPart, 'solids' | 'faces'>): string {
-  const text = JSON.stringify([part.solids, part.faces.map(face => [face.key, face.solid, face.side])]);
+export function resolvedGeometryKey(part: Pick<ResolvedPart, 'solids' | 'faces' | 'placementMesh'>): string {
+  const text = JSON.stringify([
+    part.solids,
+    part.faces.map(face => [face.key, face.solid, face.side]),
+    part.placementMesh?.positions.length,
+    part.placementMesh?.indices.length,
+  ]);
   return `${hashText(text)}:${text.length}`;
 }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { PartBodyKind, PartDefinition, PartMaterial } from '../../shared/parts/definition.js';
 import type { PartSummary } from '../../shared/parts/catalog.js';
+import { usesEditableGeometry, withGeometry, withoutGeometryBodies } from '../../shared/parts/modelGeometry/designerBridge.js';
 import {
   BODY_KIND_LABELS, moveItem, newBody, newConnector, newHardware, removeAt, removeBody,
   type DesignerSelection,
@@ -58,21 +59,48 @@ export function BodyList({ definition, onChange, selection, onSelect, materials,
     const body = newBody(kind, definition, materials);
     onChange({ ...definition, bodies: [...definition.bodies, body] }, { kind: 'body', key: body.key });
   };
+  const geometry = usesEditableGeometry(definition);
+  const geometryBodies = definition.geometry?.bodies ?? [];
   return <div className="designer-body-list" aria-label="Aufbau des Bauteils">
-    <ElementSection title="Körper" testId="designer-bodies" selection={selection} onSelect={onSelect} disabled={disabled}
-      emptyText="Noch kein Körper."
-      rows={definition.bodies.map(body => ({
-        selection: { kind: 'body', key: body.key }, title: body.label || body.key,
-        detail: `${BODY_KIND_LABELS[body.kind]} · ${materialName(body.material)}`,
-        marker: materials.find(material => material.key === body.material)?.color,
-      }))}
-      onMove={(index, delta) => onChange({ ...definition, bodies: moveItem(definition.bodies, index, delta) })}
-      onRemove={index => onChange(removeBody(definition, index))}>
-      <div className="designer-actions">
-        {(['sheet', 'beam', 'box'] as const).map(kind => <button key={kind} type="button" className="quiet" disabled={disabled}
-          onClick={() => addBody(kind)}>+ {BODY_KIND_LABELS[kind]}</button>)}
-      </div>
-    </ElementSection>
+    {geometry ? (
+      <ElementSection title="Körper" testId="designer-bodies" selection={selection} onSelect={onSelect} disabled={disabled}
+        emptyText="Noch kein Körper — Fläche zeichnen und ziehen."
+        rows={geometryBodies.map(body => ({
+          selection: { kind: 'body' as const, key: body.id },
+          title: body.id,
+          detail: body.material ? materialName(body.material) : 'ohne Material',
+          marker: body.material ? materials.find(material => material.key === body.material)?.color : undefined,
+        }))}
+        onMove={(index, delta) => {
+          if (!definition.geometry) return;
+          onChange(withGeometry(definition, {
+            ...definition.geometry,
+            bodies: moveItem(definition.geometry.bodies, index, delta),
+          }));
+        }}
+        onRemove={index => {
+          const removed = geometryBodies[index];
+          if (!removed) return;
+          onChange(withoutGeometryBodies(definition, [removed.id]));
+        }}>
+        <p className="muted">Körper entstehen durch Zeichnen und Drücken/Ziehen. Strg+Ziehen erzeugt einen weiteren Körper.</p>
+      </ElementSection>
+    ) : (
+      <ElementSection title="Körper" testId="designer-bodies" selection={selection} onSelect={onSelect} disabled={disabled}
+        emptyText="Noch kein Körper."
+        rows={definition.bodies.map(body => ({
+          selection: { kind: 'body', key: body.key }, title: body.label || body.key,
+          detail: `${BODY_KIND_LABELS[body.kind]} · ${materialName(body.material)}`,
+          marker: materials.find(material => material.key === body.material)?.color,
+        }))}
+        onMove={(index, delta) => onChange({ ...definition, bodies: moveItem(definition.bodies, index, delta) })}
+        onRemove={index => onChange(removeBody(definition, index))}>
+        <div className="designer-actions">
+          {(['sheet', 'beam', 'box'] as const).map(kind => <button key={kind} type="button" className="quiet" disabled={disabled}
+            onClick={() => addBody(kind)}>+ {BODY_KIND_LABELS[kind]}</button>)}
+        </div>
+      </ElementSection>
+    )}
     <ElementSection title="Unterbauteile" testId="designer-children" selection={selection} onSelect={onSelect} disabled={disabled}
       emptyText="Keine Unterbauteile."
       rows={children.map(child => ({

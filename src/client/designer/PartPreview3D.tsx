@@ -30,8 +30,8 @@ function useSharedPartGeometry(resolved: ResolvedPart): { key: string; geometry:
 }
 
 /** Metres, rounded to 5 cm so that small edits do not re-frame the camera. */
-export function previewBounds(resolved: Pick<ResolvedPart, 'bounds' | 'solids'>): StageBounds {
-  if (!resolved.solids.length) return EMPTY_BOUNDS;
+export function previewBounds(resolved: Pick<ResolvedPart, 'bounds' | 'solids' | 'placementMesh'>): StageBounds {
+  if (!resolved.solids.length && !resolved.placementMesh) return EMPTY_BOUNDS;
   const step = (value: number, round: (value: number) => number) => round(value * MM / 0.05) * 0.05;
   const { min, max } = resolved.bounds;
   return {

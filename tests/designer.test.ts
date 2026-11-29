@@ -7,10 +7,13 @@ import { validateDefinition } from '../src/shared/parts/validate.js';
 import { formulaFromText, previewFormula, previewScope } from '../src/client/designer/formulaPreview.js';
 import { PART_VIEWS, buildPartView, projectPoint, solidSelection, viewDepth } from '../src/client/designer/views.js';
 import {
-  issuesForSelection, moveItem, newBody, newPartDefinition, newVariant, removeBody, removeParameter, selectionOfIssue,
+  deleteSelection, issuesForSelection, moveItem, newBody, newPartDefinition, newVariant, removeBody, removeParameter, selectionOfIssue,
   uniqueKey, updateParameter, withParameterDomain, withParameterType,
 } from '../src/client/designer/draft.js';
 import { SharedGeometryCache, resolvedGeometryKey } from '../src/client/designer/geometryCache.js';
+import { outlineOnPlate, outlinePushThrough } from '../src/client/designer/faceSketchView.js';
+import { addSheetFromOutline } from '../src/shared/parts/directEdit.js';
+import { add, quatAxes, scale } from '../src/shared/parts/math.js';
 
 test('formula fields show the evaluated number in the current variant and defaults', () => {
   const brace = resolvePart(STARTER_BRACE, { variant: 'hoch' }, STARTER_CONTEXT);
@@ -92,7 +95,7 @@ test('a sheet facing the viewer is drawn with its cut-outs; edge connectors beco
   assert.deepEqual(hinge.at, { x: -600, y: -0 });
   assert.deepEqual(hinge.end, { x: -600, y: -2400 });
   const top = buildPartView('top', wall);
-  assert.deepEqual(top.size, { width: 1200, height: 78 });
+  assert.deepEqual(top.size, { width: 1200, height: 83 });
 });
 
 test('solids of child parts select the child; views paint back to front', () => {
@@ -110,17 +113,25 @@ test('solids of child parts select the child; views paint back to front', () => 
   assert.ok(empty.viewBox.width > 0);
 });
 
-test('a new part is a valid definition and new bodies get free keys', () => {
+test('a new part is an empty geometry document and new bodies get free keys', () => {
   const definition = newPartDefinition(randomUUID(), STARTER_MATERIALS);
   const checked = validateDefinition(definition, STARTER_CONTEXT);
   assert.equal(checked.ok, true, checked.issues.map(item => item.message).join('\n'));
+  assert.ok(definition.geometry);
+  assert.equal(definition.bodies.length, 0);
   const resolved = resolvePartConfiguration(definition, {}, STARTER_CONTEXT);
-  assert.equal(resolved.solids.length, 5);
-  assert.equal(resolved.cutList.beams[0]!.count, 4);
-  const body = newBody('sheet', definition, STARTER_MATERIALS);
+  assert.equal(resolved.solids.length, 0);
+  const withSheet = {
+    ...definition,
+    bodies: [{
+      kind: 'sheet' as const, key: 'platte', material: 'birch-12', plane: 'xz' as const, at: [0, 0, 0] as [number, number, number],
+      outline: { shape: 'rect' as const, x: -100, y: -100, width: 200, height: 200 },
+    }],
+  };
+  const body = newBody('sheet', withSheet, STARTER_MATERIALS);
   assert.equal(body.key, 'platte-2');
-  assert.equal(body.material, 'sperrholz-12');
-  assert.equal(newBody('box', definition, STARTER_MATERIALS).material, 'aluminium-koerper');
+  assert.equal(body.material, 'birch-4');
+  assert.equal(newBody('box', withSheet, STARTER_MATERIALS).material, 'aluminium-koerper');
   assert.equal(uniqueKey('bein', ['bein', 'bein-2']), 'bein-3');
 });
 
@@ -141,6 +152,19 @@ test('list helpers move, and parameter edits keep variants consistent', () => {
   assert.equal(toggle.default, 1);
   assert.deepEqual(withParameterDomain(STARTER_BRACE.parameters[1]!, 'values').values, [500]);
   assert.deepEqual(withParameterDomain(STARTER_DECK.parameters[0]!, 'range').range, { min: 1000, max: 2000 });
+});
+
+test('deleteSelection removes the selected bodies without the element list', () => {
+  const both = deleteSelection(STARTER_TABLE, { kind: 'body', key: 'platte' }, ['bein']);
+  assert.ok(both);
+  assert.deepEqual(both.definition.bodies.map(body => body.key), []);
+  assert.deepEqual(both.definition.traits.faces, []);
+  const plate = deleteSelection(STARTER_TABLE, { kind: 'body', key: 'platte' }, []);
+  assert.deepEqual(plate?.definition.bodies.map(body => body.key), ['bein']);
+  assert.deepEqual(plate?.definition.traits.faces, []);
+  const leg = deleteSelection(STARTER_DECK, { kind: 'child', key: 'fuss' }, []);
+  assert.equal(leg?.definition.children?.some(child => child.key === 'fuss'), false);
+  assert.equal(deleteSelection(STARTER_TABLE, undefined, []), undefined);
 });
 
 test('removing a body drops the traits that named it; issues map back to the element', () => {
@@ -178,4 +202,46 @@ test('geometry is shared while used and disposed after it falls out of the idle 
   const table = resolvePart(STARTER_TABLE, {}, STARTER_CONTEXT);
   assert.equal(resolvedGeometryKey(table), resolvedGeometryKey(resolvePart(STARTER_TABLE, {}, STARTER_CONTEXT)));
   assert.notEqual(resolvedGeometryKey(table), resolvedGeometryKey(resolvePart(STARTER_TABLE, { values: { B: 1300 } }, STARTER_CONTEXT)));
+});
+
+test('pushing a polygon outline through the birch cuts a hole only on the active wall variant', () => {
+  const wall = resolvePart(STARTER_WALL, { variant: 'plain' }, STARTER_CONTEXT);
+  const plate = wall.solids.find(solid => solid.id === 'platte');
+  assert.ok(plate && plate.kind === 'sheet');
+  const axes = quatAxes(plate.rotation);
+  const at = (x: number, y: number) => add(plate.origin, add(scale(axes.x, x), scale(axes.y, y)));
+  const drawn = addSheetFromOutline(STARTER_WALL, {
+    points: [at(-80, 400), at(80, 400), at(0, 560)],
+    normal: scale(axes.z, -1),
+  }, 'birch-4');
+  assert.equal(drawn.ok, true);
+  if (!drawn.ok) return;
+  const marked = {
+    ...drawn.definition,
+    bodies: drawn.definition.bodies.map(body => body.key === drawn.key && body.kind === 'sheet' ? { ...body, thickness: 1 } : body),
+  };
+  const resolved = resolvePart(marked, { variant: 'plain' }, STARTER_CONTEXT);
+  const outline = resolved.solids.find(solid => solid.body === drawn.key);
+  assert.ok(outline && outline.kind === 'sheet');
+  if (!outline || outline.kind !== 'sheet') return;
+  const host = outlineOnPlate(resolved, outline);
+  assert.ok(host);
+  assert.ok(host && Math.abs(host.through - 5) < 0.2);
+  const axis = scale(host!.into, -1);
+  assert.equal(outlinePushThrough(marked, resolved, drawn.key, axis, -1, 'plain'), undefined);
+  const cut = outlinePushThrough(marked, resolved, drawn.key, axis, -host!.through, 'plain');
+  assert.equal(cut?.ok, true);
+  if (!cut?.ok) return;
+  assert.equal(cut.definition.bodies.some(body => body.key === drawn.key), false);
+  const plain = resolvePart(cut.definition, { variant: 'plain' }, STARTER_CONTEXT);
+  const opening = plain.solids.find(solid => solid.id === 'platte');
+  assert.ok(opening && opening.kind === 'sheet');
+  if (!opening || opening.kind !== 'sheet') return;
+  assert.equal(opening.holes.length, 1);
+  assert.equal(opening.openings[0]?.shape, 'polygon');
+  const door = resolvePart(cut.definition, { variant: 'doorLeft' }, STARTER_CONTEXT);
+  const doorPlate = door.solids.find(solid => solid.id === 'platte');
+  assert.ok(doorPlate && doorPlate.kind === 'sheet');
+  if (!doorPlate || doorPlate.kind !== 'sheet') return;
+  assert.equal(doorPlate.openings.some(item => item.key === cut.key), false);
 });

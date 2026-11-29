@@ -122,7 +122,7 @@ export const definitionsByRevision = (catalog: LocalCatalog): Map<string, Map<nu
 export const materialsByKey = (catalog: LocalCatalog): Map<string, PartMaterial> =>
   new Map(catalog.materials.map(item => [item.key, item]));
 
-/** Adds what the catalog lacks of the starter library; what exists, including edits, stays as it is. */
+/** Adds missing starter materials/revisions; advances latestRevision when a newer starter ships. */
 export function ensureStarterCatalog(catalog: LocalCatalog, now: Date): LocalCatalog {
   const stamp = now.toISOString();
   const revisions = definitionsByRevision(catalog);
@@ -144,6 +144,14 @@ export function ensureStarterCatalog(catalog: LocalCatalog, now: Date): LocalCat
       });
     }
     next.revisions.push({ partId: definition.id, revision: definition.revision, definition, createdAt: stamp, authorName: null });
+  }
+  for (const { definition, newPart } of plan.parts) {
+    if (newPart) continue;
+    const row = next.parts.find(part => part.id === definition.id);
+    if (row && definition.revision > row.latestRevision) {
+      row.latestRevision = definition.revision;
+      row.updatedAt = stamp;
+    }
   }
   return next;
 }

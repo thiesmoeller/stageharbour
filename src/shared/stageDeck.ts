@@ -19,6 +19,12 @@ export function stageDeckCatalogKey(width: number, depth: number): string | unde
 /** Typical adjustable leg / spindle heights for stage decks (mm). */
 export const STAGE_DECK_LEG_HEIGHTS_MM = [200, 400, 600, 800, 1000, 1200] as const;
 
+/**
+ * Height used when baking Bühnenelement catalog geometry. Placement-scope H shifts the
+ * placement mesh by `(E - DECK_GEOMETRY_BAKE_HEIGHT_MM)` at resolve time (ADR 0015).
+ */
+export const DECK_GEOMETRY_BAKE_HEIGHT_MM = 600;
+
 export const STAGE_DECK_STEP_MM = 500;
 export const STAGE_DECK_TOP_THICKNESS_MM = 80;
 /** Square Steckfuß tube section (GUIL PTA-440: 5 × 5 cm). */

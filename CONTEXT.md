@@ -57,14 +57,14 @@ A user-defined set of set pieces that move and rotate together around the centro
 _Avoid_: Auto-group
 
 **Bauteil** (part):
-A group-defined parametric stage element definition, authored in the **Bühnentechnik-Designer**. It is built from bodies of stock material, imported mesh elements and child parts, and declares parameters, variants, connectors and traits. Every stage element a group places is a placement of a Bauteil. Sheet bodies carry a planar outline: rectangle, circle (tessellated on resolve) or polygon.
+A reusable stage element defined by the group in the **Bühnentechnik-Designer** and placed in a **Bühnenbild**. It can contain several pieces and carry finishes, variants, stock information and connectors.
 _Avoid_: Asset, Element definition (alone)
 
 **Bauteil revision**:
 An immutable saved revision of a Bauteil. Placements reference the part id and revision, so later edits to the part do not change existing Bühnenbilder until the crew updates them explicitly.
 
 **Variante** (variant):
-A named set of parameter values that the group actually owns, for example a 2 × 1 m deck or a 1 × 1 m deck. Dimensions the group does not own are not offered as variants.
+A named size or configuration the group actually owns, for example a 2 × 1 m deck. A Variante may carry its own saved geometry; dimensions the group does not own are not offered as variants.
 
 **Parameter scope**:
 Who sets a parameter of a Bauteil: the variant, the placement, or the Bühnenbild state (for example door open or curtain open).
@@ -80,7 +80,7 @@ _Was_: Panel connection (as the general term)
 A composable capability of a Bauteil, such as walkable surface, finishable faces or stock tracking. A part can combine several traits.
 
 **Stock material**:
-A profile, sheet or hardware item with a weight, named by the bodies of a Bauteil so that cut lists and weight derive from the geometry. Only hardware and ballast are listed by hand.
+A named construction material with an average unit weight (for example Birke, Nadelholz, or concrete such as Gehwegplatten) that bodies of a Bauteil name so weight can be derived. Zuschnitt and cut lists are handled outside this product; only hardware and ballast are listed by hand as stock counts.
 _Avoid_: Material (alone)
 
 **Wall element**:
@@ -119,7 +119,14 @@ Counted, unlabelled stock such as ballast plates or Steckfüße, with a unit and
 _Was_: Ballast stock
 
 **Bühnentechnik-Designer**:
-The workspace page at `#/designer` where a group authors its Bauteile: bodies, child parts, parameters, variants, connectors and traits, with live cut list and weight.
+The workspace where theatre technicians draw and shape Bauteile in 3D and prepare them for placement in a Bühnenbild.
+
+**Editable geometry**:
+The application-owned shape of a Bauteil revision (and optionally of a named Variante): groups, bodies, faces, edges, vertices and supported curves in part-local millimetres. Direct modelling edits this document. For geometry-backed Varianten it is the single source of what the Bühnenbild shows; formula bodies remain only where they name stock materials for weight. It is not a render triangle mesh and not a kernel-native dump.
+_Avoid_: Mesh (alone), B-rep (as the product term), CAD document
+
+**Placement mesh**:
+The indexed triangle mesh, bounds, plan outline and insertion point derived from editable geometry for drawing and placing a geometry-backed Variante in a Bühnenbild without loading the modelling kernel.
 
 **Attribut** (attribute):
 A field of a body or child part in the Bühnentechnik-Designer that the author made dynamic by giving it a formula, such as a height that follows `H` or a copy count that follows `ballast`. Plain drawn geometry has no attributes; the Attribute panel lists only these fields.
@@ -171,7 +178,7 @@ A part of a venue identified as suitable for routing the group's long cables.
 An actual, scene-specific cable path from a labelled start to a labelled destination. It records purpose, cable type, quantity, route length, and handling slack. A cable run may follow a venue cable routing corridor, but the corridor remains guidance rather than a committed run.
 
 **Raised platform**:
-A stage floor area elevated above the venue's reference floor level. Platforms have a build style: floating (thin slab), solid (filled down to the next surface under the centroid), or Bühnenelement (a Bauteil whose variants are the stage-deck modules 2×1 / 2×0,5 / 1×1 / 1×0,5 m; each Steckfuß is a child part attached at a leg socket). Podiums may overlap in plan; Höhe über Fußboden stays absolute, and each Steckfuß lands on the next surface directly under that foot.
+A stage floor area elevated above the venue's reference floor level. Platforms have a build style: floating (thin slab), solid (filled down to the next surface under the centroid), or Bühnenelement. A Bühnenelement podium is one Bühnenbild object whose outline snaps to the 0.5 m stage-deck grid and is covered by tiling catalog modules (2×1 / 2×0,5 / 1×1 / 1×0,5 m only — no free-mm Altbestand size or height). Each tiled module has its own four Steckfüße as count-stocked child Bauteile (corners are not shared). The walkable surface is the union of the module tops. Podiums may overlap in plan; Höhe über Fußboden stays absolute, and each Steckfuß lands on the next surface directly under that foot.
 
 **Performance area**:
 The space used for acting and set placement, which can span the audience floor, stairs, and raised stage surfaces.
