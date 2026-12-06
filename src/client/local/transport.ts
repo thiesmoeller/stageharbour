@@ -107,9 +107,12 @@ function findProduction(snapshot: LocalSnapshot, productionId: string) {
   return row;
 }
 
-function findScene(snapshot: LocalSnapshot, sceneId: string): LocalScene {
+function findScene(snapshot: LocalSnapshot, sceneId: string, revision?: number): LocalScene {
   const row = snapshot.scenes.find(item => item.id === sceneId);
   if (!row) fail(404, 'Bühnenbild nicht verfügbar.');
+  if (revision !== undefined && row.revision !== revision) {
+    fail(409, 'Das Bühnenbild wurde inzwischen geändert. Ihre lokalen Änderungen bleiben erhalten.');
+  }
   return row;
 }
 
@@ -439,15 +442,12 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
       requireWorkspace(snapshot, params.workspaceId!);
       const input = saveLayoutSchema.parse(body);
       const scene = findScene(snapshot, params.sceneId!);
-      if (scene.revision !== input.revision) {
-        fail(409, 'Das Bühnenbild wurde inzwischen geändert. Ihre lokalen Änderungen bleiben erhalten.');
-      }
       const version = findVenueVersion(snapshot, scene.venueVersionId);
       const venue = venueGeometrySchema.parse(version.geometry);
       const layout = layoutSchema.parse(input.layout);
-      const revision = scene.revision + 1;
+      const revision = input.revision + 1;
       await store.mutate(draft => {
-        const row = findScene(draft, params!.sceneId!);
+        const row = findScene(draft, params!.sceneId!, input.revision);
         row.layout = layout;
         row.revision = revision;
       });
@@ -536,7 +536,7 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
           createdAt: new Date().toISOString(),
           geometry,
         });
-        const row = findScene(draft, params!.sceneId!);
+        const row = findScene(draft, params!.sceneId!, scene.revision);
         row.venueVersionId = nextVersionId;
         row.layout = adapted.layout;
         row.revision = revision;
@@ -556,7 +556,7 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
         const diagnostics = applyVenueVersion(scene.layout, venueGeometrySchema.parse(latest.geometry));
         const revision = scene.revision + 1;
         await store.mutate(draft => {
-          const row = findScene(draft, params!.sceneId!);
+          const row = findScene(draft, params!.sceneId!, scene.revision);
           row.venueVersionId = latest.id;
           row.layout = diagnostics.layout;
           row.revision = revision;
@@ -603,7 +603,7 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
           createdAt: new Date().toISOString(),
           geometry,
         });
-        const row = findScene(draft, params!.sceneId!);
+        const row = findScene(draft, params!.sceneId!, scene.revision);
         row.venueVersionId = nextVersionId;
         row.layout = adapted.layout;
         row.revision = revision;
@@ -740,14 +740,14 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
       requireWorkspace(snapshot, params.workspaceId!);
       findVenue(snapshot, params.venueId!);
       const input = publishVenueSchema.parse(body);
-      const latest = latestVenueVersion(snapshot, params.venueId!);
-      if (latest.id !== input.venueVersionId) {
-        fail(409, 'Eine neuere Spielstättenfassung ist vorhanden. Bitte sichern Sie Ihren Entwurf und laden Sie die Spielstätte neu.');
-      }
       const geometry = input.venue.outline
         ? { ...input.venue, ...boundsFromOutline(input.venue.outline) }
         : input.venue;
       await store.mutate(draft => {
+        const latest = latestVenueVersion(draft, params!.venueId!);
+        if (latest.id !== input.venueVersionId) {
+          fail(409, 'Eine neuere Spielstättenfassung ist vorhanden. Bitte sichern Sie Ihren Entwurf und laden Sie die Spielstätte neu.');
+        }
         draft.venueVersions.push({
           id: nextId(),
           venueId: params!.venueId!,
@@ -761,13 +761,13 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
       const snapshot = store.getSnapshot();
       requireWorkspace(snapshot, params.workspaceId!);
       findVenue(snapshot, params.venueId!);
-      const versionIds = new Set(
-        snapshot.venueVersions.filter(row => row.venueId === params!.venueId).map(row => row.id),
-      );
-      if (snapshot.scenes.some(scene => versionIds.has(scene.venueVersionId))) {
-        fail(409, 'Diese Spielstätte wird noch von Produktionen verwendet. Löschen Sie zuerst die zugehörigen Bühnenbilder.');
-      }
       await store.mutate(draft => {
+        const versionIds = new Set(
+          draft.venueVersions.filter(row => row.venueId === params!.venueId).map(row => row.id),
+        );
+        if (draft.scenes.some(scene => versionIds.has(scene.venueVersionId))) {
+          fail(409, 'Diese Spielstätte wird noch von Produktionen verwendet. Löschen Sie zuerst die zugehörigen Bühnenbilder.');
+        }
         draft.venueVersions = draft.venueVersions.filter(row => row.venueId !== params!.venueId);
         draft.venues = draft.venues.filter(row => row.id !== params!.venueId);
       });
@@ -1196,9 +1196,11 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
 
   return {
     async request(path, body?, method?) {
+      await store.refresh?.();
       return handle(path, body, method);
     },
     async upload(path, file) {
+      await store.refresh?.();
       const params = match(pathOnly(path), '/api/workspaces/:workspaceId/assets/files');
       if (!params) fail(501, 'Uploads sind im lokalen Demo-Modus nicht verfügbar.');
       requireWorkspace(store.getSnapshot(), params.workspaceId!);
@@ -1210,6 +1212,7 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
       return { fileId };
     },
     async getBlob(rawPath) {
+      await store.refresh?.();
       // The stage viewer asks for same-origin absolute URLs; the local routes are origin-relative.
       const path = sameOriginPath(rawPath);
       const file = match(pathOnly(path), '/api/workspaces/:workspaceId/assets/files/:fileId');

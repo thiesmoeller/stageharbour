@@ -2,7 +2,7 @@ import { EXAMPLE_CEILING_HEIGHT, newOverheadBox, overheadBoxCorners, type Overhe
 import { trussCorners, trussHangWorld, type Truss } from '../../shared/truss.js';
 import { curtainEndTicks, curtainWavyPoints, type Curtain } from '../../shared/curtains.js';
 import type { VenueGeometry } from '../../shared/layout.js';
-import type { HangPlan } from '../../shared/hangPlan.js';
+import { trussHangKey, type HangPlan } from '../../shared/hangPlan.js';
 import type { PlanDisplayOptions } from '../../shared/planDisplay.js';
 import { defaultPlanDisplay } from '../../shared/planDisplay.js';
 import type { PointerEvent } from 'react';
@@ -20,7 +20,7 @@ export function OverheadMarks({ boxes, selectedIds = [], display = defaultPlanDi
         display.showObjectNames ? box.label : undefined,
         display.showDimensions ? `${box.bottomHeight} mm` : undefined,
       ].filter(Boolean).join(' · ');
-      return <g key={box.id} data-print-layer="overhead" data-print-name={box.label} data-testid={`overhead-box-${box.id}`} className={onPointerDown ? 'draggable-wall' : undefined}
+      return <g key={box.id} data-plan-item={box.id} data-print-layer="overhead" data-print-name={box.label} data-testid={`overhead-box-${box.id}`} className={onPointerDown ? 'draggable-wall' : undefined}
         onPointerDown={onPointerDown ? event => onPointerDown(event, box.id) : undefined}>
         <path d={`${corners.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${-point.y}`).join(' ')} Z`}
           fill={chosen ? '#d9c6a166' : '#d9c6a133'} stroke={chosen ? '#b67c35' : '#8a6a3a'} strokeWidth={chosen ? 3 : 2}
@@ -43,7 +43,7 @@ export function TrussMarks({ trusses, selectedIds = [], drawing, display = defau
   onPointerDown?: (event: PointerEvent<SVGGElement>, id: string) => void;
 }) {
   if (!display.showTrusses && !display.showLightingFixtures && !drawing && !hangPreview) return null;
-  const fixtureHangIds = new Set((hangPlan?.fixtures ?? []).map(fixture => fixture.hangPointId));
+  const fixtureHangIds = new Set((hangPlan?.fixtures ?? []).map(fixture => trussHangKey(fixture.trussId, fixture.hangPointId)));
   return <g aria-label="Traversen" pointerEvents={onPointerDown ? undefined : 'none'}>
     {display.showTrusses && trusses.map(truss => {
       const corners = trussCorners(truss);
@@ -55,7 +55,7 @@ export function TrussMarks({ trusses, selectedIds = [], drawing, display = defau
         display.showObjectNames ? truss.label : undefined,
         display.showDimensions ? `${truss.bottomHeight} mm` : undefined,
       ].filter(Boolean).join(' · ');
-      return <g key={truss.id} data-print-layer="overhead" data-print-name={truss.label} data-testid={`truss-${truss.id}`}
+      return <g key={truss.id} data-plan-item={truss.id} data-print-layer="overhead" data-print-name={truss.label} data-testid={`truss-${truss.id}`}
         data-hang-target={highlighted || undefined}
         className={onPointerDown ? 'draggable-wall' : undefined}
         onPointerDown={onPointerDown ? event => onPointerDown(event, truss.id) : undefined}>
@@ -74,10 +74,10 @@ export function TrussMarks({ trusses, selectedIds = [], drawing, display = defau
       </g>;
     })}
     {display.showLightingFixtures && trusses.flatMap(truss => truss.hangPoints
-      .filter(hang => fixtureHangIds.has(hang.id))
+      .filter(hang => fixtureHangIds.has(trussHangKey(truss.id, hang.id)))
       .map(hang => {
         const point = trussHangWorld(truss, hang);
-        return <rect key={`light-${hang.id}`} data-testid={`lighting-fixture-mark-${hang.id}`}
+        return <rect key={trussHangKey(truss.id, hang.id)} data-testid={`lighting-fixture-mark-${hang.id}`}
           x={point.x - 55} y={-point.y - 55} width="110" height="110"
           fill="#c9a227" stroke="#8a7010" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none" />;
       }))}
@@ -121,7 +121,7 @@ export function CurtainMarks({ curtains, selectedIds = [], drawing, display = de
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
       const half = curtain.length / 2;
-      return <g key={curtain.id} data-print-layer="curtains" data-print-name={curtain.label} data-testid={`curtain-${curtain.id}`} className={onPointerDown ? 'draggable-wall' : undefined}
+      return <g key={curtain.id} data-plan-item={curtain.id} data-print-layer="curtains" data-print-name={curtain.label} data-testid={`curtain-${curtain.id}`} className={onPointerDown ? 'draggable-wall' : undefined}
         onPointerDown={onPointerDown ? event => onPointerDown(event, curtain.id) : undefined}>
         {onPointerDown && <line
           x1={curtain.x - half * cos} y1={-(curtain.y - half * sin)}

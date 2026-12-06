@@ -4,7 +4,7 @@ import { signInToPlans } from '../helpers/plans.js';
 type Point = { id: string; x: number; y: number };
 
 async function openDesigner(page: Page) {
-  await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('button', { name: /Bühnentechnik/ }).click();
+  await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('link', { name: /^Bühnentechnik$/ }).click();
   await expect(page.getByTestId('designer-page')).toBeVisible();
 }
 
@@ -104,7 +104,7 @@ test('designer draws a rectangle, pulls it to height, undoes and saves (editable
   await test.step('save and reload', async () => {
     await expect(page.getByTestId('designer-save')).toBeEnabled();
     await page.getByTestId('designer-save').click();
-    await expect(page).toHaveURL(/#\/designer\/[0-9a-f-]{36}$/);
+    await expect(page).toHaveURL(/#\/next\/designer\/[0-9a-f-]{36}$/);
     await expect(page.getByTestId('designer-status')).toContainText('Revision 1');
     await page.reload();
     await expect(page.getByTestId('designer-title')).toHaveText('Kiste direkt modelliert');
@@ -115,7 +115,7 @@ test('designer draws a rectangle, pulls it to height, undoes and saves (editable
   expect(errors).toEqual([]);
 });
 
-test('designer draws a circle face with the Kreis tool and typed radius', async ({ page }) => {
+test('designer draws a circle, pulls an inset circle outward and pushes it through', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await signInToPlans(page);
@@ -126,6 +126,11 @@ test('designer draws a circle face with the Kreis tool and typed radius', async 
   await page.locator('body').press('c');
   await expect(preview(page)).toHaveAttribute('data-tool', 'circle');
   await expect(page.getByTestId('designer-tool-circle')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('combobox', { name: 'Sprache' }).selectOption('en');
+  await expect(page.getByRole('button', { name: 'Circle', exact: true })).toBeVisible();
+  await expect(page.getByTestId('designer-model-status')).toContainText('Click the centre');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('de');
+  await expect(page.getByTestId('designer-model-status')).toContainText('Mittelpunkt');
   const origin = await pointOnCanvas(page, id => id === 'origin');
   const rim = await pointOnCanvas(page, id => id === 'ground-x');
   await page.mouse.click(origin.x, origin.y);
@@ -138,6 +143,51 @@ test('designer draws a circle face with the Kreis tool and typed radius', async 
     const size = await selectedSize(page);
     return size && [size.x, size.z].sort((a, b) => a - b).join('x');
   }).toBe('800x800');
+
+  const pickFace = () => point(page, id => id.includes(':face:'));
+  await page.locator('body').press('p');
+  let top = await pickFace();
+  await page.mouse.click(top.x, top.y);
+  await page.keyboard.type('60');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => height(page)).toBe(60);
+
+  const topFaces = async () => (JSON.parse(await preview(page).getAttribute('data-handles') ?? '[]') as Point[])
+    .filter(handle => handle.id.includes(':face:')).map(handle => handle.id);
+  await expect.poll(async () => (await topFaces()).length).toBeGreaterThan(2);
+  const oldFaces = await topFaces();
+  top = await point(page, id => id === oldFaces[1]);
+  await page.locator('body').press('c');
+  await page.mouse.click(top.x, top.y);
+  await page.mouse.move(top.x + 36, top.y);
+  await page.mouse.click(top.x + 36, top.y);
+  await page.keyboard.type('120');
+  await page.keyboard.press('Enter');
+  const pickRegion = () => point(page, id => id.includes(':face:') && !oldFaces.includes(id));
+
+  await page.locator('body').press('p');
+  let region = await pickRegion();
+  await page.mouse.click(region.x, region.y);
+  await expect(page.getByTestId('designer-model-status')).toContainText('Positives Maß zieht heraus');
+  await page.mouse.move(region.x, region.y - 22, { steps: 4 });
+  await expect.poll(async () => Number(await page.getByTestId('designer-value-box').getAttribute('placeholder'))).toBeGreaterThan(0);
+  await page.mouse.click(region.x, region.y - 22);
+  await expect.poll(async () => (await height(page)) ?? 0).toBeGreaterThan(60);
+  await page.keyboard.type('90');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => height(page)).toBe(150);
+
+  await page.locator('body').press('Control+z');
+  await expect.poll(() => height(page)).toBe(60);
+  await page.locator('body').press('Control+Shift+z');
+  await expect.poll(() => height(page)).toBe(150);
+  await page.locator('body').press('Control+z');
+  region = await pickRegion();
+  await page.mouse.click(region.x, region.y);
+  await page.keyboard.type('-60');
+  await page.keyboard.press('Enter');
+  await expect.poll(topFaces).not.toContain(region.id);
+  await expect.poll(() => height(page)).toBe(60);
 
   expect(errors).toEqual([]);
 });
@@ -204,9 +254,10 @@ test('designer Ctrl+Drücken/Ziehen adds a new body and leaves the original', as
   await expect(preview(page)).toHaveAttribute('data-tool', 'pushpull');
   const top = await point(page, id => id === 'platte:side:front' || id === 'platte:side:back');
   await page.keyboard.down('Control');
-  await page.mouse.move(top.x, top.y);
+  // The tool picks on release. End the small pointer movement on the thin tabletop face.
+  await page.mouse.move(top.x - 10, top.y - 4);
   await page.mouse.down();
-  await page.mouse.move(top.x + 10, top.y + 4);
+  await page.mouse.move(top.x, top.y);
   await page.mouse.up();
   await page.keyboard.up('Control');
   await expect(page.getByTestId('designer-model-status')).toContainText('Neuer Körper');

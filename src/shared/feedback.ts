@@ -47,6 +47,8 @@ export function feedbackHash(page: z.infer<typeof feedbackPageSchema>): string {
   return `#/${{ bestand: 'bestand', account: 'konto', admin: 'verwaltung', help: 'hilfe' }[page.section]}`;
 }
 
-export function feedbackPageLabel(page: z.infer<typeof feedbackPageSchema>): string {
-  return { plans: 'Bühnenbilder', venues: 'Spielstätten', bestand: 'Bestand', designer: 'Bühnentechnik', account: 'Konto', admin: 'Verwaltung', help: 'Hilfe' }[page.section];
+export function feedbackPageLabel(page: z.infer<typeof feedbackPageSchema>, language: 'en' | 'de' = 'en'): string {
+  const english = { plans: 'Scenes', venues: 'Venues', bestand: 'Inventory', designer: 'Parts library', account: 'Account', admin: 'Administration', help: 'Help' };
+  const german = { plans: 'Bühnenbilder', venues: 'Spielstätten', bestand: 'Bestand', designer: 'Bühnentechnik', account: 'Konto', admin: 'Verwaltung', help: 'Hilfe' };
+  return (language === 'de' ? german : english)[page.section];
 }

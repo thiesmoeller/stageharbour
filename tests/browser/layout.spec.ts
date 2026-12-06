@@ -85,7 +85,7 @@ test('generic objects support multi-selection, groups, clipboard and undo', asyn
   await expect(paste).toBeEnabled();
   await paste.click();
   // The copy follows the pointer until the plan is clicked.
-  await expect(page.locator('.plan-placement-hint')).toContainText('Platzieren');
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toContainText('Platzieren');
   await expect(objects).toHaveCount(4);
   const ghost = objects.nth(2).locator('polygon');
   const before = await ghost.getAttribute('points');
@@ -110,8 +110,8 @@ test('catalog library inserts a non-starter favourite path through the same plac
   await library.click();
   const panel = page.locator('.part-library');
   await expect(panel).toContainText('Wandelement');
-  const table = panel.locator('.library-row').filter({ has: page.getByText('Tisch', { exact: true }) });
-  await table.getByRole('button', { name: 'Einsetzen' }).click();
+  const table = panel.locator('.catalogue-card').filter({ has: page.getByText('Tisch', { exact: true }) });
+  await table.getByRole('button', { name: 'Tisch einsetzen', exact: true }).click();
   await commitObjectPlacement(page, 3500, 3000);
   await expect(page.locator('[data-testid^="object-"][aria-label="Tisch"]')).toBeVisible();
 });

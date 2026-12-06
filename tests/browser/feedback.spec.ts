@@ -121,7 +121,7 @@ test('venue feedback captures the draft and both visible panes without publishin
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInToPlans(page);
-  await page.getByRole('button', { name: /Spielstätten & Bühnen/ }).click();
+  await page.getByRole('link', { name: /^Spielstätten$/ }).click();
   await page.getByRole('button', { name: 'Neue Spielstätte', exact: true }).click();
   await page.getByLabel('Name der Spielstätte').fill('Feedback Spielstätte');
   await page.getByRole('button', { name: 'Spielstätte anlegen', exact: true }).click();

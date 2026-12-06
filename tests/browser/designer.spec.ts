@@ -6,14 +6,14 @@ import { signInToPlans } from '../helpers/plans.js';
 const STARTER_TABLE_ID = '5a17e9a0-0000-4000-8000-000000000005';
 
 async function openDesigner(page: Page) {
-  await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('button', { name: /Bühnentechnik/ }).click();
-  await expect(page).toHaveURL(/#\/designer$/);
+  await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('link', { name: /^Bühnentechnik$/ }).click();
+  await expect(page).toHaveURL(/#\/next\/designer$/);
   await expect(page.getByTestId('designer-page')).toBeVisible();
 }
 
 async function copyStarter(page: Page, name: string) {
   await page.getByTestId('designer-starters').getByRole('button', { name: `${name} als Kopie anlegen` }).click();
-  await expect(page).toHaveURL(/#\/designer\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/#\/next\/designer\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('designer-title')).toHaveText(new RegExp(`^${name} Kopie`));
   return decodeURIComponent(page.url().split('/').pop()!);
 }
@@ -75,7 +75,7 @@ test('designer copies a starter part, edits a parameter live and saves a new rev
   await page.goto('/#/designer/00000000-0000-4000-8000-0000000000ff');
   await expect(page.getByTestId('designer-missing')).toContainText('Bauteil nicht gefunden');
   await page.getByRole('link', { name: 'Zur Bauteilbibliothek' }).click();
-  await expect(page).toHaveURL(/#\/designer$/);
+  await expect(page).toHaveURL(/#\/next\/designer$/);
   await expect(page.getByTestId('designer-empty')).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -139,7 +139,7 @@ test('viewers can open parts in the designer but not change or save them', async
     await expect(viewer.getByTestId('designer-library').getByRole('button', { name: 'Neu', exact: true })).toHaveCount(0);
     await expect(viewer.getByRole('button', { name: /als Kopie anlegen/ })).toHaveCount(0);
     await viewer.getByTestId('designer-starters').getByRole('listitem').filter({ hasText: 'Tisch' }).getByRole('button', { name: 'Öffnen' }).click();
-    await expect(viewer).toHaveURL(new RegExp(`#/designer/${STARTER_TABLE_ID}$`));
+    await expect(viewer).toHaveURL(new RegExp(`#/next/designer/${STARTER_TABLE_ID}$`));
     await expect(viewer.getByTestId('designer-title')).toHaveText('Tisch');
     await viewer.getByTestId('designer-tab-cutlist').click();
     await expect(viewer.getByTestId('designer-cutlist')).toContainText('722 mm');
@@ -148,6 +148,20 @@ test('viewers can open parts in the designer but not change or save them', async
     await expect(viewer.getByTestId('parameter-default-H')).toBeDisabled();
     await expect(viewer.getByTestId('designer-face-sketcher')).toHaveCount(0);
     await expect(viewer.getByTestId('designer-save')).toHaveCount(0);
+
+    await viewer.goto(`/#/next/designer/${STARTER_TABLE_ID}`);
+    const bodies = viewer.getByTestId('designer-bodies').locator('.element-select');
+    await bodies.first().click();
+    const count = await bodies.count();
+    const trigger = viewer.getByRole('button', { name: 'Aktionen', exact: true });
+    await trigger.press('Shift+F10');
+    const context = viewer.getByRole('menu', { name: 'Bauteil-Aktionen' });
+    await expect(context.getByRole('menuitem', { name: 'Bauteil umbenennen' })).toBeDisabled();
+    await expect(context.getByRole('menuitem', { name: 'Löschen', exact: true })).toBeDisabled();
+    await viewer.keyboard.press('Escape');
+    await trigger.press('Delete');
+    await expect(bodies).toHaveCount(count);
+    await expect(viewer.getByTestId('part-name')).toHaveValue('Tisch');
   } finally {
     await setEditorRole('editor');
     await adminContext.close();

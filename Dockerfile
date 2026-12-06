@@ -8,6 +8,9 @@ RUN npm ci
 COPY tsconfig*.json vite.config.ts index.html ./
 COPY src ./src
 COPY assets ./assets
+COPY public ./public
+# The measurement scripts import these fixtures and are included in the build typecheck.
+COPY tests/helpers/database.ts tests/helpers/model.ts ./tests/helpers/
 RUN npm run build
 
 FROM node:24.22.2-bookworm-slim AS runtime

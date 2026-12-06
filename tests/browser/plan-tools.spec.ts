@@ -12,7 +12,7 @@ async function create(page: Page, name: string) {
 }
 
 async function planPoint(page: Page, x: number, y: number) {
-  const svg = page.locator('.plan-canvas > svg');
+  const svg = page.locator('.plan-canvas:visible > svg');
   await svg.scrollIntoViewIfNeeded();
   return svg.evaluate((element, p) => {
     const mapped = new DOMPoint(p.x, -p.y).matrixTransform((element as SVGSVGElement).getScreenCTM()!);
@@ -83,7 +83,7 @@ test('curtain and venue-door open percent are set from the scene inspector', asy
   await clickPlan(page, 1000, 1800);
   await clickPlan(page, 5000, 1800);
   await expect(page.locator('[data-testid^="venue-wall-"]')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Ausschnitt zeichnen', exact: true }).click();
+  await page.locator('.venue-editor .tool-rail').getByRole('button', { name: 'Ausschnitt zeichnen', exact: true }).click();
   const start = await planPoint(page, 1800, 1800);
   const end = await planPoint(page, 3200, 1800);
   await page.mouse.move(start.x, start.y);
@@ -94,7 +94,7 @@ test('curtain and venue-door open percent are set from the scene inspector', asy
   await page.getByLabel(/Ausschnitt 1 hinge/).selectOption('left');
 
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
-  await expect(page.locator('.save-status')).toHaveText('Spielstättenfassung gespeichert');
+  await expect(page.locator('.venue-editor .save-status')).toHaveText('Spielstättenfassung gespeichert');
   await page.locator('.back-button[aria-label="Zur Spielstättenübersicht"]').click();
   await expect(page.getByRole('button', { name: 'Maß hinzufügen', exact: true })).toBeVisible();
 

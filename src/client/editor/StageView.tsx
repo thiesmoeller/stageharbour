@@ -1,3 +1,4 @@
+import { useLocale, type Translate } from '../i18n.js';
 import { editorCommand } from './interactionKeys.js';
 import { DockPortal, EditorDockContext } from './EditorDock.js';
 import { defaultLighting, type StageLightingSettings } from '../../shared/lighting.js';
@@ -8,7 +9,7 @@ import { FixtureControlOverlay } from './FixtureControlOverlay.js';
 import { LightBoardHost } from './LightBoardPanel.js';
 import { createLightBoardLive } from './lightBoardLive.js';
 import { defaultLightBoardState } from '../../shared/lightBoard.js';
-import { lazy, Suspense, useContext, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Layout, VenueGeometry } from '../../shared/layout.js';
 import { stageModel } from '../../shared/transforms.js';
 import { effectiveCurtains } from '../../shared/venueFixtures.js';
@@ -19,6 +20,8 @@ import type { HangPlan } from '../../shared/hangPlan.js';
 
 import type { Asset } from '../../shared/assets.js';
 import type { StageViewPreset as StageCameraView } from '../stage/cameraFraming.js';
+import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
+import { useStageCameraMemory } from '../workbench/stageCameraMemory.js';
 import type { StageEditing } from './StageEditing.js';
 import { useLayoutParts } from './useLayoutParts.js';
 import { layoutSupportOptions, resolveLayoutObjects } from '../../shared/layoutObjects.js';
@@ -27,12 +30,14 @@ const RaumsichtCanvas = lazy(() => import('./RaumsichtCanvas.js'));
 import type { StageCaptureHandle } from './StageCapture.js';
 export type { StageCaptureHandle } from './StageCapture.js';
 
-function facing(normal: { x: number; z: number }) {
-  if (Math.abs(normal.x) >= Math.abs(normal.z)) return normal.x >= 0 ? 'zeigt nach rechts' : 'zeigt nach links';
-  return normal.z <= 0 ? 'zeigt zum Publikum' : 'zeigt von Publikum weg';
+function facing(normal: { x: number; z: number }, t: Translate) {
+  if (Math.abs(normal.x) >= Math.abs(normal.z)) return normal.x >= 0 ? t("faces right", "zeigt nach rechts") : t("faces left", "zeigt nach links");
+  return normal.z <= 0 ? t("faces the audience", "zeigt zum Publikum") : t("faces away from the audience", "zeigt von Publikum weg");
 }
 
-export function StageView({ layout, venue, assets = [], workspaceId = '', onLightingChange, onLightLooksChange, onHangPlanChange, planDisplay = defaultPlanDisplay, onCaptureReady, onFeedbackCaptureReady, initialView, onViewChange, title = 'Raumsicht', captureLightLook = false, captureHouseMaster = 1, ...editing }: {
+const stagePreset = documentSlot<StageCameraView>();
+
+export function StageView({ layout, venue, assets = [], workspaceId = '', onLightingChange, onLightLooksChange, onHangPlanChange, planDisplay = defaultPlanDisplay, onCaptureReady, onFeedbackCaptureReady, initialView, onViewChange, viewportScope, title, viewportAction, captureLightLook = false, captureHouseMaster = 1, ...editing }: {
   layout: Layout; venue: VenueGeometry; assets?: Asset[]; workspaceId?: string;
   onLightingChange?: (value: StageLightingSettings) => void;
   onLightLooksChange?: (patch: LightLooksPatch) => void;
@@ -42,11 +47,14 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
   onFeedbackCaptureReady?: (handle: StageCaptureHandle | null) => void;
   initialView?: StageCameraView;
   onViewChange?: (view: StageCameraView) => void;
+  viewportScope?: string;
   title?: string;
+  viewportAction?: ReactNode;
   /** Preview a saved look for a document without opening or changing the session board. */
   captureLightLook?: boolean;
   captureHouseMaster?: number;
 } & StageEditing) {
+  const { language, t } = useLocale();
   const dock = useContext(EditorDockContext);
   const model = stageModel(layout, venue);
   const catalog = useLayoutParts(workspaceId, layout);
@@ -65,7 +73,10 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
   const hangPlan = venue.hangPlan;
   const lightLooks = layout.lightLooks ?? [];
   const activeLook = lightLooks.find(look => look.id === layout.activeLightLookId) ?? lightLooks[0];
-  const [view, setView] = useState<StageCameraView>(initialView ?? 'orbit');
+  const memory = useDocumentMemory(!!viewportScope);
+  const [view, setView] = useState<StageCameraView>(() => stagePreset.read(memory) ?? initialView ?? 'orbit');
+  const cameraMemory = useStageCameraMemory(viewportScope, view);
+  useEffect(() => { stagePreset.write(memory, view); }, [memory, view]);
   const [selectedFixtureId, setSelectedFixtureId] = useState<string | null>(null);
   const [focusAimMode, setFocusAimMode] = useState(false);
   /** Lichtpult under the canvas — session faders; open + Bühnenlicht → Scheinwerfer lit. */
@@ -124,24 +135,27 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
     gl.clear(gl.COLOR_BUFFER_BIT);
     const err = gl.getError();
     if (err !== gl.NO_ERROR && err !== gl.CONTEXT_LOST_WEBGL) setGlBroken(true);
-    return () => canvas.removeEventListener('webglcontextlost', lost);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', lost);
+      if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    };
   }, []);
   const grundlichtScope = !onLightingChange
-    ? 'Gespeichertes Grundlicht · nur Ansicht.'
+    ? t("Saved base lighting · Read-only.", "Gespeichertes Grundlicht · nur Ansicht.")
     : editing.venueEditable
-      ? 'Spielstätte · Bühnenlicht aus = Konstruktion, an = Theater/Scheinwerfer.'
-      : 'Bühnenbild · Bühnenlicht aus = Konstruktion, an = Theater/Scheinwerfer.';
+      ? t("Venue · Stage lighting switches between construction and theatre lighting.", "Spielstätte · Bühnenlicht aus = Konstruktion, an = Theater/Scheinwerfer.")
+      : t("Scene · Stage lighting switches between construction and theatre lighting.", "Bühnenbild · Bühnenlicht aus = Konstruktion, an = Theater/Scheinwerfer.");
   const selectedFixture = hangPlan?.fixtures.find(fixture => fixture.id === selectedFixtureId);
   return <div className="stage-view" data-testid="stage-view" data-view={view} data-export-aim={exportAim || undefined}>
-    <div className="stage-toolbar"><h3>{title}</h3>
-      <div className="camera-presets" role="group" aria-label="Kamerablick">
-        {([{ id: 'orbit', label: 'Umlaufansicht' }, { id: 'audience', label: 'Publikumssicht' },
-          { id: 'top', label: 'Von oben' }, { id: 'front', label: 'Von vorne' }, { id: 'side', label: 'Von der Seite' },
+    <div className="stage-toolbar"><h3>{title ?? t("3D view", "Raumsicht")}</h3>
+      <div className="camera-presets" role="group" aria-label={t("Camera view", "Kamerablick")}>
+        {([{ id: 'orbit', label: t("Orbit view", "Umlaufansicht") }, { id: 'audience', label: t("Audience view", "Publikumssicht") },
+          { id: 'top', label: t("Top view", "Von oben") }, { id: 'front', label: t("Front view", "Von vorne") }, { id: 'side', label: t("Side view", "Von der Seite") },
         ] as const).map(preset => <button key={preset.id} type="button" className="quiet" aria-label={preset.label} title={preset.label}
           aria-pressed={view === preset.id} onClick={() => chooseView(preset.id)}><ToolIcon name={preset.id} /></button>)}
       </div>
-      <span className="camera-projection">{view === 'top' || view === 'front' || view === 'side' ? 'Parallelprojektion' : 'Perspektive'}</span>
-      <div ref={setToolbarHost} className="stage-toolbar-tools" role="group" aria-label="3D-Werkzeuge" />
+      <span className="camera-projection">{view === 'top' || view === 'front' || view === 'side' ? t("Orthographic", "Parallelprojektion") : t("Perspective", "Perspektive")}</span>
+      <div ref={setToolbarHost} className="stage-toolbar-tools" role="group" aria-label={t("3D tools", "3D-Werkzeuge")} />
       {!exportAim && hasHangFixtures && <button type="button" className="quiet" aria-pressed={boardOpen}
         onClick={() => {
           const next = !boardOpen;
@@ -150,13 +164,13 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
             onLightingChange({ ...lighting, enabled: true });
           }
         }}
-        title="Lichtpult unter der Raumsicht" aria-label="Lichtpult">Lichtpult</button>}
-      {!exportAim && <button type="button" className="quiet renderer-toggle" onClick={() => { setEnhanced(value => !value); chooseView('orbit'); }} title={enhanced ? 'Einfache Darstellung' : 'Erweiterte Darstellung'} aria-label={enhanced ? 'Einfache Darstellung' : 'Erweiterte Darstellung'}><ToolIcon name="settings" /></button>}
+        title={t("Lighting console below the 3D view", "Lichtpult unter der Raumsicht")} aria-label={t("Lighting console", "Lichtpult")}>{t("Lighting console", "Lichtpult")}</button>}
+      {!exportAim && <button type="button" className="quiet renderer-toggle" onClick={() => { setEnhanced(value => !value); chooseView('orbit'); }} title={enhanced ? t("Simple rendering", "Einfache Darstellung") : t("Enhanced rendering", "Erweiterte Darstellung")} aria-label={enhanced ? t("Simple rendering", "Einfache Darstellung") : t("Enhanced rendering", "Erweiterte Darstellung")}><ToolIcon name="settings" /></button>}
+      {viewportAction}
     </div>
     {glBroken && <p className="error" role="alert">
-      3D-Ansicht: WebGL ist in diesem Chrome kaputt (häufig mit <code>--use-angle=vulkan</code>).
-      {' '}Chrome ohne Vulkan-ANGLE starten, z. B. <code>google-chrome-stable --use-angle=gl</code>,
-      oder unter <code>chrome://flags</code> „Vulkan“ / „Default ANGLE Vulkan“ deaktivieren und neu laden.
+      {language === 'en' ? <>The 3D view could not start WebGL. In Chrome, try turning off Vulkan under <code>chrome://flags</code> and reload.</>
+        : <>3D-Ansicht: WebGL konnte nicht gestartet werden. In Chrome Vulkan unter <code>chrome://flags</code> deaktivieren und neu laden.</>}
     </p>}
     <DockPortal panel="lighting">
     {!exportAim && <LightingPanel value={lighting} onChange={onLightingChange} scope={grundlichtScope} />}
@@ -178,7 +192,7 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
     />}
     </DockPortal>
     <span data-testid="stage-mesh-solids" data-count={meshSolidCount} hidden />
-    <Suspense fallback={<p role="status">Raumsicht wird geladen …</p>}><RaumsichtCanvas model={model} layout={layout} venue={venue} resolvedObjects={resolvedObjects} audience={audience} view={view} assets={assets} workspaceId={workspaceId} materials={catalog.materials} lighting={lighting} planDisplay={planDisplay} onCaptureReady={onCaptureReady ?? onFeedbackCaptureReady} aimOnly={exportAim}
+    <Suspense fallback={<p role="status">{t("Loading 3D view…", "Raumsicht wird geladen …")}</p>}><RaumsichtCanvas model={model} layout={layout} venue={venue} resolvedObjects={resolvedObjects} audience={audience} view={view} assets={assets} workspaceId={workspaceId} materials={catalog.materials} lighting={lighting} planDisplay={planDisplay} onCaptureReady={onCaptureReady ?? onFeedbackCaptureReady} aimOnly={exportAim}
       enhanced={!simple}
       selectedFixtureId={boardOpen ? selectedFixtureId : null}
       onFixtureSelect={boardOpen ? id => selectFixture(id) : undefined}
@@ -186,7 +200,7 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
       onHangPlanChange={onHangPlanChange}
       lightBoardLive={lightBoardLive}
       showFixturePools={boardOpen || captureLightLook}
-      toolbarHost={toolbarHost}
+      toolbarHost={toolbarHost} cameraMemory={cameraMemory}
       {...editing} /></Suspense>
     {!exportAim && boardOpen && hasHangFixtures && hangPlan && <LightBoardHost
       hangPlan={hangPlan}
@@ -200,24 +214,24 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
       onHangPlanChange={onHangPlanChange}
     />}
     {!hangLit && boardOpen && hasHangFixtures && !lighting.enabled && <p className="muted light-board-hint">
-      Bühnenlicht aus · nur Ansicht. Scheinwerfer-Vorschau braucht Bearbeitungsrecht für Bühnenlicht.
+      {t("Stage lighting is off. Previewing fixtures requires permission to change the stage lighting.", "Bühnenlicht aus · nur Ansicht. Scheinwerfer-Vorschau braucht Bearbeitungsrecht für Bühnenlicht.")}
     </p>}
     <DockPortal panel="properties"><p className="muted">{audience
-      ? 'Publikumssicht · Blick vom Zuschauer-Blickpunkt der Spielstätte · Mittelklick dreht den Blick · links im Grundriss = links hier · Vorderseite dunkel'
+      ? t("Audience view uses the venue’s audience viewpoint. Use the middle mouse button to look around. Left in the plan is left here. Front faces are dark.", "Publikumssicht · Blick vom Zuschauer-Blickpunkt der Spielstätte · Mittelklick dreht den Blick · links im Grundriss = links hier · Vorderseite dunkel")
       : focusAimMode
-        ? 'Zielpunkt: auf Boden, Wand oder Bühnenobjekt klicken'
+        ? t("Click the floor, a wall, or a stage object to aim.", "Zielpunkt: auf Boden, Wand oder Bühnenobjekt klicken")
         : hasHangFixtures && boardOpen
-          ? 'Lichtpult · Master / Grundlicht / Blackout / Fader · Look laden oder speichern · Ausrichtung am Hang'
-          : 'Vorderseite (Sperrholz, dunkel) · Rückseite (Holzrahmen, hell) · Stützen als Dreieckskörper · Ziehen zum Drehen · links/rechts wie im Grundriss'}</p>
-    {!exportAim && <details className="stage-measurements"><summary>Objektmaße und Ausrichtung</summary>
-    <ul aria-label="Wände in der Raumsicht">{model.walls.map(wall => <li key={wall.id} data-testid={`stage-wall-${wall.id}`}
+          ? t("Lighting console · Master, base lighting, blackout, and faders. Load or save a look, or aim a hung fixture.", "Lichtpult · Master / Grundlicht / Blackout / Fader · Look laden oder speichern · Ausrichtung am Hang")
+          : t("Dark plywood fronts, light wood frame backs, and triangular braces. Drag to orbit. Left and right match the floor plan.", "Vorderseite (Sperrholz, dunkel) · Rückseite (Holzrahmen, hell) · Stützen als Dreieckskörper · Ziehen zum Drehen · links/rechts wie im Grundriss")}</p>
+    {!exportAim && <details className="stage-measurements"><summary>{t("Object dimensions and orientation", "Objektmaße und Ausrichtung")}</summary>
+    <ul aria-label={t("Walls in the 3D view", "Wände in der Raumsicht")}>{model.walls.map(wall => <li key={wall.id} data-testid={`stage-wall-${wall.id}`}
       data-x={wall.center.x} data-y={wall.center.y} data-z={wall.center.z}
       data-height={wall.size.y} data-width={wall.size.x} data-thickness={wall.size.z}
       data-opening-count={wall.openings.length} data-opening-width={wall.openings[0]?.width ?? ''} data-opening-height={wall.openings[0]?.height ?? ''}>
-      {wall.label}: Vorderseite {facing(wall.frontNormal)}</li>)}</ul>
+      {wall.label}: {t("Front", "Vorderseite")} {facing(wall.frontNormal, t)}</li>)}</ul>
     <StageBraceList braces={model.braces} />
     <StagePlaceholderList placeholders={model.placeholders} />
-    <ul aria-label="Bauteile in der Raumsicht">{resolvedObjects.map(item => <li key={item.object.id}
+    <ul aria-label={t("Parts in the 3D view", "Bauteile in der Raumsicht")}>{resolvedObjects.map(item => <li key={item.object.id}
       data-testid={`stage-object-${item.object.id}`}>{item.object.label}: {item.resolved.name}</li>)}</ul>
     {/* DOM probes for StageParts multi-material meshes (drei Html is not reliably queryable in e2e). */}
     <div hidden aria-hidden="true">{resolvedObjects.map(item => {

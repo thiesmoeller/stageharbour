@@ -136,3 +136,25 @@ test('local transport scene DELETE works', async () => {
   assert.deepEqual(result, { ok: true });
   assert.equal(store.getSnapshot().scenes.some(scene => scene.id === LOCAL_SEED_IDS.scene), false);
 });
+
+test('a concurrent scene save is checked against the revision inside the storage transaction', async () => {
+  const store = memoryStore();
+  const original = store.getSnapshot().scenes[0]!;
+  const newer = { ...original.layout, objects: [] };
+  const racingStore: LocalStore = {
+    ...store,
+    async mutate(update) {
+      await store.mutate(draft => {
+        const scene = draft.scenes[0]!;
+        scene.revision++;
+        scene.layout = newer;
+      });
+      return store.mutate(update);
+    },
+  };
+  await assert.rejects(createLocalTransport(racingStore).request(
+    `/api/workspaces/${LOCAL_SEED_IDS.workspace}/scenes/${original.id}/layout`,
+    { revision: original.revision, layout: original.layout }, 'PUT',
+  ), { status: 409 });
+  assert.deepEqual(store.getSnapshot().scenes[0]!.layout, newer);
+});

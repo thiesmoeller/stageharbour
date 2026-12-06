@@ -10,6 +10,7 @@ import {
   type ImportWorkspace, type PartDefinition, type PartMaterial, type PartSummary,
 } from '../src/shared/parts/index.js';
 import { crate, testId } from './helpers/crate.js';
+import { starterPartNames } from '../src/shared/parts/starter/names.js';
 
 const context = (parts: PartDefinition[] = []) => createPartContext({ materials: STARTER_MATERIALS, parts });
 const NOW = new Date('2026-05-06T07:08:09.000Z');
@@ -65,6 +66,20 @@ test('duplicates are named "Kopie", "Kopie 2" … and share nothing with the sou
   assert.deepEqual([copy.id, copy.revision, copy.name], [testId(2), 1, 'Kiste Kopie']);
   copy.parameters[0]!.label = 'Geändert';
   assert.equal(source.parameters[0]!.label, 'Breite');
+});
+
+test('English starter names and copies keep custom catalogue names and geometry', () => {
+  for (const part of STARTER_PARTS) {
+    assert.deepEqual(starterPartNames(part, 'de'), { name: part.name, category: part.category });
+    assert.ok(starterPartNames(part, 'en').name);
+  }
+  const copy = planDuplicatePart(STARTER_TABLE, testId(3), ['Table Copy'], 'en');
+  assert.equal(copy.name, 'Table Copy 2');
+  assert.equal(copy.category, 'Furniture');
+  assert.deepEqual(copy.bodies, STARTER_TABLE.bodies);
+  const renamed = { ...STARTER_TABLE, name: 'Renamed table', category: 'Workshop' };
+  assert.deepEqual(starterPartNames(renamed, 'en'), { name: 'Renamed table', category: 'Workshop' });
+  assert.equal(planDuplicatePart(renamed, testId(4), [], 'en').name, 'Renamed table Copy');
 });
 
 test('materials stay while a part uses them and keep their kind while it does', () => {

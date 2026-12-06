@@ -1,3 +1,4 @@
+import { starterPartNames } from './starter/names.js';
 import type { CatalogIssue, PartDetail, PartRevisionInfo, PartSummary } from './catalog.js';
 import {
   inlineGroup, partRefKey, type PartContext, type PartDefinition, type PartMaterial, type PartRef, type StockMode,
@@ -145,16 +146,17 @@ export const COPY_SUFFIX = 'Kopie';
 const NAME_MAX = 120;
 
 /** `Name Kopie`, then `Name Kopie 2` … while the name is taken. */
-export function duplicateName(name: string, taken: Iterable<string>): string {
+export function duplicateName(name: string, taken: Iterable<string>, suffix = COPY_SUFFIX): string {
   const used = new Set(taken);
   const make = (suffix: string) => `${name.slice(0, NAME_MAX - suffix.length - 1).trimEnd()} ${suffix}`;
-  let candidate = make(COPY_SUFFIX);
-  for (let serial = 2; used.has(candidate); serial++) candidate = make(`${COPY_SUFFIX} ${serial}`);
+  let candidate = make(suffix);
+  for (let serial = 2; used.has(candidate); serial++) candidate = make(`${suffix} ${serial}`);
   return candidate;
 }
 
-export function planDuplicatePart(source: PartDefinition, newId: string, takenNames: Iterable<string>): PartDefinition {
-  return { ...structuredClone(source), id: newId, revision: 1, name: duplicateName(source.name, takenNames) };
+export function planDuplicatePart(source: PartDefinition, newId: string, takenNames: Iterable<string>, language: 'en' | 'de' = 'de'): PartDefinition {
+  const { name, category } = starterPartNames(source, language);
+  return { ...structuredClone(source), id: newId, revision: 1, category, name: duplicateName(name, takenNames, language === 'en' ? 'Copy' : COPY_SUFFIX) };
 }
 
 export function partsUsingMaterial(key: string, definitions: readonly PartDefinition[]): PartDefinition[] {

@@ -1,3 +1,4 @@
+import { useLocale } from '../i18n.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { LayoutObject, PartFaceFinish } from '../../shared/layout.js';
 import type { ResolvedLayoutObject } from '../../shared/layoutObjects.js';
@@ -52,10 +53,11 @@ function PartFaceEditor({ id, label, value, height, onChange }: {
 }
 
 function ParameterField({ parameter, value }: { parameter: PartParameter; value: number }) {
+  const { t } = useLocale();
   const id = `part-parameter-${parameter.key}`;
   if (parameter.type === 'toggle') {
     return <div><label htmlFor={id}>{parameter.label}</label><select id={id} name={`parameter:${parameter.key}`} defaultValue={value}>
-      <option value={0}>Aus</option><option value={1}>Ein</option>
+      <option value={0}>{t("Off", "Aus")}</option><option value={1}>{t("On", "Ein")}</option>
     </select></div>;
   }
   if (parameter.values?.length) {
@@ -83,6 +85,7 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
   onPendingChange?: (pending: boolean) => void;
 }) {
   const { object, definition, resolved } = item;
+  const { t } = useLocale();
   const { pending, resetKey, markPending, clearPending, discard, formProps } = usePendingApplyForm(onPendingChange);
   const [variantKey, setVariantKey] = useState(object.variant ?? '');
   useEffect(() => { setVariantKey(object.variant ?? ''); }, [object.id, object.variant, resetKey]);
@@ -141,48 +144,48 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
     });
   }
   return <aside className="wall-inspector">
-    <h3>Bauteil</h3>
+    <h3>{t("Part", "Bauteil")}</h3>
     <p className="muted">{definition.name} · Revision {object.part.revision}{summary ? ` · ${summary.category}` : ''}</p>
     {latestRevision && latestRevision > object.part.revision && !readOnly && <p className="warning">
-      Revision {latestRevision} ist verfügbar. <button type="button" className="quiet" onClick={onUpdateRevision}>Revision aktualisieren</button>
+      {t(`Revision ${latestRevision} is available.`, `Revision ${latestRevision} ist verfügbar.`)} <button type="button" className="quiet" onClick={onUpdateRevision}>{t("Update revision", "Revision aktualisieren")}</button>
     </p>}
     <form key={`${JSON.stringify(object)}:${resetKey}`} onSubmit={submit} {...formProps}><fieldset disabled={readOnly}>
-      <label htmlFor="part-label">Bezeichnung</label>
+      <label htmlFor="part-label">{t("Label", "Bezeichnung")}</label>
       <input id="part-label" name="label" defaultValue={object.label} maxLength={120} required />
       {!!definition.variants?.length && <>
-        <label htmlFor="part-variant">Variante</label>
+        <label htmlFor="part-variant">{t("Variant", "Variante")}</label>
         <select id="part-variant" name="variant" value={variantKey} onChange={event => setVariantKey(event.target.value)}>
-          {!object.variant && <option value="">Standard</option>}
+          {!object.variant && <option value="">{t("Default", "Standard")}</option>}
           {definition.variants.map(variant => <option key={variant.key} value={variant.key}>{variant.label}</option>)}
         </select>
       </>}
       <div className="numeric-fields">
         <div><label htmlFor="part-x">X (mm)</label><input id="part-x" name="x" type="number" step="any" defaultValue={object.x} required /></div>
         <div><label htmlFor="part-y">Y (mm)</label><input id="part-y" name="y" type="number" step="any" defaultValue={object.y} required /></div>
-        <div><label htmlFor="part-rotation">Drehung (°)</label><input id="part-rotation" name="rotation" type="number" step="any" min={-360} max={360} defaultValue={object.rotation} required /></div>
+        <div><label htmlFor="part-rotation">{t("Rotation (°)", "Drehung (°)")}</label><input id="part-rotation" name="rotation" type="number" step="any" min={-360} max={360} defaultValue={object.rotation} required /></div>
       </div>
-      {parameters.length > 0 && <details open><summary>Parameter und Zustand</summary><div className="numeric-fields">
+      {parameters.length > 0 && <details open><summary>{t("Parameters and state", "Parameter und Zustand")}</summary><div className="numeric-fields">
         {parameters.map(parameter => <ParameterField key={parameter.key} parameter={parameter} value={resolved.values[parameter.key] ?? parameter.default} />)}
       </div></details>}
-      <label htmlFor="part-support">Auflage</label>
+      <label htmlFor="part-support">{t("Support", "Auflage")}</label>
       <select id="part-support" name="support" defaultValue={object.support ?? ''}>
-        <option value="">Zuschauerboden / automatisch</option>
+        <option value="">{t("Audience floor / automatic", "Zuschauerboden / automatisch")}</option>
         {supports.filter(option => option.id !== object.id).map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
-      <label htmlFor="part-stock">Bestandsstück</label>
+      <label htmlFor="part-stock">{t("Stock item", "Bestandsstück")}</label>
       <select id="part-stock" name="stockItemId" defaultValue={object.stockItemId ?? ''}>
-        <option value="">Kein Bestandsstück</option>
+        <option value="">{t("No stock item", "Kein Bestandsstück")}</option>
         {stockOptions.map(stock => <option key={stock.id} value={stock.id} disabled={stock.id !== object.stockItemId
           && (!stock.usable || assignedElsewhere.has(stock.id))}>
-          {stock.label}{stock.usable ? '' : ' · nicht verwendbar'}{assignedElsewhere.has(stock.id) ? ' · schon zugeordnet' : ''}
+          {stock.label}{stock.usable ? '' : t(" · unavailable", " · nicht verwendbar")}{assignedElsewhere.has(stock.id) ? t(" · already assigned", " · schon zugeordnet") : ''}
         </option>)}
       </select>
       {stockWarnings.length > 0 && <ul className="warning" data-testid="part-stock-warnings">
         {stockWarnings.map(message => <li key={message}>{message}</li>)}
       </ul>}
-      <label htmlFor="part-assembly">Montagenummer</label>
+      <label htmlFor="part-assembly">{t("Assembly number", "Montagenummer")}</label>
       <input id="part-assembly" name="assemblyNumber" type="number" min={1} max={250} defaultValue={object.assemblyNumber ?? ''} />
-      {faces.length > 0 && <details><summary>Oberflächen</summary>
+      {faces.length > 0 && <details><summary>{t("Surfaces", "Oberflächen")}</summary>
         {faces.map(face => <PartFaceEditor key={face.key} id={`part-finish-${face.key}`} label={face.label}
           value={finishes[face.key]} height={resolved.height}
           onChange={finish => {
@@ -195,11 +198,11 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
             });
           }} />)}
       </details>}
-      {!readOnly && <div className="form-actions"><button type="submit">Übernehmen</button>
-        {pending && <button type="button" className="quiet" onClick={discardAll}>Verwerfen</button>}
+      {!readOnly && <div className="form-actions"><button type="submit">{t("Apply", "Übernehmen")}</button>
+        {pending && <button type="button" className="quiet" onClick={discardAll}>{t("Discard", "Verwerfen")}</button>}
         <button type="button" className="quiet" onClick={() => void confirmDiscardPending(pending).then(ok => {
           if (ok) onRemove();
-        })}>Bauteil löschen</button></div>}
+        })}>{t("Delete part", "Bauteil löschen")}</button></div>}
     </fieldset></form>
     {resolved.issues.length > 0 && <ul className="warning">{resolved.issues.map(issue => <li key={`${issue.code}-${issue.message}`}>{issue.message}</li>)}</ul>}
   </aside>;

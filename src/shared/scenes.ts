@@ -170,7 +170,6 @@ export function remountRigging(layout: Layout, nextId: () => string): Layout {
   return { ...layout, riggingSetupId: nextId() };
 }
 
-export function copiedSceneName(name: string) {
-  const suffix = ' (Kopie)';
+export function copiedSceneName(name: string, suffix = ' (Kopie)') {
   return `${name.slice(0, Math.max(1, 120 - suffix.length))}${suffix}`;
 }

@@ -42,6 +42,14 @@ A named, frozen record of a design and its venue information corresponding to an
 A location where the theatre group stages a performance, with its own physical layout and constraints; it does not own the group's set elements or stock.
 _Avoid_: Location
 
+**Hallenschale** (venue shell):
+The editable geometry of the hall fabric (fixed walls, curved runs, openings cut into that fabric) stored on a venue version. Authored with the same direct-modelling tools as a Bauteil; it is not a library Bauteil and not placed in a Bühnenbild.
+_Avoid_: Venue mesh, hall Bauteil, coded wall list (as the lasting product term)
+
+**Venue fitting**:
+A catalog Bauteil placed in the Spielstätte (chair, table, podium module, …) rather than drawn into the Hallenschale. Same Bauteil library as scenic stock; placement lives on the venue version.
+_Avoid_: Soft goods (alone), hall prop
+
 **Report template**:
 A reusable construction-sheet layout (plan crops and camera views on paper) that belongs to a **venue**. Every play adapted to that venue shares the same templates; only the stage design content changes per stage layout.
 _Avoid_: Stage layout template (that is a set-design starting point)
@@ -119,7 +127,7 @@ Counted, unlabelled stock such as ballast plates or Steckfüße, with a unit and
 _Was_: Ballast stock
 
 **Bühnentechnik-Designer**:
-The workspace where theatre technicians draw and shape Bauteile in 3D and prepare them for placement in a Bühnenbild.
+The workspace where theatre technicians draw and shape Bauteile in 3D and prepare them for placement in a Bühnenbild. The same modelling tools author the Spielstätte **Hallenschale**.
 
 **Editable geometry**:
 The application-owned shape of a Bauteil revision (and optionally of a named Variante): groups, bodies, faces, edges, vertices and supported curves in part-local millimetres. Direct modelling edits this document. For geometry-backed Varianten it is the single source of what the Bühnenbild shows; formula bodies remain only where they name stock materials for weight. It is not a render triangle mesh and not a kernel-native dump.

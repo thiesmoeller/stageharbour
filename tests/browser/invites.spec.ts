@@ -14,7 +14,7 @@ test('administrator invites an editor who joins without a password and opens the
   await page.getByLabel('Passwort', { exact: true }).fill(testAdministrator.password);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Beispiel-Theatergruppe' })).toBeVisible();
-  await page.getByRole('button', { name: /Verwaltung/ }).click();
+  await page.getByRole('link', { name: /^Verwaltung$/ }).click();
   await page.getByLabel('Name', { exact: true }).fill(editor.name);
   await page.getByLabel('E-Mail-Adresse').fill(editor.email);
   await page.getByLabel('Berechtigung', { exact: true }).selectOption('editor');
@@ -28,9 +28,9 @@ test('administrator invites an editor who joins without a password and opens the
   await expect(page.getByRole('heading', { name: 'Einladung annehmen' })).toBeVisible();
   await page.getByRole('button', { name: 'Arbeitsbereich öffnen' }).click();
   await expect(page.getByRole('heading', { name: 'Beispiel-Theatergruppe' })).toBeVisible();
-  await expect(page.getByText('Angemeldet als Editorin Beispiel')).toBeVisible();
+  await expect(page.getByText(/Angemeldet als Editorin Beispiel/)).toBeVisible();
   await expect(page.getByText('Bearbeitung', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Verwaltung/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Verwaltung$/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Mitglieder' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

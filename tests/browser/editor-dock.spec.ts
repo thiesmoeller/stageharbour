@@ -9,6 +9,7 @@ test('single canvas and dock preserve working space, drafts and preferences', as
   await signInToPlans(page);
   await createProduction(page, { productionName: 'Dock workspace', venueName: 'Dock venue', sceneName: 'Dock stage' });
   const canvas = page.getByRole('img', { name: 'Grundriss der Spielstätte', exact: true });
+  await page.getByRole('button', { name: 'Seitenleiste schließen' }).click();
   await expect(page.locator('.editor-dock')).toBeHidden();
   await page.setViewportSize({ width: 1366, height: 768 });
   const full = (await canvas.boundingBox())!;
@@ -41,8 +42,8 @@ test('single canvas and dock preserve working space, drafts and preferences', as
   await page.screenshot({ path: 'test-results/editor-dock-plan.png' });
   await page.getByRole('button', { name: 'Bibliothek', exact: true }).click();
   await page.getByRole('button', { name: 'Seitenleiste anheften' }).click();
-  await library.locator('.library-row').filter({ hasText: 'Wandelement' }).first().getByRole('button', { name: 'Einsetzen' }).click();
-  await expect(page.locator('.plan-placement-hint')).toBeVisible();
+  await library.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true }).click();
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toBeVisible();
   await expect(library).toBeVisible();
   await page.getByRole('button', { name: 'Zur Übersicht' }).focus();
   await page.keyboard.press('Escape');
@@ -109,13 +110,15 @@ test('venue uses the same menus and dock in normal, fullscreen and narrow layout
   await expect(page.locator('.venue-document-heading')).toBeVisible();
   const canvas = page.getByRole('img', { name: 'Umriss der Spielstätte', exact: true });
   await expect(canvas).toBeVisible();
-  await expect(page.locator('.editor-dock')).toBeHidden();
-  await expect(page.locator('.lease-banner')).toBeHidden();
+  await page.getByRole('button', { name: 'Seitenleiste schließen' }).click();
+  await expect(page.locator('.venue-editor .editor-dock')).toBeHidden();
+  await expect(page.locator('.venue-editor .lease-banner')).toBeHidden();
   await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(768 * .84);
+  const inspector = page.locator('.venue-editor .wall-inspector');
   await page.getByRole('button', { name: 'Eigenschaften', exact: true }).click();
-  await expect(page.locator('.wall-inspector')).toBeVisible();
+  await expect(inspector).toBeVisible();
   await page.getByRole('button', { name: 'Bibliothek', exact: true }).click();
-  await expect(page.locator('.wall-inspector')).toBeHidden();
+  await expect(inspector).toBeHidden();
   await expect(page.getByRole('button', { name: 'Wandtyp anlegen' })).toBeVisible();
   await page.getByRole('button', { name: 'Vollbild', exact: true }).click();
   await expect(page.locator('.editor-local-menubar')).toBeVisible();

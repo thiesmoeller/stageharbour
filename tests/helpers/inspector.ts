@@ -37,7 +37,7 @@ export async function commitWallPlacement(
   _testId = 'placing-wall',
   { bypassSnap = false }: { bypassSnap?: boolean } = {},
 ) {
-  await expect(page.locator('.plan-placement-hint')).toBeVisible();
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toBeVisible();
   await page.locator('.plan-canvas > svg').scrollIntoViewIfNeeded();
   const screen = await page.locator('.plan-canvas > svg').evaluate((svg, point) => {
     const ctm = (svg as SVGSVGElement).getScreenCTM();
@@ -48,7 +48,7 @@ export async function commitWallPlacement(
   if (bypassSnap) await page.keyboard.down('Alt');
   await page.mouse.click(screen.x, screen.y);
   if (bypassSnap) await page.keyboard.up('Alt');
-  await expect(page.locator('.plan-placement-hint')).toHaveCount(0);
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toHaveCount(0);
 }
 
 export const commitObjectPlacement = (

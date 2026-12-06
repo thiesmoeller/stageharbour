@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import { useLocale } from '../i18n.js';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import { z } from 'zod';
 import { ApiError, request } from '../api.js';
 import { askPrompt } from '../ConfirmDialog.js';
-import { listStockItems } from '../partsApi.js';
-import type { StockItem } from '../../shared/parts/catalog.js';
+import { listStockCounts, listStockItems } from '../partsApi.js';
+import type { PartSummary, StockItem } from '../../shared/parts/catalog.js';
 import { STARTER_PART_IDS } from '../../shared/parts/starter/index.js';
 import { supportingSurfaces } from '../../shared/levels.js';
-import { execute, history, redo, undo, type History } from '../../shared/history.js';
+import { history, redo, undo } from '../../shared/history.js';
 import type { Asset } from '../../shared/assets.js';
-import type { Layout, LayoutObject, Scene, VenueGeometry } from '../../shared/layout.js';
+import { layoutObjectSchema, renameSceneSchema, type Layout, type LayoutObject, type Scene, type VenueGeometry } from '../../shared/layout.js';
 import { newPlaceholder } from '../../shared/placeholders.js';
 import { layoutSupportOptions, resolveLayoutObjectDetails, type ResolvedLayoutObject } from '../../shared/layoutObjects.js';
-import { resolvedObjectOverlapWarnings, overlappingResolvedObjectIds } from '../../shared/overlap.js';
-import { resolvedKeepClearWarnings } from '../../shared/keepClear.js';
-import { resolvedOverheadClearance } from '../../shared/overhead.js';
+import { overlappingResolvedObjectIds } from '../../shared/overlap.js';
 import { SNAP_NOTICE, planRotationAt, snapStatusText, type SnapGuide } from '../../shared/snapping.js';
 import { selectionPivot } from '../../shared/editing.js';
 import { objectSnapShapes, transformLayoutGesture, type GestureConnection, type TransformOperation } from '../../shared/plannerTransforms.js';
@@ -22,8 +21,21 @@ import { clipboardPivot, copySelection, cutSelection, pasteClipboard, removeSele
 import { canFormGroup, formGroup, groupContaining, ungroup } from '../../shared/groups.js';
 import { membersInBounds, normalizeBounds } from '../../shared/selection.js';
 import { defaultPlanDisplay, type PlanDisplayOptions } from '../../shared/planDisplay.js';
-import { Autosave, SaveConflict } from './autosave.js';
-import { EditorDock, EditorDockContext, useEditorDock } from './EditorDock.js';
+import { useStageDocument } from '../workbench/stageDocument.js';
+import { ObjectList } from '../workbench/ObjectList.js';
+import { inventoryOf, sceneLists } from '../../shared/partLists.js';
+import { SpatialFocusRestore, SpatialSplitOptions, SpatialViewportToggle, SpatialViewOptions, useSpatialPresentation, useSpatialSplit } from '../workbench/SpatialPresentation.js';
+import { projectSceneIssues } from '../workbench/sceneIssues.js';
+import { SceneIssueList } from '../workbench/SceneIssueList.js';
+import { previewPartPlacement } from '../workbench/placement.js';
+import { isTypingTarget, modalOwnsKeyboard } from '../keyboard.js';
+import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
+import { useDocumentTab } from '../workbench/DocumentTabs.js';
+import { CommandButton, CommandPalette } from '../workbench/CommandPalette.js';
+import { dispatchCommand, historyCommands, type WorkbenchCommand } from '../workbench/commands.js';
+import { CommandContextMenu, useCommandContextMenu } from '../workbench/CommandContextMenu.js';
+import { workbenchEditShortcut } from './interactionKeys.js';
+import { EditorDock, EditorDockContext, readWorkspacePreference, useEditorDock, writeWorkspacePreference } from './EditorDock.js';
 import { EditorMenu } from './EditorMenu.js';
 import { EditorMenuBar } from './EditorMenuBar.js';
 import { PlanDisplayToggles } from './PlanDisplayToggles.js';
@@ -31,6 +43,8 @@ import { PlanObjects, PlanVenue } from './PlanDrawingLayers.js';
 import { PlaceholderLayer } from './PlaceholderLayer.js';
 import { RequisitenPanel, useWorkspaceAssets } from './RequisitenPanel.js';
 import { GroupInspector } from './GroupInspector.js';
+import { InsertionCatalogue, insertChoices, type InsertChoice } from '../workbench/InsertionCatalogue.js';
+import { StockBatchPanel } from '../workbench/StockBatchPanel.js';
 import { PartInspector } from './PartInspector.js';
 import { StageView } from './StageView.js';
 import { InfrastructureMarks, VenuePanel } from './VenuePanel.js';
@@ -42,7 +56,8 @@ import { AlignmentGuides, CentrelineMark, SnapToggle } from './SnapGuides.js';
 import { RotationHandle } from './RotationHandle.js';
 import { navigatePlan } from './planNavigation.js';
 import { useViewportWheel } from './viewportWheel.js';
-import { canvasModeForWidth, useNarrowEditor } from './useNarrowEditor.js';
+import { useEditorMediaQuery, useNarrowEditor } from './useNarrowEditor.js';
+import { SpatialPreferenceScope } from '../workbench/spatialPreferenceScope.js';
 import type { StageEditing } from './StageEditing.js';
 import { localCapabilities } from '../local/mode.js';
 import { scopedStorageKey } from '../local/storageScope.js';
@@ -66,16 +81,24 @@ import { captureWorkView } from '../feedback/capture.js';
 import { recordFeedbackActivity } from '../feedback/activity.js';
 import type { StageCaptureHandle } from './StageCapture.js';
 
-const statusText = {
-  saved: 'Gespeichert',
-  pending: 'Änderungen ausstehend …',
-  saving: 'Speichert …',
-  failed: 'Speichern fehlgeschlagen',
-  conflict: 'Neuere Fassung vorhanden',
+const saveLabels = {
+  saved: ['Saved', 'Gespeichert'],
+  pending: ['Changes pending…', 'Änderungen ausstehend …'],
+  saving: ['Saving…', 'Speichert …'],
+  failed: ['Save failed', 'Speichern fehlgeschlagen'],
+  conflict: ['A newer revision is available', 'Neuere Fassung vorhanden'],
 } as const;
 
-type InsertChoice = { partId: string; revision: number; label: string; variant?: string };
 type ViewMode = 'plan' | 'stage' | 'split';
+const SCENE_TASKS = ['Bühnenbild', 'Technik', 'Licht', 'Bestand', 'Prüfung'] as const;
+type SceneTask = typeof SCENE_TASKS[number];
+const PLACEMENT_KEYS = new Map([
+  ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
+  ['ArrowUp', { x: 0, y: 1 }], ['ArrowDown', { x: 0, y: -1 }],
+]);
+const sceneViewport = documentSlot<{
+  mode: ViewMode; task: SceneTask; zoom: number; pan: { x: number; y: number }; snap: boolean; display: PlanDisplayOptions;
+}>();
 type Member = { kind: 'object'; id: string };
 /** One pointer gesture in the plan: the layout it began from, what moves, and the latest snapped result. */
 type PlanGesture = {
@@ -100,8 +123,11 @@ type ObjectPlacement = {
 };
 
 const PLAN_MARGIN_MM = 700;
+const CATALOGUE_DRAG_TYPE = 'application/x-stageharbour-bauteil';
 const VIEW_PREFERENCE = scopedStorageKey('stage-planner.editor.view');
 const VIEW_LABELS: Record<ViewMode, string> = { plan: 'Grundriss', stage: 'Raumsicht', split: 'Geteilt' };
+const ENGLISH_VIEWS: Record<ViewMode, string> = { plan: 'Floor plan', stage: '3D view', split: 'Split view' };
+const ENGLISH_TASKS: Record<SceneTask, string> = { Bühnenbild: 'Stage layout', Technik: 'Technical', Licht: 'Lighting', Bestand: 'Inventory', Prüfung: 'Review' };
 const CATEGORY_ORDER = ['Wände', 'Stützen', 'Podeste', 'Möbel', 'Requisite', 'Darsteller', 'Technik'];
 const CATEGORY_ICONS: Record<string, Parameters<typeof ToolIcon>[0]['name']> = {
   Wände: 'wall', Stützen: 'brace', Podeste: 'platform', Möbel: 'table', Requisite: 'box', Darsteller: 'person', Technik: 'speaker',
@@ -149,24 +175,32 @@ function uniqueRefs(layout: Layout) {
   return [...new Map(layout.objects.map(object => [`${object.part.id}@${object.part.revision}`, object.part])).values()];
 }
 
-export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, canRename = false, onClose, onDirty, onRequestEditing }: {
+export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, canRename = false, onClose, onDirty, onSaved, onRequestEditing, workbench = false }: {
   initial: Scene;
   workspaceId: string;
   readOnly: boolean;
   canRename?: boolean;
   onClose: () => void;
   onDirty: (value: boolean) => void;
+  onSaved: (sceneId: string) => void;
   onRequestEditing?: () => void;
+  workbench?: boolean;
 }) {
-  const [state, setState] = useState<History<Layout>>(() => history(initial.layout));
+  const { t } = useLocale();
+  const { state, setState, selectedIds, setSelectedIds, saver, saveState, transact } = useStageDocument(workspaceId, initial, workbench);
+  const memory = useDocumentMemory(workbench);
+  const rememberedView = sceneViewport.read(memory);
   const [preview, setPreview] = useState<Layout>();
   const shown = preview ?? state.present;
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [clipboard, setClipboard] = useState<LayoutClipboard>();
   const [insertChoice, setInsertChoice] = useState<InsertChoice>();
   const [requisite, setRequisite] = useState<Asset>();
   const workspaceAssets = useWorkspaceAssets(workspaceId);
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
+  const [stockStatus, setStockStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [stockCounts, setStockCounts] = useState<Awaited<ReturnType<typeof listStockCounts>>>();
+  const [stockAttempt, setStockAttempt] = useState(0);
+  const [stageFrame, setStageFrame] = useState(0);
   const [sceneName, setSceneName] = useState(initial.name);
   const [venue, setVenue] = useState<VenueGeometry>(initial.venue);
   const [venueName, setVenueName] = useState(initial.venueName);
@@ -175,22 +209,41 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   const [venueOpen, setVenueOpen] = useState(false);
   const [venueDirty, setVenueDirty] = useState(false);
   const [exportsOpen, setExportsOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>(savedView);
-  const [viewShare, setViewShare] = useState(55);
+  const [viewMode, setViewMode] = useState<ViewMode>(() => workbench ? rememberedView?.mode ?? 'plan' : savedView());
+  const presentation = useSpatialPresentation(workbench, 'scene');
+  const { focused } = presentation;
+  const wideEditor = useEditorMediaQuery('(min-width: 1440px) and (min-height: 640px)');
+  const spatialScope = useContext(SpatialPreferenceScope);
+  const sideLibraryKey = `workbench-v3.${spatialScope}.scene.side-library-v1`;
+  const [libraryBesideViewport, setLibraryBesideViewport] = useState(() => workbench && readWorkspacePreference(sideLibraryKey) === 'open');
+  const sideLibraryOpen = workbench && wideEditor && libraryBesideViewport;
+  const [issuesOpen, setIssuesOpen] = useState(() => rememberedView?.task === 'Prüfung');
+  const [objectListOpen, setObjectListOpen] = useState(false);
+  const objectListToggle = useRef<HTMLButtonElement>(null);
+  const [task, setTask] = useState(() => rememberedView?.task ?? 'Bühnenbild');
+  const [stageVisited, setStageVisited] = useState(false);
+  const split = useSpatialSplit(workbench, 'scene');
   const narrowEditor = useNarrowEditor();
-  const view = canvasModeForWidth(viewMode, narrowEditor);
-  const setView = setViewMode;
-  useEffect(() => { try { window.localStorage.setItem(VIEW_PREFERENCE, viewMode); } catch { /* private mode */ } }, [viewMode]);
-  const [snapEnabled, setSnapEnabled] = useState(true);
+  const view = split.view(viewMode, narrowEditor);
+  function setView(mode: ViewMode) {
+    split.setMaximized(undefined);
+    setViewMode(mode);
+  }
+  useEffect(() => { if (workbench && view !== 'plan') setStageVisited(true); }, [view, workbench]);
+  useEffect(() => { if (workbench) return; try { window.localStorage.setItem(VIEW_PREFERENCE, viewMode); } catch { /* private mode */ } }, [viewMode]);
+  const [snapEnabled, setSnapEnabled] = useState(() => rememberedView?.snap ?? true);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [snapStatus, setSnapStatus] = useState<string>();
   const [helpOpen, setHelpOpen] = useState(false);
   const [lastUsed, setLastUsed] = useState<Record<string, string>>({});
   const [toolMenu, setToolMenu] = useState<{ category: string; left: number; top: number }>();
   const root = useRef<HTMLElement>(null);
-  const [planDisplay, setPlanDisplay] = useState<PlanDisplayOptions>(defaultPlanDisplay);
-  const [viewZoom, setViewZoom] = useState(1);
-  const [viewPan, setViewPan] = useState({ x: 0, y: 0 });
+  const [planDisplay, setPlanDisplay] = useState<PlanDisplayOptions>(() => rememberedView?.display ?? defaultPlanDisplay);
+  const [viewZoom, setViewZoom] = useState(() => rememberedView?.zoom ?? 1);
+  const [viewPan, setViewPan] = useState(() => rememberedView?.pan ?? { x: 0, y: 0 });
+  useLayoutEffect(() => {
+    sceneViewport.write(memory, { mode: viewMode, task, zoom: viewZoom, pan: viewPan, snap: snapEnabled, display: planDisplay });
+  }, [memory, viewMode, task, viewZoom, viewPan, snapEnabled, planDisplay]);
   const [catalogMessage, setCatalogMessage] = useState('');
   const [pendingForms, setPendingForms] = useState(0);
   const [cablesOpen, setCablesOpen] = useState(false);
@@ -215,13 +268,22 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   const panDrag = useRef<{ clientX: number; clientY: number; panX: number; panY: number } | undefined>(undefined);
   const marquee = useRef<MarqueeState | undefined>(undefined);
   const [marqueePreview, setMarqueePreview] = useState<MarqueeState>();
-  const dock = useEditorDock('scene');
-  const catalog = useLayoutParts(workspaceId, shown);
+  const dock = useEditorDock(workbench ? 'workbench-v3' : 'scene');
+  useEffect(() => {
+    if (workbench) writeWorkspacePreference(sideLibraryKey, libraryBesideViewport ? 'open' : 'closed');
+  }, [workbench, sideLibraryKey, libraryBesideViewport]);
+  const insertion = useRef<{ id: string; rotation: number }>(undefined);
+  const catalogueDrag = useRef<InsertChoice>(undefined);
+  const catalog = useLayoutParts(workspaceId, state.present);
   const supports = useMemo(() => supportingSurfaces(venue), [venue]);
   const supportOptionsForLayout = useMemo(() => layoutSupportOptions(venue), [venue]);
+  const committedResolution = useMemo(
+    () => resolveLayoutObjectDetails(state.present, catalog.index, supportOptionsForLayout),
+    [state.present, catalog.index, supportOptionsForLayout],
+  );
   const resolution = useMemo(
-    () => resolveLayoutObjectDetails(shown, catalog.index, supportOptionsForLayout),
-    [shown, catalog.index, supportOptionsForLayout],
+    () => shown === state.present ? committedResolution : resolveLayoutObjectDetails(shown, catalog.index, supportOptionsForLayout),
+    [shown, state.present, committedResolution, catalog.index, supportOptionsForLayout],
   );
   const objects = resolution.objects;
   const selected = objects.find(object => object.object.id === selectedIds[0]);
@@ -229,10 +291,19 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   const selectedMembers: Member[] = selectedIds.map(id => ({ kind: 'object' as const, id }));
   const snapShapes = useMemo(() => objectSnapShapes(objects), [objects]);
   const selectedGroup = selectedMembers[0] ? groupContaining(shown, selectedMembers[0]) : undefined;
-  const overlapWarnings = useMemo(() => resolvedObjectOverlapWarnings(objects), [objects]);
   const overlapIds = useMemo(() => overlappingResolvedObjectIds(objects), [objects]);
-  const keepClear = useMemo(() => resolvedKeepClearWarnings(venue, objects), [venue, objects]);
-  const overhead = useMemo(() => resolvedOverheadClearance(objects, venue), [objects, venue]);
+  const committedObjects = committedResolution.objects;
+  const stockReview = useMemo(() => {
+    if (!workbench || stockStatus !== 'ready' || !stockCounts || catalog.loading) return undefined;
+    return sceneLists({
+      objects: committedObjects, context: catalog.index.context, stock: inventoryOf(stockItems, stockCounts),
+      scene: { id: initial.id, name: sceneName },
+    }).stock;
+  }, [workbench, stockStatus, stockCounts, stockItems, catalog.loading, catalog.index, committedObjects, initial.id, sceneName]);
+  const stockCheckFailed = workbench && stockStatus !== 'loading' && (stockStatus === 'failed' || !stockCounts);
+  const stockWarnings = stockReview?.warnings;
+  const warnings = useMemo(() => projectSceneIssues(venue, resolution, stockWarnings, catalog.error, stockCheckFailed),
+    [venue, resolution, stockWarnings, catalog.error, stockCheckFailed]);
   const sceneCurtains = useMemo(() => effectiveCurtains(venue, shown), [venue, shown]);
   const venueDoors = useMemo(() => venueDooredWalls(venue), [venue]);
   const selectedCurtain = fixtureSelection?.kind === 'curtain'
@@ -265,44 +336,44 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     ...objects.filter(object => object.resolved.surfaces.length > 0).map(object => ({ id: object.object.id, label: `${object.object.label} · Bauteilfläche` })),
   ], [supports, objects]);
 
-  const [saver] = useState(() => new Autosave(initial.layout, initial.revision, async (layout, revision) => {
-    try {
-      const result = await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}/layout`, {
-        revision,
-        layout,
-      }, 'PUT');
-      return z.object({ revision: z.number().int() }).parse(result).revision;
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 409 || error.status === 423)) {
-        throw new SaveConflict(error.status === 423 ? 'lease' : 'revision');
-      }
-      throw error;
-    }
-  }));
-  const saveState = useSyncExternalStore(saver.subscribe, saver.getSnapshot);
   const readOnly = permissionReadOnly || saveState.status === 'conflict';
+  useDocumentTab(workbench ? sceneName : undefined, `Bühnenbild · ${initial.productionName}`, readOnly, saveState.status === 'saving');
   const exchangeBlocked = saveState.dirty || venueDirty || pendingForms > 0;
-  const sceneLease = useEditingLease(`/api/workspaces/${workspaceId}/scenes/${initial.id}`, !permissionReadOnly);
+  const sceneLease = useEditingLease(`/api/workspaces/${workspaceId}/scenes/${initial.id}`, !permissionReadOnly, workbench);
 
   useEffect(() => { recordFeedbackActivity({ action: `save.${saveState.status}`, area: 'plans' }); }, [saveState.status]);
   useEffect(() => {
-    if (!permissionReadOnly) void sceneLease.acquire();
-  }, [permissionReadOnly]);
+    if (!permissionReadOnly && !workbench) void sceneLease.acquire();
+  }, [permissionReadOnly, workbench]);
+  useEffect(() => {
+    if (workbench && !permissionReadOnly && !sceneLease.holding && sceneLease.message) saver.markConflict('lease');
+  }, [workbench, permissionReadOnly, sceneLease.holding, sceneLease.message, saver]);
   useEffect(() => {
     let active = true;
-    void listStockItems(workspaceId).then(items => { if (active) setStockItems(items); }).catch(() => {});
+    setStockStatus('loading');
+    const itemsRequest = listStockItems(workspaceId, workbench ? { includeArchived: true } : undefined);
+    const countsRequest = workbench ? listStockCounts(workspaceId) : Promise.resolve(undefined);
+    void Promise.allSettled([itemsRequest, countsRequest]).then(([items, counts]) => {
+      if (!active) return;
+      setStockStatus(items.status === 'fulfilled' ? 'ready' : 'failed');
+      setStockItems(items.status === 'fulfilled' ? items.value : []);
+      setStockCounts(counts.status === 'fulfilled' ? counts.value : undefined);
+    });
     return () => { active = false; };
-  }, [workspaceId]);
+  }, [workspaceId, workbench, stockAttempt]);
   useEffect(() => () => saver.dispose(), [saver]);
   useEffect(() => { onDirty(saveState.dirty || venueDirty || pendingForms > 0); }, [saveState.dirty, venueDirty, pendingForms, onDirty]);
+  useEffect(() => {
+    if (saveState.status === 'saved' && saveState.revision > initial.revision) onSaved(initial.id);
+  }, [saveState.status, saveState.revision, initial.id, initial.revision, onSaved]);
   useEffect(() => {
     setSelectedIds(ids => ids.filter(id => state.present.objects.some(object => object.id === id)));
   }, [state.present.objects]);
 
   function commit(layout: Layout) {
+    if (workbench && readOnly) return;
     setPreview(undefined);
-    setState(current => execute(current, layout));
-    saver.queue(layout);
+    transact(layout);
     recordFeedbackActivity({ action: 'editor.change', area: 'plans' });
   }
   function commitObject(object: LayoutObject) {
@@ -312,6 +383,30 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (readOnly || !selectedIds.length) return;
     commit(removeSelection(state.present, selectedIds.map(id => ({ kind: 'object', id }))));
     setSelectedIds([]);
+  }
+  function removeCurrentSelection() {
+    if (readOnly) return;
+    if (selectedCableRunId) {
+      const run = state.present.cableRuns?.find(item => item.id === selectedCableRunId);
+      if (run && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < run.path.length - 1 && run.path.length > 2) {
+        commit({
+          ...state.present,
+          cableRuns: (state.present.cableRuns ?? []).map(item => item.id === selectedCableRunId
+            ? removeCableRunVertex(item, selectedCableVertex) : item),
+        });
+        setSelectedCableVertex(undefined);
+      } else {
+        commit({ ...state.present, cableRuns: (state.present.cableRuns ?? []).filter(item => item.id !== selectedCableRunId) });
+        setSelectedCableRunId(undefined);
+        setSelectedCableVertex(undefined);
+      }
+    } else if (selectedDimension) {
+      commit({ ...state.present, dimensions: (state.present.dimensions ?? []).filter(item => item.id !== selectedDimension) });
+      setSelectedDimension(undefined);
+    } else if ((state.present.placeholders ?? []).some(item => selectedIds.includes(item.id))) {
+      commit({ ...state.present, placeholders: (state.present.placeholders ?? []).filter(item => !selectedIds.includes(item.id)) });
+      setSelectedIds([]);
+    } else removeSelected();
   }
   function performUndo() {
     const next = undo(state);
@@ -358,6 +453,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     setMarqueePreview(undefined);
     clearGestureFeedback();
     if (placing) setSelectedIds([]);
+    resizeGesture.current = undefined;
   }
   function beginGesture(event: PointerEvent<SVGGElement>, ids: string[], operation: TransformOperation) {
     const members: Member[] = ids.map(id => ({ kind: 'object', id }));
@@ -371,6 +467,11 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   function beginObjectDrag(event: PointerEvent<SVGGElement>, object: (typeof objects)[number]) {
     if (event.button !== 0 || busyGesture()) return;
     event.stopPropagation();
+    if (workbench && pendingForms > 0) {
+      event.preventDefault();
+      setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
+      return;
+    }
     const group = groupContaining(shown, { kind: 'object', id: object.object.id });
     const targetIds = group?.members.map(member => member.id) ?? [object.object.id];
     const additive = event.shiftKey || event.ctrlKey || event.metaKey;
@@ -380,6 +481,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       : selectedIds.includes(object.object.id) ? selectedIds : targetIds;
     setSelectedIds(ids);
     clearPlanSelection();
+    if (workbench) svg.current?.focus({ preventScroll: true });
     if (readOnly || preview || (additive && allSelected)) return;
     beginGesture(event, ids, 'translate');
   }
@@ -421,6 +523,15 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (panning) {
       const scale = (svg.current?.viewBox.baseVal.width ?? venue.width) / Math.max(1, svg.current?.clientWidth ?? 1);
       setViewPan({ x: panning.panX - (event.clientX - panning.clientX) * scale, y: panning.panY + (event.clientY - panning.clientY) * scale });
+      return;
+    }
+    if (insertion.current && insertChoice && !readOnly) {
+      const next = placementAt(point, event.altKey || !snapEnabled);
+      if (next) {
+        setPreview(next.layout);
+        setGuides(next.guides);
+        setSnapStatus(snapStatusText(next) ?? `Drehung ${insertion.current.rotation}° · R dreht · Enter platziert · Esc bricht ab`);
+      }
       return;
     }
     if (objectPlacement.current) {
@@ -553,33 +664,119 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     () => sceneResizeDocument(shown, venue, catalog.index),
     [shown, venue, catalog.index],
   );
-  function chooseInsert(choice: InsertChoice, category?: string) {
+  function cancelInsertion() {
+    catalogueDrag.current = undefined;
+    setInsertChoice(undefined);
+    if (!insertion.current) return;
+    insertion.current = undefined;
+    clearGestureFeedback();
+  }
+  useEffect(() => {
+    if (readOnly && insertion.current) cancelInsertion();
+  }, [readOnly]);
+
+  function hasInsertionRevision(choice: InsertChoice) {
+    const definition = catalog.index.part({ id: choice.partId, revision: choice.revision });
+    return !!definition && (choice.variant === undefined || definition.variants?.some(variant => variant.key === choice.variant));
+  }
+
+  function beginInsertion(choice: InsertChoice, category?: string) {
     if (readOnly || busyGesture()) return;
+    if (workbench) {
+      if (pendingForms > 0) {
+        setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
+        return;
+      }
+      if (!hasInsertionRevision(choice)) {
+        setSnapStatus('Bauteilrevision oder Variante nicht verfügbar.');
+        return;
+      }
+    }
     cancelPlacement();
+    cancelInsertion();
     setDimensioning(null);
     setCableDrawing(null);
+    setRequisite(undefined);
     setSnapStatus(undefined);
     setToolMenu(undefined);
     if (category) setLastUsed(used => ({ ...used, [category]: choiceKey(choice) }));
     setInsertChoice(choice);
-    dock.closeAfterPlacement();
+    if (workbench) insertion.current = { id: crypto.randomUUID(), rotation: 0 };
+    return true;
   }
-  function placeAt(point: { x: number; y: number }) {
-    if (!insertChoice || readOnly) return;
+  function chooseInsert(choice: InsertChoice, category?: string) {
+    if (!beginInsertion(choice, category)) return;
+    if (workbench) {
+      if (view === 'stage') setView('plan');
+      if (dock.active === 'library' && !dock.pinned) dock.setActive('properties');
+      requestAnimationFrame(() => svg.current?.focus({ preventScroll: true }));
+    } else dock.closeAfterPlacement();
+  }
+  function placementAt(point: PlanPoint, bypass: boolean, choice = insertChoice) {
+    if (!choice || readOnly || (workbench && !hasInsertionRevision(choice))) return;
     const object: LayoutObject = {
-      id: crypto.randomUUID(),
-      label: insertChoice.label,
-      part: { id: insertChoice.partId, revision: insertChoice.revision },
-      ...(insertChoice.variant ? { variant: insertChoice.variant } : {}),
-      // A click is not millimetre-precise; whole millimetres keep the numbers readable.
+      id: insertion.current?.id ?? crypto.randomUUID(),
+      label: choice.label,
+      part: { id: choice.partId, revision: choice.revision },
+      ...(choice.variant ? { variant: choice.variant } : {}),
       x: Math.max(-100000, Math.min(100000, Math.round(point.x))),
       y: Math.max(-100000, Math.min(100000, Math.round(point.y))),
-      rotation: 0,
+      rotation: insertion.current?.rotation ?? 0,
     };
-    commit({ ...state.present, objects: [...state.present.objects, object] });
-    setSelectedIds([object.id]);
-    setInsertChoice(undefined);
+    return insertion.current
+      ? previewPartPlacement(state.present, object, venue, catalog.index, bypass)
+      : { layout: { ...state.present, objects: [...state.present.objects, object] }, guides: [] };
   }
+  function placeAt(point: PlanPoint, bypass = true, choice = insertChoice) {
+    const next = placementAt(point, bypass, choice);
+    const object = next?.layout.objects.at(-1);
+    if (!next || !object) return;
+    cancelInsertion();
+    commit(next.layout);
+    clearPlanSelection();
+    setSelectedIds([object.id]);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    svg.current?.focus({ preventScroll: true });
+  }
+  function startCatalogueDrag(choice: InsertChoice, category: string, event: DragEvent<HTMLButtonElement>) {
+    if (view === 'stage' || !beginInsertion(choice, category)) { event.preventDefault(); return; }
+    catalogueDrag.current = choice;
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData(CATALOGUE_DRAG_TYPE, 'catalogue');
+  }
+
+  function endCatalogueDrag() {
+    if (catalogueDrag.current) cancelInsertion();
+  }
+
+  function acceptCatalogueDrag(event: DragEvent<SVGSVGElement>) {
+    const choice = catalogueDrag.current;
+    if (!choice || !insertion.current || !event.dataTransfer.types.includes(CATALOGUE_DRAG_TYPE)) return;
+    if (readOnly || pendingForms > 0 || busyGesture()) { endCatalogueDrag(); return; }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    return choice;
+  }
+
+  function catalogueDragOver(event: DragEvent<SVGSVGElement>) {
+    const choice = acceptCatalogueDrag(event);
+    if (!choice) return;
+    const point = planPoint(event);
+    lastPlanPoint.current = point;
+    const next = placementAt(point, event.altKey || !snapEnabled, choice);
+    if (!next) return;
+    setPreview(next.layout);
+    setGuides(next.guides);
+    setSnapStatus('Im Grundriss ablegen · Escape bricht ab');
+  }
+
+  function catalogueDrop(event: DragEvent<SVGSVGElement>) {
+    const choice = acceptCatalogueDrag(event);
+    if (!choice) return;
+    placeAt(planPoint(event), event.altKey || !snapEnabled, choice);
+    if (dock.active === 'library' && !dock.pinned) dock.setActive('properties');
+  }
+
   function placeRequisite(point: { x: number; y: number }) {
     const definition = requisite?.definition;
     if (!requisite || definition?.kind !== 'model' || readOnly) return;
@@ -636,7 +833,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (readOnly || busyGesture()) return;
     setDimensioning(null);
     setCableDrawing(null);
-    setInsertChoice(undefined);
+    cancelInsertion();
     clearPlanSelection();
     objectPlacement.current = { start: layout, latest: layout, members, origin, consumed };
     setPlacingGhost(true);
@@ -648,7 +845,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   }
   function paste() {
     if (readOnly || !clipboard || busyGesture()) return;
-    if (view === 'stage') setViewMode('plan');
+    if (view === 'stage') setView('plan');
     const cursor = lastPlanPoint.current;
     const pivot = clipboardPivot(clipboard) ?? cursor;
     const result = pasteClipboard(state.present, clipboard, () => crypto.randomUUID(), {
@@ -659,18 +856,32 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   }
   async function renameScene() {
     const next = await askPrompt({
-      title: 'Bühnenbild umbenennen',
+      title: t("Rename scene", "Bühnenbild umbenennen"),
       inputLabel: 'Name des Bühnenbilds',
       defaultValue: sceneName,
-      confirmLabel: 'Umbenennen',
+      confirmLabel: t("Rename", "Umbenennen"),
     });
-    if (!next || next === sceneName) return;
+    if (!next || next === sceneName || (workbench && !renameSceneAllowed.current())) return;
+    const input = renameSceneSchema.safeParse({ name: next });
+    if (!input.success) { setSnapStatus('Bitte einen gültigen Namen für das Bühnenbild eingeben.'); return; }
     try {
-      const result = await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}`, { name: next }, 'PATCH');
+      const result = await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}`, input.data, 'PATCH');
       setSceneName(z.object({ name: z.string() }).parse(result).name);
+      onSaved(initial.id);
     } catch {
       setCatalogMessage('Der Name konnte nicht gespeichert werden.');
     }
+  }
+  async function renameObject() {
+    if (!selected || selectedIds.length !== 1) return;
+    const { id, label } = selected.object;
+    const next = await askPrompt({
+      title: 'Bauteil umbenennen', inputLabel: 'Bezeichnung', defaultValue: label, confirmLabel: t("Rename", "Umbenennen"),
+    });
+    if (!next || next === label) return;
+    const parsed = layoutObjectSchema.shape.label.safeParse(next);
+    if (!parsed.success) { setSnapStatus('Bitte eine gültige Bezeichnung für das Bauteil eingeben.'); return; }
+    applyObjectName.current(id, label, parsed.data);
   }
   async function exportExchange(format: ExchangeFormat) {
     setCatalogMessage('');
@@ -808,26 +1019,74 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
+      if (workbench && (event.defaultPrevented || event.isComposing || venueOpen || exportsOpen || menu.anchor || modalOwnsKeyboard())) return;
+      if (workbench && event.target instanceof Node && !root.current?.contains(event.target) &&
+        event.target !== document.body) return;
       const target = event.target as HTMLElement | null;
       const typing = !!target?.closest('input, textarea, select, [contenteditable="true"]');
+      if (!typing && presentation.handleFocusKey(event, busyGesture() || !!(insertion.current || dimensioning || cableDrawing || requisite))) return;
       if (cableDrawing && (event.key === 'Enter' || event.key === 'NumpadEnter') && !typing) {
         event.preventDefault();
         finishCableDrawing(cableDrawing.points);
         return;
       }
       if (typing) return;
-      const modifier = event.ctrlKey || event.metaKey;
+      const modifier = (event.ctrlKey || event.metaKey) && (!workbench || !event.altKey);
+      if (workbench && insertion.current && !event.ctrlKey && !event.metaKey && !isTypingTarget(event.target)) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          cancelInsertion();
+          return;
+        }
+        if (event.key === 'Enter' && (event.target === svg.current || event.target === document.body)) {
+          event.preventDefault();
+          runStageCommand('place', event.altKey);
+          return;
+        }
+        const direction = PLACEMENT_KEYS.get(event.key);
+        if (direction && !event.altKey && event.target === svg.current) {
+          event.preventDefault();
+          const step = event.shiftKey ? 500 : 100;
+          const point = lastPlanPoint.current;
+          lastPlanPoint.current = {
+            x: Math.max(-100000, Math.min(100000, point.x + step * direction.x)),
+            y: Math.max(-100000, Math.min(100000, point.y + step * direction.y)),
+          };
+          previewInsertion(lastPlanPoint.current, false);
+          return;
+        }
+        if (event.key.toLowerCase() === 'r') {
+          event.preventDefault();
+          runStageCommand('rotate-placement', event.altKey);
+          return;
+        }
+      }
+      if (workbench && insertion.current) {
+        if (workbenchEditShortcut(event) === 'save' && dispatchCommand(saveCommand)) event.preventDefault();
+        return;
+      }
       if (busyGesture()) {
         // A running gesture owns the document: Escape cancels it and keeps the selection, everything else waits.
         if (event.key === 'Escape') { event.preventDefault(); cancelGesture(); }
-        else if (modifier || event.key === 'Delete' || event.key === 'Backspace') event.preventDefault();
+        else if ((!workbench && modifier) || event.key === 'Delete' || event.key === 'Backspace') event.preventDefault();
+        return;
+      }
+      if (workbench && event.key !== 'Escape') {
+        if (menu.handleKey(event, svg.current ?? menu.trigger.ref.current)) return;
+        const key = workbenchEditShortcut(event);
+        if (!key || key === 'cancel') return;
+        if (key === 'copy' && window.getSelection()?.isCollapsed === false) return;
+        const command = key === 'rename'
+          ? selectedIds.length ? editCommands.renameObject : editCommands.renameScene
+          : key === 'group' && selectedGroup ? editCommands.ungroup : editCommands[key];
+        if (dispatchCommand(command)) event.preventDefault();
         return;
       }
       if (modifier && event.key.toLowerCase() === 'z') {
         event.preventDefault();
-        if (event.shiftKey) performRedo(); else performUndo();
+        runStageCommand(event.shiftKey ? 'redo' : 'undo');
       } else if (modifier && event.key.toLowerCase() === 'y') {
-        event.preventDefault(); performRedo();
+        event.preventDefault(); runStageCommand('redo');
       } else if (modifier && event.key.toLowerCase() === 'c') {
         event.preventDefault(); copy();
       } else if (modifier && event.key.toLowerCase() === 'x') {
@@ -835,8 +1094,9 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       } else if (modifier && event.key.toLowerCase() === 'v') {
         event.preventDefault(); paste();
       } else if (modifier && event.key.toLowerCase() === 's') {
-        event.preventDefault(); saver.saveNow();
-      } else if (modifier && event.key.toLowerCase() === 'g') {
+        event.preventDefault(); runStageCommand('save');
+      } else if (!event.altKey && event.key.toLowerCase() === 'g') {
+        // Bare G matches Designer; Ctrl/Cmd+G is the same action.
         event.preventDefault();
         const members = selectedIds.map(id => ({ kind: 'object' as const, id }));
         const group = members[0] ? groupContaining(state.present, members[0]) : undefined;
@@ -844,28 +1104,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
         else if (canFormGroup(state.present, members)) commit(formGroup(state.present, members, crypto.randomUUID()));
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault();
-        if (readOnly) return;
-        if (selectedCableRunId) {
-          const run = state.present.cableRuns?.find(item => item.id === selectedCableRunId);
-          if (run && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < run.path.length - 1 && run.path.length > 2) {
-            commit({
-              ...state.present,
-              cableRuns: (state.present.cableRuns ?? []).map(item => item.id === selectedCableRunId
-                ? removeCableRunVertex(item, selectedCableVertex) : item),
-            });
-            setSelectedCableVertex(undefined);
-          } else {
-            commit({ ...state.present, cableRuns: (state.present.cableRuns ?? []).filter(item => item.id !== selectedCableRunId) });
-            setSelectedCableRunId(undefined);
-            setSelectedCableVertex(undefined);
-          }
-        }         else if (selectedDimension) {
-          commit({ ...state.present, dimensions: (state.present.dimensions ?? []).filter(item => item.id !== selectedDimension) });
-          setSelectedDimension(undefined);
-        } else if ((state.present.placeholders ?? []).some(item => selectedIds.includes(item.id))) {
-          commit({ ...state.present, placeholders: (state.present.placeholders ?? []).filter(item => !selectedIds.includes(item.id)) });
-          setSelectedIds([]);
-        } else removeSelected();
+        removeCurrentSelection();
       } else if (event.key === 'Escape') {
         // The room view has just left its move/rotate tool with this key press; keep the selection.
         if ((event as KeyboardEvent & { stageToolExitHandled?: boolean }).stageToolExitHandled) return;
@@ -878,7 +1117,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
         else if (fixtureSelection) setFixtureSelection(undefined);
         else if (toolMenu) setToolMenu(undefined);
         else if (helpOpen) setHelpOpen(false);
-        else if (insertChoice) setInsertChoice(undefined);
+        else if (insertChoice) cancelInsertion();
         else if (requisite) setRequisite(undefined);
         else setSelectedIds([]);
       }
@@ -897,10 +1136,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       .map((part, index) => ({ part, index }))
       .sort((a, b) => rank(a.part.id) - rank(b.part.id) || a.index - b.index);
     for (const { part } of essentials) {
-      const choices: InsertChoice[] = part.variants.length
-        ? part.variants.map(variant => ({ partId: part.id, revision: part.latestRevision, label: `${part.name} · ${variant.label}`, variant: variant.key }))
-        : [{ partId: part.id, revision: part.latestRevision, label: part.name }];
-      byCategory.set(part.category, [...byCategory.get(part.category) ?? [], ...choices]);
+      byCategory.set(part.category, [...byCategory.get(part.category) ?? [], ...insertChoices(part)]);
     }
     const order = (category: string) => { const at = CATEGORY_ORDER.indexOf(category); return at < 0 ? CATEGORY_ORDER.length : at; };
     return [...byCategory].map(([category, choices]) => ({ category, choices }))
@@ -950,7 +1186,113 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     capture: exportsOpen ? undefined : () => captureWorkView(view, svg.current, feedbackCapture.current),
   }), 2);
 
+  function previewInsertion(point: PlanPoint, bypass: boolean) {
+    const next = placementAt(point, bypass || !snapEnabled);
+    if (!next || !insertion.current) return;
+    setPreview(next.layout);
+    setGuides(next.guides);
+    setSnapStatus(`Drehung ${insertion.current.rotation}° · Pfeiltasten verschieben · Enter platziert · Esc bricht ab`);
+  }
+  function runStageCommand(command: 'undo' | 'redo' | 'save' | 'rotate-placement' | 'place', bypass = false) {
+    if (readOnly || busyGesture()) return;
+    if (command === 'save') {
+      saver.saveNow();
+      return;
+    }
+    if (command === 'rotate-placement' && insertion.current) {
+      insertion.current.rotation = (insertion.current.rotation + 15) % 360;
+      previewInsertion(lastPlanPoint.current, bypass);
+      return;
+    }
+    if (command === 'place' && insertion.current) {
+      placeAt(lastPlanPoint.current, bypass || !snapEnabled);
+      return;
+    }
+    if (insertion.current) return;
+    if (command === 'undo' && state.past.length) performUndo();
+    if (command === 'redo' && state.future.length) performRedo();
+  }
+  function gestureBlocked() {
+    if (busyGesture() || preview || insertion.current || dimensioning || cableDrawing || requisite || placingGhost) {
+      return 'Laufendes Werkzeug zuerst abschließen.';
+    }
+  }
+  function toolBlocked() {
+    return pendingForms > 0 ? 'Offene Eigenschaften zuerst übernehmen oder verwerfen.' : gestureBlocked();
+  }
+  const editingBlocked = () => readOnly ? t("Read only", "Nur Ansicht") : toolBlocked();
+  const renameSceneAllowed = useRef<() => boolean>(() => false);
+  renameSceneAllowed.current = () => !!root.current && canRename && !editingBlocked();
+  const applyObjectName = useRef<(id: string, before: string, label: string) => void>(() => {});
+  applyObjectName.current = (id, before, label) => {
+    if (!root.current || editingBlocked() || selectedIds.length !== 1 || selectedIds[0] !== id) return;
+    const object = state.present.objects.find(item => item.id === id);
+    if (object?.label === before) commitObject({ ...object, label });
+  };
+  const saveCommand: WorkbenchCommand = {
+    id: 'save', label: t("Save", "Speichern"), shortcut: 'Strg/⌘+S',
+    unavailable: () => readOnly ? t("Read only", "Nur Ansicht") : pendingForms > 0 || busyGesture() ? 'Laufende Eingabe zuerst abschließen'
+      : !saveState.dirty ? 'Keine ungespeicherten Änderungen' : undefined,
+    run: () => runStageCommand('save'),
+  };
+  const editCommands = {
+    ...historyCommands(t,
+      { run: () => runStageCommand('undo'), unavailable: () => editingBlocked() ?? (state.past.length ? undefined : 'Keine Änderung') },
+      { run: () => runStageCommand('redo'), unavailable: () => editingBlocked() ?? (state.future.length ? undefined : 'Keine Änderung') },
+    ),
+    save: saveCommand,
+    copy: { id: 'copy', label: 'Kopieren', shortcut: 'Strg/⌘+C', run: copy,
+      unavailable: () => toolBlocked() ?? (!selectedIds.length ? 'Kein Bauteil ausgewählt' : undefined) },
+    cut: { id: 'cut', label: 'Ausschneiden', shortcut: 'Strg/⌘+X', run: cut,
+      unavailable: () => editingBlocked() ?? (!selectedIds.length ? 'Kein Bauteil ausgewählt' : undefined) },
+    paste: { id: 'paste', label: t("Insert", "Einfügen"), shortcut: 'Strg/⌘+V', run: paste,
+      unavailable: () => editingBlocked() ?? (!clipboard ? 'Zwischenablage leer' : undefined) },
+    delete: { id: 'delete', label: 'Löschen', shortcut: 'Entf', run: removeCurrentSelection,
+      unavailable: () => editingBlocked() ?? (!selectedIds.length && !selectedCableRunId && !selectedDimension ? 'Nichts ausgewählt' : undefined) },
+    group: { id: 'group', label: 'Gruppieren', shortcut: 'G', run: () => commit(formGroup(state.present, selectedMembers, crypto.randomUUID())),
+      unavailable: () => editingBlocked() ?? (!canFormGroup(state.present, selectedMembers) ? 'Auswahl kann nicht gruppiert werden' : undefined) },
+    ungroup: { id: 'ungroup', label: 'Gruppe auflösen', shortcut: 'G', run: () => { if (selectedGroup) commit(ungroup(state.present, selectedGroup.id)); },
+      unavailable: () => editingBlocked() ?? (!selectedGroup ? 'Keine Gruppe ausgewählt' : undefined) },
+    renameObject: { id: 'rename-object', label: 'Bauteil umbenennen', shortcut: 'F2', run: () => void renameObject(),
+      unavailable: () => editingBlocked() ?? (!selected || selectedIds.length !== 1 ? 'Ein einzelnes Bauteil auswählen' : undefined) },
+    renameScene: { id: 'rename-scene', label: t("Rename scene", "Bühnenbild umbenennen"), shortcut: 'F2', run: () => void renameScene(),
+      unavailable: () => editingBlocked() ?? (!canRename ? 'Umbenennen nicht verfügbar' : undefined) },
+  } satisfies Record<string, WorkbenchCommand>;
+  const propertiesCommand: WorkbenchCommand = { id: 'properties', label: t("Show properties", "Eigenschaften anzeigen"), run: () => dock.setActive('properties') };
+  const removeInspectedObject = useRef<(id: string) => void>(() => {});
+  removeInspectedObject.current = id => {
+    if (!root.current || readOnly || gestureBlocked() || selectedIds.length !== 1 || selectedIds[0] !== id) return;
+    // PartInspector confirms discarding its pending fields before invoking this action.
+    editCommands.delete.run();
+  };
+  const selectionCommands = [editCommands.renameObject, editCommands.copy, editCommands.cut, editCommands.paste,
+    editCommands.group, editCommands.ungroup, editCommands.delete];
+  const menu = useCommandContextMenu(workbench, toolBlocked);
+  function contextInPlan(event: MouseEvent<SVGSVGElement>) {
+    if (!workbench || !menu.open(event.currentTarget, { x: event.clientX, y: event.clientY })) return;
+    event.preventDefault();
+    lastPlanPoint.current = planPoint(event);
+    const id = (event.target instanceof Element ? event.target.closest('[data-layout-object]') : null)?.getAttribute('data-layout-object');
+    if (id && !selectedSet.has(id)) {
+      const group = groupContaining(state.present, { kind: 'object', id });
+      setSelectedIds(group?.members.map(member => member.id) ?? [id]);
+      clearPlanSelection();
+    }
+  }
+  function stockBatchBlocked() {
+    if (readOnly) return t("Read only", "Nur Ansicht");
+    if (pendingForms > 0) return 'Offene Eigenschaften zuerst übernehmen oder verwerfen.';
+    if (busyGesture() || preview || insertion.current || dimensioning || cableDrawing || requisite) return 'Laufendes Werkzeug zuerst abschließen.';
+    if (catalog.loading) return 'Bauteilrevisionen werden geladen …';
+  }
   function capturePlanPointer(event: PointerEvent<SVGSVGElement>) {
+    if (insertion.current && event.button === 0 && !readOnly) {
+      lastPlanPoint.current = planPoint(event);
+      runStageCommand('place', event.altKey);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (cableDrawing !== null && event.button === 0 && !readOnly) {
       const at = planPoint(event);
       const rounded = { x: Math.round(at.x), y: Math.round(at.y) };
@@ -989,8 +1331,9 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     finishCableDrawing(path);
   }
 
-  if (venueOpen) {
-    return <section className="editor scene-editor"><VenuePanel workspaceId={workspaceId} sceneId={initial.id} venue={venue} venueId={initial.venueId}
+  const auxiliaryOpen = venueOpen || exportsOpen;
+  const auxiliaryWorkspace = venueOpen
+    ? <section className="editor scene-editor"><VenuePanel workbench={workbench} workspaceId={workspaceId} sceneId={initial.id} venue={venue} venueId={initial.venueId}
       venueName={venueName} venueUpdateAvailable={venueUpdateAvailable} readOnly={readOnly}
       sceneLayout={state.present} onDirty={setVenueDirty} onClose={() => setVenueOpen(false)}
       onVenueRenamed={update => { setVenueName(update.name); setVenueVersionId(update.venueVersionId); }}
@@ -1001,30 +1344,101 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
         setState(history(result.layout));
         saver.adopt(result.layout, result.revision);
         setVenueDirty(false);
-      }} /></section>;
-  }
-  if (exportsOpen) {
-    return <section className="editor scene-editor"><RecipientDocumentWorkspace workspaceId={workspaceId} productionId={initial.productionId}
+      }} /></section>
+    : exportsOpen ? <section className="editor scene-editor"><RecipientDocumentWorkspace workspaceId={workspaceId} productionId={initial.productionId}
       seedSceneId={initial.id} seedVenueId={initial.venueId}
       liveScene={{ ...initial, name: sceneName, venueName, venueVersionId, venue, layout: state.present, revision: saveState.revision }}
-      freezeDisabled={saveState.dirty} onClose={() => setExportsOpen(false)} /></section>;
-  }
+      freezeDisabled={saveState.dirty} onClose={() => setExportsOpen(false)} /></section> : null;
 
-  const plan = <div className="plan-workspace">
+  function locateIssue(ids: readonly string[]) {
+    if (pendingForms > 0) {
+      dock.setActive('properties');
+      setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
+      return;
+    }
+    cancelGesture();
+    cancelInsertion();
+    clearPlanSelection();
+    const affected = state.present.objects.filter(object => ids.includes(object.id));
+    if (!affected.length) return;
+    setSelectedIds(affected.map(object => object.id));
+    if (view !== 'plan') setStageFrame(value => value + 1);
+    if (view === 'stage') return;
+    setViewZoom(1.5);
+    setViewPan({
+      x: affected.reduce((sum, object) => sum + object.x, 0) / affected.length - venue.width / 2,
+      y: affected.reduce((sum, object) => sum + object.y, 0) / affected.length - venue.depth / 2,
+    });
+  }
+  function changeTask(next: SceneTask) {
+    cancelGesture();
+    cancelInsertion();
+    setDimensioning(null);
+    setCableDrawing(null);
+    setRequisite(undefined);
+    setToolMenu(undefined);
+    setTask(next);
+    setIssuesOpen(next === 'Prüfung');
+    if (next === 'Licht') { setView('stage'); dock.setActive('lighting'); }
+    else if (next === 'Prüfung') setView('plan');
+    else { setView('plan'); dock.setActive('properties'); }
+    if (next === 'Technik') setPlanDisplay({ ...defaultPlanDisplay, showObjectNames: false });
+    else if (next === 'Bestand') setPlanDisplay({ ...defaultPlanDisplay, showTrusses: false, showLightingFixtures: false });
+    else setPlanDisplay(defaultPlanDisplay);
+  }
+  const taskCommands = SCENE_TASKS.map((name): WorkbenchCommand => ({
+    id: `task-${name}`, label: t(`Task · ${ENGLISH_TASKS[name]}`, `Arbeitsplatz · ${name}`),
+    unavailable: () => task === name ? t("Already active", "Bereits aktiv") : undefined,
+    run: () => changeTask(name),
+  }));
+  const viewCommands = (['plan', 'stage', 'split'] as const).map(mode => ({
+    mode,
+    command: {
+      id: `view-${mode}`, label: t(`View · ${ENGLISH_VIEWS[mode]}`, `Ansicht · ${VIEW_LABELS[mode]}`),
+      unavailable: () => mode === 'split' && narrowEditor ? t("Not enough room for two views", "Nicht genug Platz für zwei Ansichten") : undefined,
+      run: () => {
+        if (mode === 'stage') cancelInsertion();
+        setView(mode);
+      },
+    } satisfies WorkbenchCommand,
+  }));
+  function resetWorkbench() {
+    changeTask('Bühnenbild');
+    presentation.reset();
+    setObjectListOpen(false);
+    setLibraryBesideViewport(false);
+    split.reset();
+    setViewZoom(1);
+    setViewPan({ x: 0, y: 0 });
+  }
+  const showViewportToggle = workbench && viewMode === 'split' && (!narrowEditor || !!split.maximized);
+  const viewportToggleDisabled = busyGesture() || !!(insertion.current || dimensioning || cableDrawing || requisite);
+  const plan = <div className="plan-workspace" hidden={workbench && view === 'stage'}>
     <div className="plan-canvas">
       <div className="plan-viewbar"><h3>Grundriss <span>2D</span></h3>
         <div className="plan-zoom">
-          <button type="button" className="quiet" onClick={() => setViewZoom(zoom => Math.min(8, zoom * 1.25))} title="Grundriss vergrößern" aria-label="Vergrößern"><ToolIcon name="plus" /></button>
-          <button type="button" className="quiet" onClick={() => setViewZoom(zoom => Math.max(0.4, zoom / 1.25))} title="Grundriss verkleinern" aria-label="Verkleinern"><ToolIcon name="minus" /></button>
+          <button type="button" className="quiet" onClick={() => setViewZoom(zoom => Math.min(8, zoom * 1.25))} title={t("Zoom in on the plan", "Grundriss vergrößern")} aria-label={t("Zoom in", "Vergrößern")}><ToolIcon name="plus" /></button>
+          <button type="button" className="quiet" onClick={() => setViewZoom(zoom => Math.max(0.4, zoom / 1.25))} title={t("Zoom out on the plan", "Grundriss verkleinern")} aria-label={t("Zoom out", "Verkleinern")}><ToolIcon name="minus" /></button>
           <button type="button" className="quiet" title="Ganze Bühne zeigen" onClick={() => { setViewZoom(1); setViewPan({ x: 0, y: 0 }); }}>Passend</button>
           <span className="muted">{Math.round(viewZoom * 100)} %</span>
+          {showViewportToggle && <SpatialViewportToggle split={split} viewport="plan" disabled={viewportToggleDisabled} />}
         </div>
       </div>
-      <svg ref={svg} tabIndex={-1} data-testid="plan-canvas" role="img" aria-label="Grundriss der Spielstätte"
+      <svg ref={svg} tabIndex={-1} data-testid="plan-canvas" role="img" aria-label={t("Venue floor plan", "Grundriss der Spielstätte")}
       className={insertChoice || requisite || placingGhost || dimensioning || cableDrawing ? 'placing-cursor' : undefined}
       viewBox={`${viewCx - viewWidth / 2} ${-(viewCy + viewHeight / 2)} ${viewWidth} ${viewHeight}`}
       onPointerDownCapture={capturePlanPointer} onDoubleClick={finishCableOnDoubleClick}
-      onPointerDown={backgroundPointer} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+      onContextMenu={workbench ? contextInPlan : undefined}
+      onDragOver={workbench ? catalogueDragOver : undefined} onDrop={workbench ? catalogueDrop : undefined}
+      onDragLeave={workbench ? event => {
+        if (catalogueDrag.current && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+          clearGestureFeedback();
+        }
+      } : undefined}
+      onPointerDown={backgroundPointer} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={event => {
+        if (insertion.current) cancelInsertion();
+        endDrag(event);
+      }}>
       <defs><pattern id="metre-grid" width="1000" height="1000" patternUnits="userSpaceOnUse">
         <path d="M 1000 0 L 0 0 0 1000" fill="none" stroke="#d8dfd2" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </pattern></defs>
@@ -1034,7 +1448,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
         venueStairs={venue.stairs ?? []} layoutStairs={[]} readOnly display={planDisplay}
         onSelect={() => {}} />
       <PlanObjects objects={objects} selectedIds={selectedSet} overlapIds={overlapIds} readOnly={readOnly}
-        planDisplay={planDisplay} start={beginObjectDrag} />
+        planDisplay={planDisplay} previewId={insertion.current?.id} start={beginObjectDrag} />
       <PlaceholderLayer placeholders={shown.placeholders ?? []} selectedId={selectedIds[0]} readOnly={readOnly}
         groupedIds={new Set()} display={planDisplay}
         onPointerDown={(event, item) => {
@@ -1122,17 +1536,14 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       : insertChoice
       ? `„${insertChoice.label}“: Position im Grundriss anklicken · Escape bricht ab.`
       : 'Klicken zum Platzieren · Escape bricht ab.'}</p>}
-    <div className="plan-status" aria-live="polite">
-      {catalog.error && <p className="warning">{catalog.error}</p>}
-      {resolution.issues.map(issue => <p key={`${issue.kind}-${issue.objectId}-${issue.message}`} className="warning">{issue.message}</p>)}
-      {overlapWarnings.map(warning => <p key={`${warning.aId}-${warning.bId}`} className="warning" data-testid="object-overlap">{warning.message}</p>)}
-      {keepClear.map(warning => <p key={`${warning.zoneId}-${warning.objectId}`} className="warning">{warning.message}</p>)}
-      {overhead.map(warning => <p key={`${warning.kind}-${warning.objectId}-${warning.obstructionId ?? ''}`} className="warning">{warning.message}</p>)}
-    </div>
+    {!workbench && <div className="plan-status" aria-live="polite">
+      {warnings.map(issue => <p key={issue.key} className="warning" data-testid={issue.category === 'overlap' ? 'object-overlap' : undefined}>{issue.message}</p>)}
+    </div>}
   </div>;
 
-  const stage = <StageView layout={shown} venue={venue} assets={workspaceAssets.assets} workspaceId={workspaceId} selectedIds={selectedIds}
-    pivot={selectionPivot(state.present, selectedMembers)} snapEnabled={snapEnabled} planDisplay={planDisplay}
+  const stage = <StageView viewportScope={workbench ? venueVersionId : undefined} layout={shown} venue={venue} assets={workspaceAssets.assets} workspaceId={workspaceId} selectedIds={selectedIds}
+    viewportAction={showViewportToggle && <SpatialViewportToggle split={split} viewport="stage" disabled={viewportToggleDisabled} />}
+    pivot={selectionPivot(state.present, selectedMembers)} frameSelectionRequest={stageFrame} snapEnabled={snapEnabled} planDisplay={planDisplay}
     onFeedbackCaptureReady={setFeedbackCapture}
     onSelect={(id, additive) => { if (!busyGesture()) setSelectedIds(current => additive ? [...new Set([...current, id])] : [id]); }}
     onClearSelection={() => { if (!busyGesture()) setSelectedIds([]); }}
@@ -1147,67 +1558,115 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       setVenueDirty(true);
     }} />;
 
-  return <SurfaceRegistryProvider workspaceId={workspaceId} productionId={initial.productionId}>
+  return <>{auxiliaryWorkspace}<SurfaceRegistryProvider workspaceId={workspaceId} productionId={initial.productionId}>
     <EditorDockContext value={dock}>
-      <section ref={root} className="editor editor-shell scene-editor" aria-label="Bühnenbild bearbeiten">
-        <EditorMenuBar>
-          <EditorMenu label="Datei">
-            <button type="button" onClick={() => setExportsOpen(true)}>Ausgabe erstellen</button>
+      <section ref={root} className="editor editor-shell scene-editor" data-v3={workbench || undefined} {...presentation.attributes}
+        hidden={auxiliaryOpen} data-focus={focused && !auxiliaryOpen || undefined}
+        aria-label={t("Edit stage layout", "Bühnenbild bearbeiten")}>
+        {!auxiliaryOpen && <EditorMenuBar>
+          <EditorMenu label={t("File", "Datei")}>
+            {workbench && <CommandButton command={saveCommand} />}
+            <button type="button" onClick={() => { if (workbench) cancelInsertion(); setExportsOpen(true); }}>Ausgabe erstellen</button>
             <button type="button" data-testid="export-gltf" disabled={exchangeBlocked} title={exchangeBlocked ? 'Erst speichern, dann exportieren.' : 'Bühnenbild und Spielstätte als glTF-Datei (.glb) für Visualisierungen'}
               onClick={() => void exportExchange('gltf')}>Export als glTF (.glb)</button>
             <button type="button" data-testid="export-mvr" disabled={exchangeBlocked} title={exchangeBlocked ? 'Erst speichern, dann exportieren.' : 'Bühnenbild als MVR-Datei (DIN SPEC 15801) für Lichtpulte und Visualisierer'}
               onClick={() => void exportExchange('mvr')}>Export als MVR</button>
             <button type="button" onClick={onClose}>Bühnenbild schließen</button>
           </EditorMenu>
-          <EditorMenu label="Bearbeiten">
-            <button type="button" disabled={!selectedIds.length} onClick={copy}>Kopieren</button>
-            <button type="button" disabled={readOnly || !selectedIds.length} onClick={cut}>Ausschneiden</button>
-            <button type="button" disabled={readOnly || !clipboard} onClick={paste}>Einfügen</button>
-            <button type="button" disabled={readOnly || !selectedIds.length} onClick={removeSelected}>Löschen</button>
-            <button type="button" disabled={readOnly || !canFormGroup(state.present, selectedMembers)}
-              onClick={() => commit(formGroup(state.present, selectedMembers, crypto.randomUUID()))}>Gruppieren</button>
-            <button type="button" disabled={readOnly || !selectedGroup}
-              onClick={() => selectedGroup && commit(ungroup(state.present, selectedGroup.id))}>Gruppe auflösen</button>
+          <EditorMenu label={t("Edit", "Bearbeiten")}>
+            {workbench ? <>
+              <CommandButton command={editCommands.undo} />
+              <CommandButton command={editCommands.redo} />
+              {selectionCommands.map(command => <CommandButton command={command} key={command.id} />)}
+              <CommandButton command={editCommands.renameScene} />
+            </> : <>
+              <button type="button" disabled={!selectedIds.length} onClick={copy}>Kopieren</button>
+              <button type="button" disabled={readOnly || !selectedIds.length} onClick={cut}>Ausschneiden</button>
+              <button type="button" disabled={readOnly || !clipboard} onClick={paste}>{t("Insert", "Einfügen")}</button>
+              <button type="button" disabled={readOnly || !selectedIds.length} onClick={removeSelected}>Löschen</button>
+              <button type="button" disabled={readOnly || !canFormGroup(state.present, selectedMembers)}
+                title="Gruppieren (G oder Strg+G)" aria-keyshortcuts="G Control+G"
+                onClick={() => commit(formGroup(state.present, selectedMembers, crypto.randomUUID()))}>Gruppieren</button>
+              <button type="button" disabled={readOnly || !selectedGroup}
+                title="Gruppe auflösen (G oder Strg+G)" aria-keyshortcuts="G Control+G"
+                onClick={() => selectedGroup && commit(ungroup(state.present, selectedGroup.id))}>Gruppe auflösen</button>
+            </>}
           </EditorMenu>
-          <EditorMenu label="Ansicht">
+          <EditorMenu label={t("View", "Ansicht")}>
+            {workbench && <SpatialViewOptions presentation={presentation} onReset={resetWorkbench} showWidth={!!dock.active} canMoveDock disabled={busyGesture()} />}
+            {workbench && wideEditor && <label className="split-control">
+              <input type="checkbox" checked={libraryBesideViewport} onChange={event => {
+                if (event.target.checked && dock.active === 'library') dock.setActive('properties');
+                setLibraryBesideViewport(event.target.checked);
+              }} /> Bibliothek links anzeigen
+            </label>}
             <button type="button" onClick={() => dock.setOpen('properties', open => !open)}>{dock.active === 'properties' ? 'Eigenschaften ausblenden' : 'Eigenschaften einblenden'}</button>
             <button type="button" onClick={() => dock.setActive('display')}>Anzeige einstellen</button>
             <button type="button" onClick={() => dock.setActive('lighting')}>Licht einstellen</button>
-            <label className="split-control" hidden={view !== 'split'}>Aufteilung<input aria-label="Ansichten aufteilen" type="range" min="30" max="70" value={viewShare} onChange={event => setViewShare(Number(event.target.value))} /></label>
+            <SpatialSplitOptions split={split} visible={viewMode === 'split' && !narrowEditor} canStack={workbench} />
             <button type="button" onClick={toggleFullscreen}>Vollbild umschalten</button>
-            <button type="button" onClick={() => setVenueOpen(true)}>Spielstätte bearbeiten</button>
+            <button type="button" onClick={() => { if (workbench) cancelInsertion(); setVenueOpen(true); }}>Spielstätte bearbeiten</button>
           </EditorMenu>
-          <EditorMenu label="Einfügen">
-            <button type="button" onClick={() => dock.setActive('library')}>Bibliothek öffnen</button>
+          <EditorMenu label={t("Insert", "Einfügen")}>
+            <button type="button" onClick={() => { if (!sideLibraryOpen) dock.setActive('library'); }}>{t("Open library", "Bibliothek öffnen")}</button>
           </EditorMenu>
-          <EditorMenu label="Hilfe">
+          <EditorMenu label={t("Help", "Hilfe")}>
             {!localCapabilities.local && <FeedbackButton />}
             <button type="button" onClick={() => setHelpOpen(open => !open)}>{helpOpen ? 'Bedienung ausblenden' : 'Bedienung anzeigen'}</button>
             <a href="#/hilfe">Zur vollständigen Hilfe</a>
           </EditorMenu>
-        </EditorMenuBar>
+          {workbench && <CommandPalette canOpen={() => !busyGesture() && !insertion.current && !dimensioning && !cableDrawing}
+            commands={[...Object.values(editCommands),
+              { id: 'catalogue', label: 'Bauteilbibliothek im Bühnenbild öffnen', run: () => { if (!sideLibraryOpen) dock.setActive('library'); } },
+              propertiesCommand, presentation.focusCommand, ...taskCommands, ...viewCommands.map(entry => entry.command),
+              { id: 'stock-batch', label: t("Assign stock", "Bestand zuordnen"), keywords: 'Bestandsstücke Materialbedarf', unavailable: stockBatchBlocked, run: () => {
+                if (task !== 'Bestand') changeTask('Bestand');
+                dock.setActive('properties');
+              } },
+            ]} />}
+        </EditorMenuBar>}
         <header className="editor-toolbar editor-heading compact-editor-heading">
-          <button type="button" className="quiet back-button" onClick={onClose} title="Zur Übersicht" aria-label="Zur Übersicht"><ToolIcon name="back" /></button>
-          <div className="scene-title"><h2 title={sceneName}>{sceneName}</h2><span className="scene-context">{initial.productionName} · {venueName}</span></div>
-          {canRename && !readOnly && <button type="button" className="quiet" onClick={renameScene}>Umbenennen</button>}
+          <button type="button" className="quiet back-button" onClick={onClose} title={t("Back to overview", "Zur Übersicht")} aria-label={t("Back to overview", "Zur Übersicht")}><ToolIcon name="back" /></button>
+          <div className="scene-title"><h2 title={sceneName}>{sceneName}</h2><span className="scene-context"
+            title={workbench ? `${initial.productionName} · ${venueName} · Spielstättenfassung ${venueVersionId}` : undefined}>{initial.productionName} · {venueName}</span></div>
+          {workbench && <label className="workbench-task"><span>{t("Task", "Arbeitsplatz")}</span>
+            <select aria-label={t("Task", "Arbeitsplatz")} value={task} onChange={event => {
+              const index = event.target.selectedIndex;
+              const command = taskCommands[index];
+              if (command) dispatchCommand(command);
+            }}>
+              {SCENE_TASKS.map(name => <option key={name} value={name}>{t(ENGLISH_TASKS[name], name)}</option>)}
+            </select>
+          </label>}
+          {workbench && <SpatialFocusRestore presentation={presentation} />}
+          {workbench && focused && (insertion.current || busyGesture() || dimensioning || cableDrawing || requisite) &&
+            <button type="button" className="quiet focus-restore" onClick={() => {
+              cancelGesture(); cancelInsertion(); setDimensioning(null); setCableDrawing(null); setRequisite(undefined);
+            }}>{t("Cancel tool", "Werkzeug abbrechen")}</button>}
+          {canRename && !readOnly && <button type="button" className="quiet"
+            disabled={workbench && !!editCommands.renameScene.unavailable()} title={workbench ? 'Bühnenbild umbenennen (F2)' : undefined}
+            onClick={() => workbench ? dispatchCommand(editCommands.renameScene) : void renameScene()}>{t("Rename", "Umbenennen")}</button>}
           {!readOnly && <div className="document-history">
-            <button type="button" className="quiet" disabled={!!preview || !state.past.length} onClick={performUndo} title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><ToolIcon name="undo" /></button>
-            <button type="button" className="quiet" disabled={!!preview || !state.future.length} onClick={performRedo} title="Wiederholen (Strg+Umschalt+Z)" aria-label="Wiederholen"><ToolIcon name="redo" /></button>
+            <button type="button" className="quiet" disabled={workbench ? !!editCommands.undo.unavailable() : !!preview || !state.past.length}
+              onClick={() => workbench ? dispatchCommand(editCommands.undo) : runStageCommand('undo')} title="Rückgängig (Strg+Z)" aria-label={t("Undo", "Rückgängig")}><ToolIcon name="undo" /></button>
+            <button type="button" className="quiet" disabled={workbench ? !!editCommands.redo.unavailable() : !!preview || !state.future.length}
+              onClick={() => workbench ? dispatchCommand(editCommands.redo) : runStageCommand('redo')} title="Wiederholen (Strg+Umschalt+Z)" aria-label={t("Redo", "Wiederholen")}><ToolIcon name="redo" /></button>
           </div>}
           {!readOnly && <SnapToggle enabled={snapEnabled} onChange={setSnapEnabled} />}
           <span className={`save-state save-status save-${saveState.status}`} role="status">
             {pendingForms > 0
-              ? 'Nicht übernommene Eingaben'
+              ? t("Unapplied input", "Nicht übernommene Eingaben")
               : saveState.status === 'conflict' && saveState.conflictKind === 'lease'
-                ? 'Bearbeitung abgelaufen'
-                : statusText[saveState.status]}
+                ? t("Editing lease expired", "Bearbeitung abgelaufen")
+                : workbench && permissionReadOnly ? t("Read only", "Nur Ansicht") : t(saveLabels[saveState.status][0], saveLabels[saveState.status][1])}
           </span>
-          {saveState.status === 'failed' && <button type="button" onClick={() => saver.retry()}>Erneut speichern</button>}
-          {permissionReadOnly && onRequestEditing && <button type="button" onClick={onRequestEditing}>Bearbeitung anfordern</button>}
-          <div className="workspace-viewbar" role="toolbar" aria-label="Ansichten">
-            <div className="view-modes">{(narrowEditor ? (['plan', 'stage'] as const) : (['plan', 'stage', 'split'] as const)).map(mode =>
-              <button key={mode} type="button" className="quiet" aria-pressed={view === mode} onClick={() => setView(mode)}>{VIEW_LABELS[mode]}</button>)}</div>
-            <button type="button" className="quiet" onClick={toggleFullscreen} title="Vollbild" aria-label="Vollbild"><ToolIcon name="expand" /></button>
+          {saveState.status === 'failed' && <button type="button" onClick={() => saver.retry()}>{t("Retry save", "Erneut speichern")}</button>}
+          {permissionReadOnly && onRequestEditing && <button type="button" onClick={onRequestEditing}>{t("Request editing", "Bearbeitung anfordern")}</button>}
+          <div className="workspace-viewbar" role="toolbar" aria-label={t("Views", "Ansichten")}>
+            <div className="view-modes">{viewCommands.filter(entry => !entry.command.unavailable()).map(({ mode, command }) =>
+              <button key={mode} type="button" className="quiet" aria-pressed={(narrowEditor ? view : viewMode) === mode}
+                onClick={() => dispatchCommand(command)}>{t(ENGLISH_VIEWS[mode], VIEW_LABELS[mode])}</button>)}</div>
+            <button type="button" className="quiet" onClick={toggleFullscreen} title={t("Full screen", "Vollbild")} aria-label={t("Full screen", "Vollbild")}><ToolIcon name="expand" /></button>
           </div>
         </header>
         {['failed', 'conflict'].includes(saveState.status) && <div className="error" role="alert">
@@ -1221,36 +1680,36 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
           {recoveryMessage && <p role="status">{recoveryMessage}</p>}
         </div>}
         {catalogMessage && <p role="alert" className="error">{catalogMessage}</p>}
-        <div className="tool-rail" role="toolbar" aria-label="Werkzeuge">
+        <div className="tool-rail" role="toolbar" aria-label={t("Tools", "Werkzeuge")}>
           <button type="button" aria-pressed={!insertChoice && !dimensioning && !cableDrawing && !placingGhost} className={insertChoice || dimensioning || cableDrawing || placingGhost ? '' : 'active'}
             onClick={() => {
-              setInsertChoice(undefined); setToolMenu(undefined); setDimensioning(null); setCableDrawing(null);
+              cancelInsertion(); setToolMenu(undefined); setDimensioning(null); setCableDrawing(null);
               setSelectedDimension(undefined); setSelectedCableRunId(undefined); setSelectedCableVertex(undefined);
               cancelPlacement(); setSnapStatus(undefined);
-            }} title="Auswählen, verschieben, drehen (Esc)" aria-label="Auswahl">
-            <ToolIcon name="select" /><span>Auswahl</span>
+            }} title="Auswählen, verschieben, drehen (Esc)" aria-label={t("Select", "Auswahl")}>
+            <ToolIcon name="select" /><span>{t("Select", "Auswahl")}</span>
           </button>
           <button type="button" aria-pressed={dimensioning !== null} disabled={readOnly || !!preview || (state.present.dimensions ?? []).length >= 200}
             onClick={() => {
-              cancelPlacement(); setInsertChoice(undefined); setToolMenu(undefined); setCableDrawing(null); setSelectedDimension(undefined);
+              cancelPlacement(); cancelInsertion(); setToolMenu(undefined); setCableDrawing(null); setSelectedDimension(undefined);
               if (dimensioning) { setDimensioning(null); setSnapStatus(undefined); }
               else {
                 setDimensioning({});
                 setSnapStatus('Ersten Punkt wählen. Der rote Punkt zeigt Ecke oder Kantenmitte. Escape bricht ab.');
               }
-            }} title="Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen" aria-label="Maß hinzufügen">
+            }} title="Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen" aria-label={t("Add measurement", "Maß hinzufügen")}>
             <ToolIcon name="expand" /><span>Maß</span>
           </button>
           <button type="button" aria-pressed={cableDrawing !== null} disabled={readOnly || !!preview || (state.present.cableRuns ?? []).length >= 250}
             onClick={() => {
-              cancelPlacement(); setInsertChoice(undefined); setToolMenu(undefined); setDimensioning(null);
+              cancelPlacement(); cancelInsertion(); setToolMenu(undefined); setDimensioning(null);
               setSelectedCableRunId(undefined); setSelectedCableVertex(undefined); setCablesOpen(true);
               if (cableDrawing) { setCableDrawing(null); setSnapStatus(undefined); }
               else {
                 setCableDrawing({ points: [] });
                 setSnapStatus('Kabel-Polylinie: Punkte im Grundriss setzen · Enter oder Doppelklick beendet · Escape bricht ab.');
               }
-            }} title="Tatsächlichen Kabelweg als Polylinie zeichnen" aria-label="Kabel zeichnen">
+            }} title="Tatsächlichen Kabelweg als Polylinie zeichnen" aria-label={t("Draw cable", "Kabel zeichnen")}>
             <ToolIcon name="expand" /><span>Kabel</span>
           </button>
           {toolGroups.map(group => {
@@ -1259,12 +1718,12 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
             return <div key={group.category} className="wall-tool">
               <button type="button" className={`wall-tool-primary${placing ? ' active' : ''}`} aria-pressed={placing}
                 disabled={readOnly || catalog.loading} onClick={() => chooseInsert(primary, group.category)}
-                title={`${primary.label} einsetzen`} aria-label={`${primary.label} einsetzen`}>
+                title={t(`Insert ${primary.label}`, `${primary.label} einsetzen`)} aria-label={t(`Insert ${primary.label}`, `${primary.label} einsetzen`)}>
                 <ToolIcon name={CATEGORY_ICONS[group.category] ?? 'plus'} /><span>{group.category}</span>
               </button>
               {group.choices.length > 1 && <button type="button" className="wall-tool-menu" disabled={readOnly || catalog.loading}
                 aria-haspopup="dialog" aria-expanded={toolMenu?.category === group.category}
-                title={`${group.category}: alle Bauteile und Größen`} aria-label={`${group.category}: weitere Bauteile`}
+                title={`${group.category}: alle Bauteile und Größen`} aria-label={t(`${group.category}: more parts`, `${group.category}: weitere Bauteile`)}
                 onClick={event => {
                   const box = event.currentTarget.getBoundingClientRect();
                   setToolMenu(open => open?.category === group.category ? undefined
@@ -1272,7 +1731,11 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
                 }}><span aria-hidden="true">▸</span></button>}
             </div>;
           })}
-          <button type="button" onClick={() => { setToolMenu(undefined); dock.setActive('library'); }} title="Alle Bauteile in der Bibliothek" aria-label="Bibliothek öffnen">
+          {workbench && <button type="button" className="quiet" ref={objectListToggle} aria-expanded={objectListOpen}
+            aria-controls={objectListOpen ? 'workbench-object-list' : undefined} onClick={() => setObjectListOpen(value => !value)}>
+            <ToolIcon name="tray" /><span>Objekte</span>
+          </button>}
+          <button type="button" onClick={() => { setToolMenu(undefined); if (!sideLibraryOpen) dock.setActive('library'); }} title="Alle Bauteile in der Bibliothek" aria-label={t("Open library", "Bibliothek öffnen")}>
             <ToolIcon name="library" /><span>Mehr …</span>
           </button>
         </div>
@@ -1288,7 +1751,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
           <div className="tool-menu-backdrop" onPointerDown={() => setToolMenu(undefined)} />
           <div className="wall-type-dialog tool-menu" role="dialog" aria-label={openGroup.category} style={{ left: toolMenu.left, top: toolMenu.top }}>
             <header><strong>{openGroup.category} einsetzen</strong>
-              <button type="button" className="quiet" aria-label="Schließen" onClick={() => setToolMenu(undefined)}>×</button></header>
+              <button type="button" className="quiet" aria-label={t("Close", "Schließen")} onClick={() => setToolMenu(undefined)}>×</button></header>
             <div className="wall-type-choices">{openGroup.choices.map(choice => {
               const [name, size] = choice.label.split(' · ');
               return <button key={choiceKey(choice)} type="button" aria-label={choice.label} onClick={() => chooseInsert(choice, openGroup.category)}>
@@ -1297,24 +1760,54 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
             })}</div>
           </div>
         </>}
-        <div className="workspace-main editor-grid dock-grid" data-dock-open={!!dock.active}>
+        <div className="workspace-main editor-grid dock-grid" data-dock-open={!!dock.active && !(sideLibraryOpen && dock.active === 'library')}
+          data-object-list={objectListOpen || undefined} data-side-library={sideLibraryOpen && !focused || undefined}>
+          {workbench && objectListOpen && !focused && <ObjectList objects={state.present.objects} groups={state.present.groups ?? []}
+            batchSelection={task === 'Bestand'} selected={selectedSet} onSelect={(ids, keepOpen) => {
+              if (pendingForms > 0) { dock.setActive('properties'); return; }
+              cancelGesture();
+              cancelInsertion();
+              clearPlanSelection();
+              setSelectedIds(ids);
+              dock.setActive('properties');
+              if (narrowEditor && !keepOpen) { setObjectListOpen(false); objectListToggle.current?.focus(); }
+            }} onClose={() => {
+              setObjectListOpen(false);
+              objectListToggle.current?.focus();
+            }} />}
           <div className={`editor-canvas editor-views editor-view-${view}`} data-mode={view}
-            style={view === 'split' ? { gridTemplateColumns: `minmax(0, ${viewShare}fr) minmax(0, ${100 - viewShare}fr)` } : undefined}>
-            {view !== 'stage' && plan}
-            {view !== 'plan' && stage}
+            style={view === 'split' ? split.style : undefined}>
+            {(workbench || view !== 'stage') && plan}
+            {workbench
+              ? (stageVisited || view !== 'plan') && <div className="workbench-stage-host" hidden={view === 'plan'}
+                {...menu.canvasHandlers}>{stage}</div>
+              : view !== 'plan' && stage}
           </div>
           <EditorDock dock={dock} stageVisible={view !== 'plan'} onShowStage={() => setView('stage')}
+            sideLibrary={sideLibraryOpen ? { close: () => {
+              if (dock.active === 'library') dock.setActive(null);
+              setLibraryBesideViewport(false);
+            } } : undefined}
             display={<PlanDisplayToggles value={planDisplay} onChange={setPlanDisplay} />}
             library={<div className="part-library"><h3>Bauteile</h3>
-              <p className="muted">Die gängigen Bauteile stehen links in der Werkzeugleiste, nach Art sortiert.</p>
-              {allParts.map(part => <div key={part.id} className="library-row"><div><strong>{part.name}</strong><br /><span className="muted">{part.category}</span></div>
-                <button type="button" disabled={readOnly} onClick={() => chooseInsert({ partId: part.id, revision: part.latestRevision, label: part.name })}>Einsetzen</button></div>)}
+              {workbench ? <InsertionCatalogue parts={catalog.summaries} index={catalog.index} objects={state.present.objects}
+                stock={stockItems} stockStatus={stockStatus} counts={stockCounts} loading={catalog.loading}
+                readOnly={readOnly} onInsert={chooseInsert}
+                onDrag={view !== 'stage' ? { start: startCatalogueDrag, end: endCatalogueDrag } : undefined} /> : <>
+                <p className="muted">Die gängigen Bauteile stehen links in der Werkzeugleiste, nach Art sortiert.</p>
+                {allParts.map(part => <div key={part.id} className="library-row"><div><strong>{part.name}</strong><br /><span className="muted">{part.category}</span></div>
+                  <button type="button" disabled={readOnly} onClick={() => chooseInsert({ partId: part.id, revision: part.latestRevision, label: part.name })}>Einsetzen</button></div>)}
+              </>}
               <SurfaceRegistryPanel readOnly={readOnly} />
               <RequisitenPanel workspaceId={workspaceId} readOnly={readOnly} assets={workspaceAssets.assets}
                 onChanged={() => void workspaceAssets.reload()}
-                onPlace={asset => { setInsertChoice(undefined); setRequisite(asset); dock.closeAfterPlacement(); }} />
+                onPlace={asset => { cancelInsertion(); setRequisite(asset); dock.closeAfterPlacement(); }} />
             </div>}
-            properties={selectedCurtain
+            properties={<>
+              {workbench && task === 'Bestand' && <StockBatchPanel layout={state.present}
+                resolved={committedObjects} selected={selectedSet} stock={stockItems} stockStatus={stockStatus} demand={stockReview?.rows}
+                reason={stockBatchBlocked()} onCommit={layout => { if (!stockBatchBlocked()) commit(layout); }} />}
+              {selectedCurtain
               ? <aside className="wall-inspector"><h3>Molton-Vorhang</h3>
                 <FixtureChoices curtains={sceneCurtains} doors={venueDoors} selected={fixtureSelection} onPick={pickVenueFixture} />
                 <VenueCurtainOpenForm key={selectedCurtain.id} openPercent={selectedCurtain.openPercent} readOnly={readOnly}
@@ -1341,7 +1834,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
                 latestRevision={latestById.get(selected.object.part.id)} stockItems={stockItems}
                 assignedElsewhere={stockAssignments(shown.objects, selected.object.id)}
                 supports={supportOptions} readOnly={readOnly}
-                onApply={commitObject} onRemove={removeSelected}
+                onApply={commitObject} onRemove={() => removeInspectedObject.current(selected.object.id)}
                 onPendingChange={pending => setPendingForms(count => adjustPendingCount(count, pending))}
                 onUpdateRevision={() => {
                   const revision = latestById.get(selected.object.part.id);
@@ -1350,13 +1843,31 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
               : <aside className="wall-inspector"><h3>Keine Auswahl</h3><p className="muted">Bauteil im Grundriss oder in der Raumsicht wählen.</p>
                 <FixtureChoices curtains={sceneCurtains} doors={venueDoors} onPick={pickVenueFixture} />
                 <p>{shown.objects.length} Bauteile · {shown.joints.length} Verbindungen</p>
-                {uniqueRefs(shown).length > 0 && <p className="muted">{uniqueRefs(shown).length} verwendete Bauteilrevisionen</p>}</aside>} />
+                {uniqueRefs(shown).length > 0 && <p className="muted">{uniqueRefs(shown).length} verwendete Bauteilrevisionen</p>}</aside>}
+            </>} />
         </div>
+        {workbench && issuesOpen && !focused && <section className="workbench-issues" id="workbench-issues" aria-label={t("Review issues", "Prüfhinweise")}>
+          {stockCheckFailed && <button type="button" onClick={() => setStockAttempt(value => value + 1)}>Bestandsprüfung wiederholen</button>}
+          <SceneIssueList issues={warnings} empty={stockStatus === 'loading' || catalog.loading ? 'Prüfhinweise werden geladen …' : 'Keine Prüfhinweise.'}
+            locate={{ available: new Set(state.present.objects.map(object => object.id)), run: locateIssue }} />
+        </section>}
+        {menu.anchor && <CommandContextMenu id={menu.id} label="Bühnenbild-Aktionen" anchor={menu.anchor}
+          commands={[propertiesCommand, editCommands.paste,
+            ...(selectedIds.length || selectedCableRunId || selectedDimension
+              ? selectionCommands.filter(command => command !== editCommands.paste)
+              : [editCommands.renameScene, editCommands.undo, editCommands.redo])]}
+          onClose={menu.close} />}
         <div className="workspace-statusbar">
+          {workbench && <button type="button" className="quiet" {...menu.trigger}>{t("Actions", "Aktionen")}</button>}
+          {workbench && <button type="button" className="quiet workbench-issue-toggle" aria-expanded={issuesOpen && !focused}
+            aria-controls={issuesOpen && !focused ? 'workbench-issues' : undefined}
+            onClick={() => setIssuesOpen(open => !open)}>Prüfhinweise ({warnings.length})</button>}
           <span><span className="status-dot" />Bühnenbild · {shown.objects.length} Bauteile</span>
           <span className="selection-count" hidden={!selectedIds.length && !selectedDimension && !selectedCableRunId} data-testid="selection-count">{selectedCableRunId && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < ((shown.cableRuns ?? []).find(run => run.id === selectedCableRunId)?.path.length ?? 0) - 1 ? '1 Zwischenpunkt ausgewählt' : selectedCableRunId ? '1 Kabelweg ausgewählt' : selectedDimension ? '1 Maß ausgewählt' : `${selectedIds.length} ausgewählt`}</span>
-          <span className="status-hint" role="status" title={snapStatus}>{snapStatus
-            ?? (insertChoice ? 'Klicken setzt das Bauteil · Esc bricht ab'
+          <span className="status-hint" role="status" title={snapStatus}
+            data-placement={!!(insertChoice || requisite || placingGhost) || undefined}>{snapStatus
+            ?? (requisite ? `„${requisite.name}“ platzieren · Escape bricht ab`
+              : insertChoice ? `„${insertChoice.label}“ platzieren · Pfeiltasten, R, Enter · Escape bricht ab`
               : placingGhost ? 'Klicken zum Platzieren · Escape bricht ab'
               : selectedIds.length ? 'Ziehen verschiebt · Oranger Griff ↻ dreht · Alt hält das Einrasten an · Entf löscht'
                 : 'Klicken wählt aus · Ziehen auf freier Fläche wählt mehrere · Strg+Z macht rückgängig')}</span>
@@ -1367,14 +1878,14 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
         {helpOpen && <div className="workspace-help"><h3>Arbeiten im Grundriss</h3>
           <p className="muted viewport-hint">Raster: 1 m · Zwei-Finger-Scroll oder Mittelklick verschiebt den Ausschnitt · Pinch oder Strg+Scroll zoomt · „Passend“ zeigt wieder die ganze Bühne.</p>
           <p>Bauteil links wählen und im Grundriss anklicken. Ziehen verschiebt, der orange Griff ↻ dreht in 15°-Schritten. Ziehen auf freier Fläche wählt alle vollständig umschlossenen Bauteile.</p>
-          <p>In der Raumsicht zieht „Größe ziehen“ an Wänden und Podesten. Ein Bühnenelement bleibt ein Umriss, rastet auf 0,5&nbsp;m, und die Fugen zeigen die Lagerstücke (2×1, 2×0,5, 1×1, 1×0,5&nbsp;m).</p>
+          <p>In der Raumsicht: Leertaste auswählen, M verschieben, Q drehen, P Größe ziehen an Wänden und Podesten. Ein Bühnenelement bleibt ein Umriss, rastet auf 0,5&nbsp;m, und die Fugen zeigen die Lagerstücke (2×1, 2×0,5, 1×1, 1×0,5&nbsp;m).</p>
           <p>Einrasten: {SNAP_NOTICE} Der Schalter „Einrasten“ oben stellt es ab, die Alt-Taste setzt es für eine Bewegung aus.</p>
-          <p>Strg+C kopiert, Strg+V hängt die Kopie an den Zeiger — Klick setzt sie, Escape bricht ab. Maß misst zwischen zwei Punkten, Kabel zeichnet einen Weg (Enter oder Doppelklick beendet). Entf löscht, Esc bricht Einsetzen und Bewegungen ab. Überschneidungen erscheinen rot.</p>
+          <p>Strg+C kopiert, Strg+V hängt die Kopie an den Zeiger — Klick setzt sie, Escape bricht ab. G oder Strg+G gruppiert. Maß misst zwischen zwei Punkten, Kabel zeichnet einen Weg (Enter oder Doppelklick beendet). Entf löscht, Esc bricht Einsetzen und Bewegungen ab. Überschneidungen erscheinen rot.</p>
           <p><a href="#/hilfe">Zur vollständigen Hilfe</a></p>
         </div>}
       </section>
     </EditorDockContext>
-  </SurfaceRegistryProvider>;
+  </SurfaceRegistryProvider></>;
 }
 
 function FixtureChoices({ curtains, doors, selected, onPick }: {

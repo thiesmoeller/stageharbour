@@ -16,7 +16,7 @@ test('delete confirmations use the app modal instead of the browser dialog', asy
   });
   await expect(page.getByRole('heading', { name: 'ConfirmSzene' })).toBeVisible();
   await page.getByRole('button', { name: 'Zur Übersicht' }).click();
-  await expect(page.getByRole('heading', { name: 'Produktionen & Bühnenbilder' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ConfirmModal', exact: true }).first()).toBeVisible();
 
   const card = page.locator('.scene-card').filter({
     has: page.getByRole('button', { name: 'ConfirmModal · ConfirmSzene ConfirmSaal' }),
@@ -66,18 +66,18 @@ test('confirmed dirty route leave is not vetoed by the scene editor', async ({ p
   await expect(page.locator('.save-status')).toHaveText('Gespeichert');
   await page.getByLabel('X (mm)', { exact: true }).fill('4500');
   await expect(page.locator('.save-status')).toHaveText('Nicht übernommene Eingaben');
-  await page.evaluate(() => { window.location.hash = '#/produktionen'; });
+  await page.evaluate(() => { window.location.hash = '#/next/produktionen'; });
   const dialog = page.getByRole('dialog', { name: 'Ort wechseln?' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Verwerfen und wechseln', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Produktionen & Bühnenbilder' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Produktionen' })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/produktionen$/);
+  await expect(page).toHaveURL(/#\/next\/produktionen$/);
 });
 
 test('venue name edits are pending and protected on leave', async ({ page }) => {
   await signInToPlans(page);
-  await page.getByRole('button', { name: /Spielstätten & Bühnen/ }).click();
+  await page.getByRole('link', { name: /^Spielstätten$/ }).click();
   await page.getByRole('button', { name: 'Neue Spielstätte', exact: true }).click();
   await page.getByLabel('Name der Spielstätte').fill('Namensaal');
   await page.getByRole('button', { name: 'Spielstätte anlegen', exact: true }).click();
@@ -88,21 +88,21 @@ test('venue name edits are pending and protected on leave', async ({ page }) => 
   await page.getByLabel('Name der Spielstätte').fill('Namensaal geändert');
   await expect(page.getByText('Nicht gespeicherter Spielstättenname', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Zur Spielstättenübersicht' })).toBeDisabled();
-  await page.evaluate(() => { window.location.hash = '#/produktionen'; });
+  await page.evaluate(() => { window.location.hash = '#/next/produktionen'; });
   const dialog = page.getByRole('dialog', { name: 'Ort wechseln?' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Hier bleiben', exact: true }).click();
   await expect(page.getByLabel('Name der Spielstätte')).toHaveValue('Namensaal geändert');
-  await page.evaluate(() => { window.location.hash = '#/produktionen'; });
+  await page.evaluate(() => { window.location.hash = '#/next/produktionen'; });
   await page.getByRole('dialog', { name: 'Ort wechseln?' })
     .getByRole('button', { name: 'Verwerfen und wechseln', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Produktionen & Bühnenbilder' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Produktionen' })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('venue stage-deck sizes buffer typing before snap', async ({ page }) => {
   await signInToPlans(page);
-  await page.getByRole('button', { name: /Spielstätten & Bühnen/ }).click();
+  await page.getByRole('link', { name: /^Spielstätten$/ }).click();
   await page.getByRole('button', { name: 'Neue Spielstätte', exact: true }).click();
   await page.getByLabel('Name der Spielstätte').fill('DeckSaal');
   await page.getByRole('button', { name: 'Spielstätte anlegen', exact: true }).click();

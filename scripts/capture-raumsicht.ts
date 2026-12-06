@@ -5,7 +5,7 @@
  *   npm run build
  *   flock /tmp/stageharbour-e2e.lock node --import tsx scripts/capture-raumsicht.ts --out docs/measurements/raumsicht-port/after
  *
- * Starts tests/helpers/browser-server.ts on port 4173 (shared with the e2e suite, hence the lock),
+ * Starts tests/helpers/browser-server.ts on PLAYWRIGHT_PORT (4173 by default, shared with the e2e suite, hence the lock),
  * builds the scenes through the API and saves one image per shot at a fixed viewport and fixed
  * camera presets. Textures and catalogue models come from their public hosts, so the machine needs
  * network access; a shot taken without it shows the fallback colours instead.
@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Locator, type Page } from '@playwright/test';
 import { testAdministrator } from '../tests/helpers/database.js';
+import { parseWorkspaceLocation } from '../src/client/workspaceRoutes.js';
 import { cubeGlb } from '../tests/helpers/model.js';
 import { layoutSchema, newBrace, newWall, venueGeometrySchema, type Layout, type VenueGeometry } from '../src/shared/layout.js';
 import { layoutV1ToV2, type LayoutV1 } from '../src/shared/layoutMigrate.js';
@@ -30,7 +31,7 @@ import { newLightingFixture } from '../src/shared/hangPlan.js';
 import { newOverheadBox } from '../src/shared/overhead.js';
 import { newKeepClearZone } from '../src/shared/keepClear.js';
 
-const BASE_URL = 'http://127.0.0.1:4173';
+const BASE_URL = `http://127.0.0.1:${Number(process.env.PLAYWRIGHT_PORT ?? 4173)}`;
 const VIEWPORT = { width: 1280, height: 800 };
 const SETTLE_MS = 2500;
 const CACTUS = {
@@ -78,6 +79,7 @@ async function stopServer(server: ChildProcess) {
 
 async function signIn(page: Page) {
   await page.goto(`${BASE_URL}/`);
+  await page.getByRole('tab', { name: 'Passwort' }).click();
   await page.getByLabel('E-Mail-Adresse').fill(testAdministrator.email);
   await page.getByLabel('Passwort', { exact: true }).fill(testAdministrator.password);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
@@ -140,7 +142,7 @@ async function createScene(
   size: { width: number; depth: number },
   build: (venue: VenueGeometry) => { venue?: VenueGeometry; layout: Layout },
 ) {
-  await page.goto(`${BASE_URL}/#/produktionen`);
+  await page.goto(`${BASE_URL}/#/next/produktionen`);
   await page.getByRole('button', { name: 'Neue Produktion' }).click();
   await page.getByRole('textbox', { name: 'Produktion' }).fill(names.production);
   const venueSelect = page.getByLabel('Vorhandene Spielstätte');
@@ -151,8 +153,10 @@ async function createScene(
   await page.getByRole('textbox', { name: 'Bühnenbild' }).fill(names.scene);
   await page.getByRole('button', { name: 'Produktion anlegen' }).click();
   await page.getByRole('heading', { name: names.scene }).waitFor({ timeout: 30_000 });
-  await page.waitForURL(/#\/szenen\//);
-  const sceneId = decodeURIComponent(new URL(page.url()).hash.replace('#/szenen/', ''));
+  const url = new URL(page.url());
+  const location = parseWorkspaceLocation(url.hash);
+  if (location?.section !== 'plans' || !('sceneId' in location) || !location.sceneId) throw new Error('Bühnenbild-ID fehlt im Arbeitsbereich.');
+  const sceneId = location.sceneId;
   const base = `/scenes/${sceneId}`;
   const scene = await api<{ revision: number; venue: VenueGeometry }>(page, 'GET', base);
   const built = build(scene.venue);
@@ -167,7 +171,7 @@ async function createScene(
   } finally {
     await api(page, 'POST', `${base}/lease/release`);
   }
-  return { sceneId, name: names.scene };
+  return { hash: url.hash, name: names.scene };
 }
 
 function emptyLayout(): LayoutV1 {
@@ -301,12 +305,12 @@ function theatreScene(base: VenueGeometry): { venue: VenueGeometry; layout: Layo
 
 const stage = (page: Page) => page.locator('[data-testid="stage-view"]');
 
-async function openScene(page: Page, scene: { sceneId: string; name: string }) {
-  await page.goto(`${BASE_URL}/#/produktionen`);
-  await page.goto(`${BASE_URL}/#/szenen/${encodeURIComponent(scene.sceneId)}`);
+async function openScene(page: Page, scene: { hash: string; name: string }) {
+  await page.goto(`${BASE_URL}/#/next/produktionen`);
+  await page.goto(`${BASE_URL}/${scene.hash}`);
   await page.reload();
   await page.getByRole('heading', { name: scene.name }).waitFor({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Raumansicht', exact: true }).click();
+  await page.getByRole('button', { name: 'Raumsicht', exact: true }).click();
   await stage(page).locator('canvas').first().waitFor({ timeout: 60_000 });
 }
 

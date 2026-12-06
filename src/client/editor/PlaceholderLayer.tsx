@@ -18,7 +18,7 @@ export function PlaceholderLayer({ placeholders, selectedId, preview, readOnly, 
     const chosen = selectedId === item.id || groupedIds.has(`placeholder:${item.id}`);
     const overlap = overlappingIds?.has(item.id);
     const w = item.width, d = item.depth;
-    return <g key={item.id} data-print-layer={item.kind === 'chair' ? 'audience' : 'objects'} data-print-name={item.label} data-testid={`placeholder-${item.id}`} aria-label={item.label}
+    return <g key={item.id} data-plan-item={item.id} data-print-layer={item.kind === 'chair' ? 'audience' : 'objects'} data-print-name={item.label} data-testid={`placeholder-${item.id}`} aria-label={item.label}
       className={[readOnly ? '' : 'draggable-wall', overlap ? 'plan-overlap' : ''].filter(Boolean).join(' ') || undefined}
       transform={`translate(${item.x} ${-item.y}) rotate(${-item.rotation})`} onPointerDown={event => onPointerDown(event, item)}>
       {item.kind === 'chair' ? <>

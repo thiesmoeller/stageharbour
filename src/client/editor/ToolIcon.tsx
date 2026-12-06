@@ -1,4 +1,5 @@
 const paths = {
+  productions: 'M3 7h7l2 2h9v10H3V7Zm1 0V5h7l2 2h7v2',
   light: 'M9 18h6m-5 3h4M8 14a6 6 0 1 1 8 0l-1 3H9l-1-3ZM12 1v2M2 7l2 1m16 0 2-1',
   select: 'M5 3v17l5-5 4 7 3-2-4-7h7L5 3Z',
   orbit: 'M12 3v4m0 10v4M3 12h4m10 0h4M4 7c3-4 13-4 16 0s-1 10-8 10S1 11 4 7Zm4-3c-4 3-4 13 0 16s10-1 10-8S12 1 8 4Z',
@@ -12,6 +13,7 @@ const paths = {
   pushPull: 'M4 5h10v14H4V5Zm10 5h6m-2.5-3L21 12l-3.5 3',
   tray: 'M3 4h18v16H3V4Zm11 0v16m3-12h1m-1 4h1m-1 4h1',
   back: 'M15 5 8 12l7 7M8 12h13',
+  forward: 'M9 5l7 7-7 7m7-7H3',
   undo: 'M8 4 3 9l5 5M3 9h10a7 7 0 0 1 7 7v3',
   redo: 'm16 4 5 5-5 5M21 9H11a7 7 0 0 0-7 7v3',
   wall: 'M5 21V5l14-3v17L5 21ZM9 5v15',
@@ -26,7 +28,13 @@ const paths = {
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   expand: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',
+  split: 'M3 5h18v14H3zM12 5v14',
   edge: 'M4 12h16M8 8v8M16 8v8',
+  rectangle: 'M4 6h16v12H4Z',
+  line: 'M5 19 19 5m-14 9v5h5m4-14h5v5',
+  circle: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
+  polygon: 'm12 3 8 6-3 10H7L4 9l8-6Z',
+  measure: 'm3 15 12-12 6 6L9 21l-6-6Zm5-5 2 2m1-5 2 2m1-5 2 2',
   settings: 'M4 7h16M4 17h16M8 4v6m8 4v6',
   help: 'M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3m0 3v.1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
 };

@@ -3,6 +3,8 @@ import {
   PARAMETER_DISPLAYS, PARAMETER_DISPLAY_LABELS, PARAMETER_SCOPES, PARAMETER_SCOPE_LABELS, parameterDisplay,
   type PartDefinition, type PartParameter,
 } from '../../shared/parts/definition.js';
+import { useLocale } from '../i18n.js';
+import { starterPartNames } from '../../shared/parts/starter/names.js';
 import { formatNumber } from '../../shared/parts/issues.js';
 import { openingOwnedParameterKeys } from '../../shared/parts/openingParams.js';
 import { IssueLines, NumberInput, type FieldIssue } from './FormulaField.js';
@@ -86,6 +88,8 @@ export function OptionsPanel({ definition, onChange, issues, disabled, previewVa
   favourite: boolean | undefined;
   onFavourite: ((favourite: boolean) => void) | undefined;
 }) {
+  const { language, t } = useLocale();
+  const { name, category } = starterPartNames(definition, language);
   const owned = openingOwnedParameterKeys(definition);
   const options = definition.parameters.map((parameter, index) => ({ parameter, index })).filter(({ parameter }) => !owned.has(parameter.key));
   const variants = definition.variants ?? [];
@@ -94,15 +98,15 @@ export function OptionsPanel({ definition, onChange, issues, disabled, previewVa
   return <div className="designer-options" data-testid="designer-options">
     <section className="options-block">
       <label className="designer-field">Name
-        <input value={definition.name} disabled={disabled} data-testid="part-name" onChange={event => onChange({ ...definition, name: event.target.value })} />
+        <input value={name} disabled={disabled} data-testid="part-name" onChange={event => onChange({ ...definition, name: event.target.value })} />
       </label>
       <IssueLines issues={metaIssues('name')} />
-      <label className="designer-field">Kategorie
-        <input value={definition.category} disabled={disabled} data-testid="part-category" onChange={event => onChange({ ...definition, category: event.target.value })} />
+      <label className="designer-field">{t("Category", "Kategorie")}
+        <input value={category} disabled={disabled} data-testid="part-category" onChange={event => onChange({ ...definition, category: event.target.value })} />
       </label>
       <IssueLines issues={metaIssues('category')} />
       {favourite !== undefined && <label className="checkbox-line">
-        <input type="checkbox" checked={favourite} disabled={!onFavourite} onChange={event => onFavourite?.(event.target.checked)} />Favorit
+        <input type="checkbox" checked={favourite} disabled={!onFavourite} onChange={event => onFavourite?.(event.target.checked)} />{t("Favourite", "Favorit")}
       </label>}
     </section>
 

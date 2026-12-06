@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { createPortal } from 'react-dom';
 import type { Me } from '../../shared/contracts.js';
 import { FEEDBACK_ATTACHMENT_BYTES, feedbackHash, feedbackPageLabel, feedbackOptionsSchema, feedbackSchema, type FeedbackImage, type FeedbackReport, type FeedbackWork } from '../../shared/feedback.js';
+import { useLocale } from '../i18n.js';
 import { request } from '../api.js';
 import { parseWorkspaceLocation } from '../workspaceRoutes.js';
 import { useModalFocus } from '../editor/useModalFocus.js';
@@ -38,6 +39,7 @@ function FeedbackModal({ onClose, onPaste, children }: { onClose: () => void; on
 
 type Draft = { report: FeedbackReport; snapshot?: string; workIncluded: boolean; activityIncluded: boolean; snapshotIncluded: boolean };
 export function FeedbackProvider({ me, children }: { me?: Me; children: ReactNode }) {
+  const { language, t } = useLocale();
   const entries = useRef(new Set<Registration>());
   const [enabled, setEnabled] = useState(false);
   const [version, setVersion] = useState('');
@@ -81,13 +83,13 @@ export function FeedbackProvider({ me, children }: { me?: Me; children: ReactNod
     const page = parseWorkspaceLocation(location.hash) ?? { section: 'plans' as const };
     let adapter: Adapter | undefined;
     try { adapter = [...entries.current].sort((a, b) => b.priority - a.priority)[0]?.read(); }
-    catch { setNotice('Arbeitskontext konnte nicht vollständig erfasst werden. Sie können trotzdem berichten.'); }
+    catch { setNotice(t("Could not capture all work details. You can still send feedback.", "Arbeitskontext konnte nicht vollständig erfasst werden. Sie können trotzdem berichten.")); }
     const snapshot = adapter?.snapshot;
     const snapshotFits = snapshot !== undefined && new TextEncoder().encode(snapshot).length <= FEEDBACK_ATTACHMENT_BYTES;
-    if (snapshot && !snapshotFits) setNotice('Der Entwurf ist zu groß zum Anhängen (maximal 2 MiB).');
+    if (snapshot && !snapshotFits) setNotice(t("The draft is too large to attach (2 MiB maximum).", "Der Entwurf ist zu groß zum Anhängen (maximal 2 MiB)."));
     const report: FeedbackReport = {
       category: 'issue', message: '', capturedAt: new Date().toISOString(),
-      page: { section: page.section, ...('sceneId' in page ? { sceneId: page.sceneId } : {}), ...('venueId' in page ? { venueId: page.venueId } : {}), ...('partId' in page && /^[0-9a-f-]{36}$/i.test(page.partId) ? { partId: page.partId } : {}) },
+      page: { section: page.section, ...('sceneId' in page ? { sceneId: page.sceneId } : {}), ...('venueId' in page ? { venueId: page.venueId } : {}), ...('partId' in page && page.partId && /^[0-9a-f-]{36}$/i.test(page.partId) ? { partId: page.partId } : {}) },
       browser: navigator.userAgent.slice(0, 500), viewport: { width: innerWidth, height: innerHeight },
       work: adapter?.work ? structuredClone(adapter.work) : undefined, activity: feedbackActivity(), images: [],
     };
@@ -96,7 +98,7 @@ export function FeedbackProvider({ me, children }: { me?: Me; children: ReactNod
       const token = ++generation.current;
       setCapturing(true);
       let timeout: ReturnType<typeof setTimeout>;
-      const deadline = new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Aufnahme-Timeout')), 20_000); });
+      const deadline = new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error(t("Screenshot timed out.", "Aufnahme-Timeout"))), 20_000); });
       const captureOnce = () => adapter.capture!();
       const captureWithRetry = async () => {
         try { return await captureOnce(); }
@@ -111,7 +113,7 @@ export function FeedbackProvider({ me, children }: { me?: Me; children: ReactNod
       }).catch(error => {
         if (generation.current !== token) return;
         const detail = error instanceof Error && error.message ? ` ${error.message}` : '';
-        setNotice(`Automatische Bildaufnahme fehlgeschlagen.${detail} Sie können ein Bild einfügen oder ohne Bild senden.`);
+        setNotice(t(`Could not take a screenshot.${detail} Paste an image or send without one.`, `Automatische Bildaufnahme fehlgeschlagen.${detail} Sie können ein Bild einfügen oder ohne Bild senden.`));
       }).finally(() => { clearTimeout(timeout); if (generation.current === token) setCapturing(false); });
     }
   }
@@ -125,7 +127,7 @@ export function FeedbackProvider({ me, children }: { me?: Me; children: ReactNod
       if (token !== generation.current) return;
       setDraft(value => value ? { ...value, report: { ...value.report, images: [...value.report.images, ...images].slice(0, 2) } } : value);
       setError('');
-    } catch (error) { if (token === generation.current) setError(error instanceof Error ? error.message : 'Bild konnte nicht gelesen werden.'); }
+    } catch (error) { if (token === generation.current) setError(error instanceof Error ? error.message : t("Could not read the image.", "Bild konnte nicht gelesen werden.")); }
     finally { if (token === generation.current) setReadingImages(false); }
   }
   function payload(): FeedbackReport | undefined {
@@ -136,14 +138,14 @@ export function FeedbackProvider({ me, children }: { me?: Me; children: ReactNod
     const report = payload();
     if (!me || !report || pending || capturing || readingImages) return;
     const parsed = feedbackSchema.safeParse(report);
-    if (!parsed.success) { setError('Bitte Nachricht und Anhänge prüfen.'); return; }
+    if (!parsed.success) { setError(t("Check your message and attachments.", "Bitte Nachricht und Anhänge prüfen.")); return; }
     setPending(true); setError('');
     const token = generation.current;
     try {
       await request(`/api/workspaces/${me.workspace.id}/feedback`, parsed.data);
       if (token !== generation.current || activeMe.current?.user.id !== me.user.id) return;
       generation.current++; setDraft(undefined); setSuccess(true); setNotice('');
-    } catch (error) { if (token === generation.current) setError(error instanceof Error ? error.message : 'Versand fehlgeschlagen.'); }
+    } catch (error) { if (token === generation.current) setError(error instanceof Error ? error.message : t("Could not send feedback.", "Versand fehlgeschlagen.")); }
     finally { if (activeMe.current?.user.id === me.user.id) setPending(false); }
   }
   const close = () => { if (!pending) setOpen(false); };
@@ -153,36 +155,36 @@ export function FeedbackProvider({ me, children }: { me?: Me; children: ReactNod
     {open && portal && createPortal(<FeedbackModal onClose={close}
         onPaste={event => { const files = [...event.clipboardData.files]; if (files.length && !pending && !capturing) { event.preventDefault(); void addImages(files); } }}>
         <h2 id="feedback-title">Feedback</h2>
-        {success ? <p role="status">Danke! Ihr Feedback wurde an den E-Mail-Dienst übergeben.</p> : draft && <form onSubmit={event => { event.preventDefault(); void send(); }}>
+        {success ? <p role="status">{t("Thank you. Your feedback was handed to the email service.", "Danke! Ihr Feedback wurde an den E-Mail-Dienst übergeben.")}</p> : draft && <form onSubmit={event => { event.preventDefault(); void send(); }}>
           <fieldset disabled={pending}>
-            <label htmlFor="feedback-category">Worum geht es?</label>
+            <label htmlFor="feedback-category">{t("What would you like to share?", "Worum geht es?")}</label>
             <select id="feedback-category" value={draft.report.category} onChange={event => {
               const category = event.target.value === 'feature' ? 'feature' : 'issue';
               setDraft(value => value ? { ...value, activityIncluded: category === 'issue', report: { ...value.report, category } } : value);
-            }}><option value="issue">Problem melden</option><option value="feature">Verbesserung vorschlagen</option></select>
-            <label htmlFor="feedback-message">{draft.report.category === 'issue' ? 'Was ist passiert, und was hätten Sie erwartet?' : 'Was möchten Sie einfacher erledigen können?'}</label>
-            <textarea id="feedback-message" required maxLength={4000} rows={4} value={draft.report.message} onChange={event => patchReport({ message: event.target.value })} placeholder="Ein kurzer Satz reicht oft." />
-            <p className="feedback-hint">Antwort an {me?.user.email} · {draft.report.work?.layout ?? draft.report.work?.venue ?? feedbackPageLabel(draft.report.page)}</p>
-            {draft.report.work && <label className="feedback-check"><input type="checkbox" checked={draft.workIncluded} onChange={event => setDraft({ ...draft, workIncluded: event.target.checked })} />Arbeitsdetails mitsenden</label>}
-            <label className="feedback-check"><input type="checkbox" checked={draft.activityIncluded} onChange={event => setDraft({ ...draft, activityIncluded: event.target.checked })} />Letzte Aktivitäten mitsenden ({draft.report.activity?.length ?? 0})</label>
-            {draft.snapshot && <><label className="feedback-check"><input type="checkbox" checked={draft.snapshotIncluded} onChange={event => setDraft({ ...draft, snapshotIncluded: event.target.checked })} />Aktuellen Entwurf anhängen</label><p className="feedback-hint">Enthält ungespeicherte Modelländerungen. Nicht übernommene Eingaben und Modelldateien sind nicht enthalten.</p></>}
+            }}><option value="issue">{t("Report a problem", "Problem melden")}</option><option value="feature">{t("Suggest an improvement", "Verbesserung vorschlagen")}</option></select>
+            <label htmlFor="feedback-message">{draft.report.category === 'issue' ? t("What happened, and what did you expect?", "Was ist passiert, und was hätten Sie erwartet?") : t("What would you like to be able to do more easily?", "Was möchten Sie einfacher erledigen können?")}</label>
+            <textarea id="feedback-message" required maxLength={4000} rows={4} value={draft.report.message} onChange={event => patchReport({ message: event.target.value })} placeholder={t("A short description is enough.", "Ein kurzer Satz reicht oft.")} />
+            <p className="feedback-hint">{t(`Reply to ${me?.user.email}`, `Antwort an ${me?.user.email}`)} · {draft.report.work?.layout ?? draft.report.work?.venue ?? feedbackPageLabel(draft.report.page, language)}</p>
+            {draft.report.work && <label className="feedback-check"><input type="checkbox" checked={draft.workIncluded} onChange={event => setDraft({ ...draft, workIncluded: event.target.checked })} />{t("Include work details", "Arbeitsdetails mitsenden")}</label>}
+            <label className="feedback-check"><input type="checkbox" checked={draft.activityIncluded} onChange={event => setDraft({ ...draft, activityIncluded: event.target.checked })} />{t(`Include recent activity (${draft.report.activity?.length ?? 0})`, `Letzte Aktivitäten mitsenden (${draft.report.activity?.length ?? 0})`)}</label>
+            {draft.snapshot && <><label className="feedback-check"><input type="checkbox" checked={draft.snapshotIncluded} onChange={event => setDraft({ ...draft, snapshotIncluded: event.target.checked })} />{t("Attach the current draft", "Aktuellen Entwurf anhängen")}</label><p className="feedback-hint">{t("Includes unsaved model changes. Unapplied field entries and model files are excluded.", "Enthält ungespeicherte Modelländerungen. Nicht übernommene Eingaben und Modelldateien sind nicht enthalten.")}</p></>}
             <div className="feedback-images">{draft.report.images.map((image, index) => <figure key={index}>
-              <img src={`data:${image.type};base64,${image.base64}`} alt={`Bildvorschau ${index + 1}`} />
-              <button type="button" className="quiet" onClick={() => patchReport({ images: draft.report.images.filter((_, i) => i !== index) })}>Bild {index + 1} entfernen</button>
+              <img src={`data:${image.type};base64,${image.base64}`} alt={t(`Image preview ${index + 1}`, `Bildvorschau ${index + 1}`)} />
+              <button type="button" className="quiet" onClick={() => patchReport({ images: draft.report.images.filter((_, i) => i !== index) })}>{t(`Remove image ${index + 1}`, `Bild ${index + 1} entfernen`)}</button>
             </figure>)}</div>
-            {capturing && <p role="status">Arbeitsansicht wird aufgenommen … <button type="button" className="quiet" onClick={() => { generation.current++; setCapturing(false); }}>Ohne Aufnahme fortfahren</button></p>}
-            {readingImages && <p role="status">Bild wird gelesen …</p>}
-            <label htmlFor="feedback-images">Bild hinzufügen oder hier einfügen (PNG/JPEG, je 2 MiB, höchstens 2)</label>
+            {capturing && <p role="status">{t("Capturing the work view…", "Arbeitsansicht wird aufgenommen …")} <button type="button" className="quiet" onClick={() => { generation.current++; setCapturing(false); }}>{t("Continue without a screenshot", "Ohne Aufnahme fortfahren")}</button></p>}
+            {readingImages && <p role="status">{t("Reading image…", "Bild wird gelesen …")}</p>}
+            <label htmlFor="feedback-images">{t("Add or paste images here (PNG/JPEG, up to 2 MiB each, 2 images maximum)", "Bild hinzufügen oder hier einfügen (PNG/JPEG, je 2 MiB, höchstens 2)")}</label>
             <input id="feedback-images" type="file" accept="image/png,image/jpeg" multiple disabled={capturing || readingImages || draft.report.images.length >= 2} onChange={event => { void addImages([...(event.target.files ?? [])]); event.target.value = ''; }} />
-            <details><summary>Wird mitgesendet</summary><p>Ihr Name und Ihre E-Mail-Adresse, Arbeitsbereich, App-Version, Seite, Browser und die unten ausgewählten Angaben.</p>
-              <pre>{JSON.stringify({ sender: me?.user, workspace: me?.workspace, version, ...report, images: report?.images.map(image => ({ type: image.type, bytes: Math.floor(image.base64.length * 3 / 4) })), snapshot: report?.snapshot ? 'Diagnoseentwurf als JSON-Textdatei' : undefined, url: location.origin + feedbackHash(draft.report.page) }, null, 2)}</pre>
-              {report?.snapshot && <details><summary>Entwurf ansehen</summary><pre>{report.snapshot}</pre></details>}
+            <details><summary>{t("Information included", "Wird mitgesendet")}</summary><p>{t("Your name, email address, workspace, app version, page, browser, and the details selected below.", "Ihr Name und Ihre E-Mail-Adresse, Arbeitsbereich, App-Version, Seite, Browser und die unten ausgewählten Angaben.")}</p>
+              <pre>{JSON.stringify({ sender: me?.user, workspace: me?.workspace, version, ...report, images: report?.images.map(image => ({ type: image.type, bytes: Math.floor(image.base64.length * 3 / 4) })), snapshot: report?.snapshot ? t("Draft diagnostics as a JSON text file", "Diagnoseentwurf als JSON-Textdatei") : undefined, url: location.origin + feedbackHash(draft.report.page) }, null, 2)}</pre>
+              {report?.snapshot && <details><summary>{t("View draft", "Entwurf ansehen")}</summary><pre>{report.snapshot}</pre></details>}
             </details>
           </fieldset>
           {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="error">{error}</p>}
-          <button type="submit" disabled={pending || capturing || readingImages || !draft.report.message.trim()}>{pending ? 'Wird gesendet …' : 'Feedback senden'}</button>
+          <button type="submit" disabled={pending || capturing || readingImages || !draft.report.message.trim()}>{pending ? t("Sending…", "Wird gesendet …") : t("Send feedback", "Feedback senden")}</button>
         </form>}
-        <button type="button" className="quiet" disabled={pending} onClick={close}>Schließen</button>
+        <button type="button" className="quiet" disabled={pending} onClick={close}>{t("Close", "Schließen")}</button>
     </FeedbackModal>, portal)}
   </FeedbackContext></RegistrationContext>;
 }

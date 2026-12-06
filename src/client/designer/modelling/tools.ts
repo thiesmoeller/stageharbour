@@ -1,24 +1,30 @@
+import type { ComponentProps } from 'react';
+import type { ToolIcon } from '../../editor/ToolIcon.js';
+
 /** Modelling tools of the Designer's tool rail, with single-key shortcuts where the tool has one. */
 export const MODEL_TOOLS = [
-  { id: 'select', label: 'Auswählen', key: ' ', keyLabel: 'Leertaste', hint: 'Anklicken wählt. Umschalt fügt hinzu, Strg schaltet um. Strg+A wählt alles. Entf oder Rücktaste löscht die Auswahl. Ziehen von links wählt innen, von rechts schneidet. Doppelklick öffnet eine Gruppe. Strg+Rechtsklick öffnet das Werkzeug-Kreismenü.' },
-  { id: 'move', label: 'Verschieben', key: 'm', keyLabel: 'M', hint: 'Bezugspunkt aus der Inferenz (Ecke, Mitte, …) klicken, dann Zielpunkt. Pfeiltasten oder Umschalt sperren eine Achse. Strg beim Ziel kopiert.' },
-  { id: 'rotate', label: 'Drehen', key: 'q', keyLabel: 'Q', hint: 'Körper wählen. Drehpunkt aus der Inferenz (Mittelpunkt/Ecke — Label erscheint). Dann Hebel: Start- und Endpunkt. Pfeiltasten = Achse (rot X, grün Y, blau Z). Winkel eintippen geht auch. Strg kopiert.' },
-  { id: 'pushpull', label: 'Drücken/Ziehen', key: 'p', keyLabel: 'P', hint: 'Fläche oder Öffnungsbereich anklicken, dann die neue Lage. Auf einer Öffnung: in den Körper drücken (Maß = Tiefe, Materialstärke = durch). Doppelklick wiederholt den letzten Abstand. Strg erzeugt einen neuen Körper von der Fläche.' },
-  { id: 'split', label: 'Teilen', key: 'k', keyLabel: 'K', hint: 'Körper anklicken. Pfeiltasten blättern durch die Schnittrichtungen. Lage klicken oder Abstand eintippen. Zum Teilen einer Fläche statt des Körpers: Linie von Kante zu Kante.' },
-  { id: 'rect', label: 'Rechteck', key: 'r', keyLabel: 'R', hint: 'Zwei Ecken. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick): Rechts = rot/X, Links = blau/Z, Hoch = grün/Y — so bleibt die Zeichnung in der Luft statt am Boden. Auf einer Platte bleibt es ein Umriss, bis Drücken/Ziehen nach hinten das Loch schneidet. „1200;600“ und Enter. Umschalt = Quadrat.' },
-  { id: 'line', label: 'Linie', key: 'l', keyLabel: 'L', hint: 'Punkte nacheinander (B schaltet zwischen Gerade und Bogen). Erster Klick auf eine Fläche hält die Zeichnung in deren Ebene. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick). Umschalt sperrt die Achsen-Inferenz (rot/grün/blau). Frühere Eckpunkte der Linie liefern Endpunkt- und Höhen-Hinweise. Zum Startpunkt (Schließen-Markierung) schließt. Auf einer Platte: schließen ergibt einen Umriss, Drücken/Ziehen nach hinten schneidet das Loch. Rücktaste nimmt den letzten Abschnitt zurück.' },
-  { id: 'circle', label: 'Kreis', key: 'c', keyLabel: 'C', hint: 'Mittelpunkt, dann Radius. Pfeiltasten sperren die Ebene. Auf einer Platte bleibt er ein Umriss, bis Drücken/Ziehen nach hinten das Loch schneidet. Optional „Radius;Segmente“.' },
-  { id: 'polygon', label: 'Vieleck', key: 'v', keyLabel: 'V', hint: 'Mittelpunkt, dann Radius. Pfeiltasten sperren die Ebene. Auf einer Platte bleibt es ein Umriss, bis Drücken/Ziehen nach hinten das Loch schneidet. Seiten in Maße, z. B. „500;8“.' },
-  { id: 'tape', label: 'Maßband', key: 't', keyLabel: 'T', hint: 'Zwei Punkte klicken, um den Abstand zu messen.' },
-  { id: 'interact', label: 'Ausprobieren', key: 'i', keyLabel: 'I', hint: 'Bauteil anklicken schaltet seine Zustände (Tür auf/zu) – ohne zu speichern.' },
+  { id: 'select', label: ["Select", "Auswählen"], key: " ", keyLabel: ["Space", "Leertaste"], hint: ["Click to select. Shift adds and Ctrl toggles. Ctrl+A selects all. Delete or Backspace removes the selection. Drag left to right to select enclosed objects, or right to left to also select intersecting objects. Double-click to open a group. Ctrl+right-click opens the radial tool menu.", "Anklicken wählt. Umschalt fügt hinzu, Strg schaltet um. Strg+A wählt alles. Entf oder Rücktaste löscht die Auswahl. Ziehen von links wählt innen, von rechts schneidet. Doppelklick öffnet eine Gruppe. Strg+Rechtsklick öffnet das Werkzeug-Kreismenü."] },
+  { id: 'move', label: ["Move", "Verschieben"], key: "m", keyLabel: ["M", "M"], hint: ["Click an inference point such as a corner or midpoint, then click the destination. Use the arrow keys or Shift to lock an axis. Hold Ctrl at the destination to copy.", "Bezugspunkt aus der Inferenz (Ecke, Mitte, …) klicken, dann Zielpunkt. Pfeiltasten oder Umschalt sperren eine Achse. Strg beim Ziel kopiert."] },
+  { id: 'rotate', label: ["Rotate", "Drehen"], key: "q", keyLabel: ["Q", "Q"], hint: ["Select a body. Choose an inference point such as a midpoint or corner for the pivot. Then click a start and end point. Use the arrow keys to select the red X, green Y, or blue Z axis, or type the angle. Hold Ctrl to copy.", "Körper wählen. Drehpunkt aus der Inferenz (Mittelpunkt/Ecke — Label erscheint). Dann Hebel: Start- und Endpunkt. Pfeiltasten = Achse (rot X, grün Y, blau Z). Winkel eintippen geht auch. Strg kopiert."] },
+  { id: 'pushpull', label: ["Push/Pull", "Drücken/Ziehen"], key: "p", keyLabel: ["P", "P"], hint: ["Click a face or a drawn region, then click the new position. On a region, a positive distance pulls out and a negative distance pushes in. Double-click to repeat the last distance. Hold Ctrl to create a new body from the face.", "Fläche oder gezeichneten Bereich anklicken, dann die neue Lage. Auf einem Bereich: positives Maß zieht heraus, negatives Maß drückt hinein. Doppelklick wiederholt den letzten Abstand. Strg erzeugt einen neuen Körper von der Fläche."] },
+  { id: 'split', label: ["Split", "Teilen"], key: "k", keyLabel: ["K", "K"], hint: ["Click a body. Use the arrow keys to cycle through cut directions. Click the cut position or type a distance. To split a face instead of a body, draw a line from edge to edge.", "Körper anklicken. Pfeiltasten blättern durch die Schnittrichtungen. Lage klicken oder Abstand eintippen. Zum Teilen einer Fläche statt des Körpers: Linie von Kante zu Kante."] },
+  { id: 'rect', label: ["Rectangle", "Rechteck"], key: "r", keyLabel: ["R", "R"], hint: ["Click two corners. Lock the plane with an arrow key, even before the first click: Right for red X, Left for blue Z, Up for green Y. This keeps the drawing on that plane. Draw a profile on a panel, then push it inward to cut a hole. Enter dimensions such as 1200;600. Hold Shift for a square.", "Zwei Ecken. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick): Rechts = rot/X, Links = blau/Z, Hoch = grün/Y — so bleibt die Zeichnung in der Luft statt am Boden. Auf einer Platte bleibt es ein Umriss, bis Drücken/Ziehen nach hinten das Loch schneidet. „1200;600“ und Enter. Umschalt = Quadrat."] },
+  { id: 'line', label: ["Line", "Linie"], key: "l", keyLabel: ["L", "L"], hint: ["Click points in sequence. Press B to switch between straight lines and arcs. Starting on a face keeps the drawing in its plane. Use the arrow keys to lock the plane and Shift to lock an axis. Earlier vertices provide endpoint and height hints. Click the starting point to close the profile. Push a closed profile inward to cut a hole. Backspace removes the last segment.", "Punkte nacheinander (B schaltet zwischen Gerade und Bogen). Erster Klick auf eine Fläche hält die Zeichnung in deren Ebene. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick). Umschalt sperrt die Achsen-Inferenz (rot/grün/blau). Frühere Eckpunkte der Linie liefern Endpunkt- und Höhen-Hinweise. Zum Startpunkt (Schließen-Markierung) schließt. Auf einer Platte: schließen ergibt einen Umriss, Drücken/Ziehen nach hinten schneidet das Loch. Rücktaste nimmt den letzten Abschnitt zurück."] },
+  { id: 'circle', label: ["Circle", "Kreis"], key: "c", keyLabel: ["C", "C"], hint: ["Click the centre, then the radius. Use the arrow keys to lock the plane. On a panel, push the profile inward to cut a hole. You can enter a radius and segment count separated by a semicolon.", "Mittelpunkt, dann Radius. Pfeiltasten sperren die Ebene. Auf einer Platte bleibt er ein Umriss, bis Drücken/Ziehen nach hinten das Loch schneidet. Optional „Radius;Segmente“."] },
+  { id: 'polygon', label: ["Polygon", "Vieleck"], key: "v", keyLabel: ["V", "V"], hint: ["Click the centre, then the radius. Use the arrow keys to lock the plane. On a panel, push the profile inward to cut a hole. To enter a radius and side count, type values such as 500;8.", "Mittelpunkt, dann Radius. Pfeiltasten sperren die Ebene. Auf einer Platte bleibt es ein Umriss, bis Drücken/Ziehen nach hinten das Loch schneidet. Seiten in Maße, z. B. „500;8“."] },
+  { id: 'tape', label: ["Tape measure", "Maßband"], key: "t", keyLabel: ["T", "T"], hint: ["Click two points to measure the distance.", "Zwei Punkte klicken, um den Abstand zu messen."] },
+  { id: 'interact', label: ["Try out", "Ausprobieren"], key: "i", keyLabel: ["I", "I"], hint: ["Click a part to cycle through its states, such as a door opening and closing. Changes are for preview.", "Bauteil anklicken schaltet seine Zustände (Tür auf/zu) – ohne zu speichern."] },
 ] as const;
+
+export type ModelMessage = string | readonly [english: string, german: string];
 
 export type ModelToolId = (typeof MODEL_TOOLS)[number]['id'];
 export const DRAWING_TOOLS: readonly ModelToolId[] = ['move', 'rotate', 'pushpull', 'split', 'rect', 'line', 'circle', 'polygon'];
 
 /** Icons shared by the tool rail and the Ctrl+RMB pie menu. */
-export const MODEL_TOOL_ICONS: Record<ModelToolId, string> = {
-  select: '↖', move: '✥', rotate: '⟳', pushpull: '⇳', split: '✂', rect: '▭', line: '╱', circle: '○', polygon: '⬠', tape: '⟷', interact: '☝',
+export const MODEL_TOOL_ICONS: Record<ModelToolId, ComponentProps<typeof ToolIcon>['name']> = {
+  select: 'select', move: 'move', rotate: 'rotate', pushpull: 'pushPull', split: 'split',
+  rect: 'rectangle', line: 'line', circle: 'circle', polygon: 'polygon', tape: 'measure', interact: 'audience',
 };
 
 /**
@@ -30,9 +36,9 @@ export const PIE_TOOLS: readonly ModelToolId[] = [
 ];
 
 /** Short labels on the pie where the full tool name would wrap into neighbours. */
-export const PIE_TOOL_LABELS: Partial<Record<ModelToolId, string>> = {
-  pushpull: 'Drücken',
-  interact: 'Probe',
+export const PIE_TOOL_LABELS: Partial<Record<ModelToolId, readonly [string, string]>> = {
+  pushpull: ['Push/Pull', 'Drücken'],
+  interact: ['Try', 'Probe'],
 };
 
 /** Tools that stay available in read-only mode (also on the pie). */
@@ -54,13 +60,4 @@ export function parseValueBox(text: string): number[] | undefined {
   return values.every(Number.isFinite) ? values : undefined;
 }
 
-/** Whether a key press belongs to an editable control and must not reach the canvas shortcuts. */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (tag !== 'INPUT') return false;
-  const type = (target as HTMLInputElement).type;
-  return !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes(type);
-}
+export { isTypingTarget } from '../../keyboard.js';

@@ -9,7 +9,7 @@ import {
   type ImportReport, type LibraryExport, type PartDetail, type PartSummary, type ResolvedParts,
 } from '../../src/shared/parts/catalog.js';
 import {
-  STARTER_LIBRARY, STARTER_MATERIALS, STARTER_PARTS, partLibraryJsonSchema, partLibrarySchema, type PartDefinition, type PartMaterial,
+  STARTER_LIBRARY, STARTER_MATERIALS, STARTER_PARTS, STARTER_TABLE, partLibraryJsonSchema, partLibrarySchema, type PartDefinition, type PartMaterial,
 } from '../../src/shared/parts/index.js';
 import { crate, startCatalogApp, testId, type CatalogApp } from '../helpers/catalogApp.js';
 
@@ -223,6 +223,16 @@ test('duplicates the latest revision as a new part named Kopie', async () => {
   const second = await t.send<PartDetail>('editor', 'POST', `${parts()}/${id}/duplicate`);
   assert.equal(second.body.name, 'Kiste Eins, neu Kopie 2');
   assert.equal((await t.send('editor', 'POST', `${parts()}/${randomUUID()}/duplicate`)).status, 404);
+});
+
+test('duplicates a starter part with its English name when requested', async () => {
+  const copy = await t.send<PartDetail>('editor', 'POST', `${parts()}/${STARTER_TABLE.id}/duplicate?language=en`);
+  assert.equal(copy.status, 201, JSON.stringify(copy.body));
+  assert.equal(copy.body.name, 'Table Copy');
+  assert.equal(copy.body.definition.category, 'Furniture');
+  assert.deepEqual(copy.body.definition.bodies, STARTER_TABLE.bodies);
+  const source = await t.send<PartDetail>('viewer', 'GET', `${parts()}/${STARTER_TABLE.id}`);
+  assert.equal(source.body.name, 'Tisch');
 });
 
 test('materials: list, upsert by key, guarded delete', async () => {

@@ -7,7 +7,7 @@ import { boundsContain, type PlanBounds } from './selection.js';
 import { overheadBoxCorners } from './overhead.js';
 import { trussCorners, type Truss } from './truss.js';
 import { curtainCorners } from './curtains.js';
-import { type HangPlan, type LightingFixture } from './hangPlan.js';
+import { trussHangKey, type HangPlan, type LightingFixture } from './hangPlan.js';
 
 export function venueObjects(venue: VenueGeometry) {
   return [
@@ -66,8 +66,10 @@ export function cutVenueSelection(venue: VenueGeometry, ids: readonly string[]) 
 }
 /** Keep hang fixtures whose hang points still exist on remaining trusses. */
 export function pruneHangPlan(plan: HangPlan | undefined, trusses: readonly Truss[]): HangPlan {
-  const valid = new Set(trusses.flatMap(truss => truss.hangPoints.map(point => point.id)));
-  return { fixtures: (plan?.fixtures ?? []).filter(fixture => valid.has(fixture.hangPointId)) };
+  const valid = new Set(trusses.flatMap(truss => truss.hangPoints.map(point => trussHangKey(truss.id, point.id))));
+  return {
+    fixtures: (plan?.fixtures ?? []).filter(fixture => valid.has(trussHangKey(fixture.trussId, fixture.hangPointId))),
+  };
 }
 
 /** Deletion is atomic: retaining a dependent object must not leave an unknown platform reference. */
@@ -94,7 +96,7 @@ export function pasteVenueSelection(
   if (!clipboard.cut) {
     for (const truss of clipboard.source.trusses ?? []) {
       if (!ids.has(truss.id)) continue;
-      for (const hang of truss.hangPoints) hangPointIds.set(hang.id, id());
+      for (const hang of truss.hangPoints) hangPointIds.set(trussHangKey(truss.id, hang.id), id());
     }
   }
   const source = transformVenue(clipboard.source, clipboard.ids, { x: offset.x, y: offset.y, rotation: 0 });
@@ -110,7 +112,7 @@ export function pasteVenueSelection(
       if (key === 'trusses' && !clipboard.cut) {
         (copy as Truss).hangPoints = (item as Truss).hangPoints.map(hang => ({
           ...hang,
-          id: hangPointIds.get(hang.id) ?? hang.id,
+          id: hangPointIds.get(trussHangKey(item.id, hang.id)) ?? hang.id,
         }));
       }
       return copy;
@@ -127,7 +129,7 @@ export function pasteVenueSelection(
       addedFixtures.push({ ...fixture, trussId: nextTrussId });
       continue;
     }
-    const nextHangId = hangPointIds.get(fixture.hangPointId);
+    const nextHangId = hangPointIds.get(trussHangKey(fixture.trussId, fixture.hangPointId));
     if (!nextHangId) continue;
     addedFixtures.push({
       ...fixture,

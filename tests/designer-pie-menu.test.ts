@@ -46,5 +46,5 @@ test('pie lists every modelling tool once; rotate sits beside push/pull', () => 
   const push = PIE_TOOLS.indexOf('pushpull');
   assert.equal(push - rotate, 1);
   assert.ok(VIEW_TOOLS.includes('select'));
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'select')!.hint, /Strg\+Rechtsklick/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'select')!.hint[1], /Strg\+Rechtsklick/);
 });

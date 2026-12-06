@@ -69,7 +69,7 @@ test('venue audience viewpoint places in front of chairs, persists, and drives P
 
   await revealEditorCommand(page, 'Raumsicht');
   await page.getByRole('button', { name: 'Raumsicht', exact: true }).click();
-  await page.getByRole('button', { name: 'Publikumssicht' }).click();
+  await page.getByRole('button', { name: 'Publikumssicht', exact: true }).click();
   await expect(page.getByTestId('stage-view')).toHaveAttribute('data-view', 'audience');
   await showProperties(page);
   await expect(page.getByText(/Blick vom Zuschauer-Blickpunkt/)).toBeVisible();

@@ -1,3 +1,4 @@
+import { useLocale } from '../i18n.js';
 import type { PlanDisplayOptions } from '../../shared/planDisplay.js';
 import { defaultPlanDisplay } from '../../shared/planDisplay.js';
 
@@ -6,33 +7,34 @@ export function PlanDisplayToggles({ value, onChange, includeUnderlay = false }:
   onChange: (next: PlanDisplayOptions) => void;
   includeUnderlay?: boolean;
 }) {
+  const { t } = useLocale();
   function toggle(key: keyof PlanDisplayOptions) {
     onChange({ ...value, [key]: !value[key] });
   }
-  return <div className="plan-display-toggles" role="group" aria-label="Grundriss-Anzeige">
+  return <div className="plan-display-toggles" role="group" aria-label={t("Floor plan display", "Grundriss-Anzeige")}>
     {includeUnderlay && <label className="plan-display-toggle">
       <input type="checkbox" checked={value.showUnderlay} onChange={() => toggle('showUnderlay')} />
-      Planunterlage
+      {t("Plan underlay", "Planunterlage")}
     </label>}
     <label className="plan-display-toggle">
       <input type="checkbox" checked={value.showObjectNames} onChange={() => toggle('showObjectNames')} />
-      Namen
+      {t("Names", "Namen")}
     </label>
     <label className="plan-display-toggle">
       <input type="checkbox" checked={value.showDimensions} onChange={() => toggle('showDimensions')} />
-      Maße
+      {t("Dimensions", "Maße")}
     </label>
     <label className="plan-display-toggle">
       <input type="checkbox" checked={value.showTexts} onChange={() => toggle('showTexts')} />
-      Texte
+      {t("Text", "Texte")}
     </label>
     <label className="plan-display-toggle">
       <input type="checkbox" checked={value.showTrusses} onChange={() => toggle('showTrusses')} />
-      Traversen
+      {t("Trusses", "Traversen")}
     </label>
     <label className="plan-display-toggle">
       <input type="checkbox" checked={value.showLightingFixtures} onChange={() => toggle('showLightingFixtures')} />
-      Scheinwerfer
+      {t("Lighting fixtures", "Scheinwerfer")}
     </label>
   </div>;
 }

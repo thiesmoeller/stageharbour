@@ -1,9 +1,12 @@
+import type { ModelMessage } from './modelling/tools.js';
+import { useLocale } from '../i18n.js';
 import { RequisitenPanel, useWorkspaceAssets } from '../editor/RequisitenPanel.js';
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Me } from '../../shared/contracts.js';
 import { can } from '../../shared/permissions.js';
 import type { ImportReport, PartDetail, PartSummary } from '../../shared/parts/catalog.js';
+import { starterPartNames } from '../../shared/parts/starter/names.js';
 import { canonicalJson } from '../../shared/parts/catalogPlans.js';
 import {
   BODY_MATERIAL_KINDS, createPartContext, inlineGroup, partRefKey, type PartChild, type PartDefinition, type PartMaterial, type PartRef,
@@ -21,12 +24,23 @@ import type { StageBounds } from '../stage/cameraFraming.js';
 import { ApiError } from '../api.js';
 import { askConfirm } from '../ConfirmDialog.js';
 import { catalogIssues, createPart, duplicatePart, getPart, listMaterials, listParts, resolveParts, savePart, setPartFavourite } from '../partsApi.js';
-import { writeWorkspaceLocation, type WorkspaceLocation } from '../workspaceRoutes.js';
+import { EditorMenu } from '../editor/EditorMenu.js';
+import { workbenchEditShortcut } from '../editor/interactionKeys.js';
+import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
+import { useStageCameraMemory } from '../workbench/stageCameraMemory.js';
+import { useDocumentTab } from '../workbench/DocumentTabs.js';
+import { CommandButton, CommandPalette } from '../workbench/CommandPalette.js';
+import { dispatchCommand, historyCommands, type WorkbenchCommand } from '../workbench/commands.js';
+import { CommandContextMenu, useCommandContextMenu } from '../workbench/CommandContextMenu.js';
+import { isDocumentNavigation, modalOwnsKeyboard } from '../keyboard.js';
+import { EditorMenuBar } from '../editor/EditorMenuBar.js';
+import { SpatialFocusRestore, SpatialViewOptions, useSpatialPresentation } from '../workbench/SpatialPresentation.js';
+import { workspaceHash, writeWorkspaceLocation, type WorkspaceLocation } from '../workspaceRoutes.js';
 import { BodyList } from './BodyList.js';
 import { LibrarySidebar } from './LibrarySidebar.js';
 import { PartEditor, type InspectorTab } from './PartEditor.js';
 import { previewBounds } from './PartPreview3D.js';
-import { firstMaterialKey, newChild, newPartDefinition, type DesignerSelection } from './draft.js';
+import { deleteSelection, firstMaterialKey, newChild, newPartDefinition, type DesignerSelection } from './draft.js';
 import { childFrame, solidOfChild } from './modelling/childFrame.js';
 import { emptyHistory, record, redo, undo, type History } from './modelling/history.js';
 import { ModelCanvas, type ModelEdit, type ToolController, type ValueReadout } from './modelling/ModelCanvas.js';
@@ -35,6 +49,12 @@ import { ToolPieMenu } from './modelling/ToolPieMenu.js';
 import { DRAWING_TOOLS, isTypingTarget, toolForKey, VIEW_TOOLS, type ModelToolId } from './modelling/tools.js';
 import { ValueBox, type ValueBoxHandle } from './modelling/ValueBox.js';
 import './designer.css';
+
+type PartFrame = { bounds: StageBounds; revision: number; fitted: boolean };
+const partSession = documentSlot<{
+  definition: PartDefinition; history: History<PartDefinition>; selection?: DesignerSelection; multi: string[];
+  frame: PartFrame; variant?: string; inspector: InspectorTab; hierarchyOpen: boolean; inspectorOpen: boolean;
+}>();
 
 type Phase = { kind: 'idle' } | { kind: 'loading' } | { kind: 'missing'; partId: string } | { kind: 'failed'; message: string };
 type SaveState =
@@ -123,12 +143,17 @@ function frameOf(resolved: ResolvedPart | undefined): StageBounds {
 }
 
 /** Bühnentechnik-Designer: parametric parts of the workspace library, modelled directly with live preview. */
-export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boolean) => void; partId: string | undefined }) {
+export function Designer({ me, onDirty, partId, fromStock = false, workbench = false }: {
+  me: Me; onDirty: (dirty: boolean) => void; partId: string | undefined; fromStock?: boolean; workbench?: boolean;
+}) {
   const workspaceId = me.workspace.id;
+  const memory = useDocumentMemory(workbench && !!partId);
   const readOnly = !can(me.workspace.role, 'parts');
   const [parts, setParts] = useState<PartSummary[]>([]);
   const [materials, setMaterials] = useState<PartMaterial[]>([]);
   const [libraryError, setLibraryError] = useState('');
+  const { language, t } = useLocale();
+  const namedParts = useMemo(() => parts.map(part => ({ ...part, ...starterPartNames(part, language) })), [parts, language]);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [saved, setSaved] = useState<PartDetail>();
   const [draft, setDraft] = useState<PartDefinition>();
@@ -145,12 +170,18 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   const [tab, setTab] = useState<InspectorTab>('options');
   const [history, setHistory] = useState<History<PartDefinition>>(emptyHistory);
   const [readout, setReadout] = useState<ValueReadout>();
-  const [modelStatus, setModelStatus] = useState<string>();
+  const [modelStatus, setModelStatus] = useState<ModelMessage>();
   const [promote, setPromote] = useState<Handle>();
-  const [frame, setFrame] = useState<{ bounds: StageBounds; revision: number; fitted: boolean }>({ bounds: EMPTY_FRAME, revision: 0, fitted: false });
+  const [frame, setFrame] = useState<PartFrame>({ bounds: EMPTY_FRAME, revision: 0, fitted: false });
   const workspaceAssets = useWorkspaceAssets(workspaceId);
   const [inPlace, setInPlace] = useState<InPlace>();
+  const cameraMemory = useStageCameraMemory(workbench && partId && partId === saved?.id && !inPlace ? partId : undefined, 'model');
+  const presentation = useSpatialPresentation(workbench, 'part');
   const [hierarchyOpen, setHierarchyOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const editorRoot = useRef<HTMLElement>(null);
+  const renameFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(renameFrame.current), []);
   const loadToken = useRef(0);
   const pendingNew = useRef<PartDefinition | undefined>(undefined);
   const lastResolved = useRef<ResolvedPart | undefined>(undefined);
@@ -168,26 +199,34 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   }, [workspaceId]);
   useEffect(() => { void refreshLibrary(); }, [refreshLibrary]);
 
-  const startEditing = useCallback((definition: PartDefinition, detail: PartDetail | undefined, children: ReadonlyMap<string, PartDefinition>) => {
+  const startEditing = useCallback((definition: PartDefinition, detail: PartDetail | undefined, children: ReadonlyMap<string, PartDefinition>, restore = false) => {
+    const retained = restore ? partSession.read(memory) : undefined;
+    const previous = retained && retained.definition.revision === definition.revision
+      && canonicalJson(retained.definition) === canonicalJson(definition) ? retained : undefined;
     lastResolved.current = undefined;
     gestureStart.current = undefined;
     setSaved(detail); setDraft(definition); setIsNew(!detail); setChildDefinitions(children);
-    setSelection(definition.bodies[0] ? { kind: 'body', key: definition.bodies[0].key } : undefined);
-    setMulti([]); setInPlace(undefined); setPromote(undefined);
-    setPreviewVariant(definition.variants?.[0]?.key); setPreviewValues({});
+    setSelection(previous ? previous.selection : definition.bodies[0] ? { kind: 'body', key: definition.bodies[0].key } : undefined);
+    setMulti(previous?.multi ?? []); setInPlace(undefined); setPromote(undefined);
+    setPreviewVariant(previous ? previous.variant : definition.variants?.[0]?.key); setPreviewValues({});
     setSaveState({ kind: 'idle' }); setSaveIssues(undefined);
-    setHistory(emptyHistory()); setModelStatus(undefined);
-    setFrame(current => ({ ...current, fitted: false }));
-  }, []);
+    setHistory(previous?.history ?? emptyHistory()); setModelStatus(undefined);
+    setFrame(current => previous?.frame ?? { ...current, fitted: false });
+    if (previous) {
+      setTab(previous.inspector);
+      setHierarchyOpen(previous.hierarchyOpen);
+      setInspectorOpen(previous.inspectorOpen);
+    }
+  }, [memory]);
 
-  const load = useCallback(async (id: string) => {
+  const load = useCallback(async (id: string, restore = false) => {
     const token = ++loadToken.current;
     setPhase({ kind: 'loading' });
     try {
       const detail = await getPart(workspaceId, id);
       const children = await loadChildClosure(workspaceId, [detail.definition], new Map());
       if (token !== loadToken.current) return;
-      startEditing(detail.definition, detail, children);
+      startEditing(detail.definition, detail, children, restore);
       setPhase({ kind: 'idle' });
     } catch (error) {
       if (token !== loadToken.current) return;
@@ -208,7 +247,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
       return;
     }
     if (saved?.id === partId && draft?.id === partId) return;
-    void load(partId);
+    void load(partId, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partId]);
 
@@ -216,6 +255,11 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   let ancestorDirty = false;
   for (let current = inPlace?.parent; current; current = current.parent) ancestorDirty ||= canonicalJson(current.draft) !== canonicalJson(current.original);
   const dirty = !!draft && (isNew || !saved || childDirty || ancestorDirty || canonicalJson(draft) !== canonicalJson(saved.definition));
+  useLayoutEffect(() => {
+    if (!memory || !partId || saved?.id !== partId || phase.kind !== 'idle' || !draft || dirty || inPlace) return;
+    partSession.write(memory, { definition: saved.definition, history, selection, multi, frame, variant: previewVariant,
+      inspector: tab, hierarchyOpen, inspectorOpen });
+  }, [memory, partId, saved, phase.kind, draft, dirty, inPlace, history, selection, multi, frame, previewVariant, tab, hierarchyOpen, inspectorOpen]);
   useEffect(() => { onDirty(dirty && !readOnly); }, [dirty, readOnly, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
   useEffect(() => {
@@ -567,27 +611,46 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     if (!model || phase.kind !== 'idle') return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      if (workbench && (event.defaultPrevented || event.isComposing || isDocumentNavigation(event.target) || menu.anchor || modalOwnsKeyboard())) return;
+      if (workbench && event.target instanceof Node && event.target !== document.body && !editorRoot.current?.contains(event.target)) return;
+      if (workbench && menu.handleKey(event)) return;
       if (target?.closest?.('[role="dialog"]')) return;
+      if (presentation.handleFocusKey(event, !!controller.current?.isActive())) return;
       const typing = isTypingTarget(event.target);
       const command = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
-      if (command && !event.altKey && (key === 'z' || key === 'y')) {
+      if (workbench) {
+        const shortcut = workbenchEditShortcut(event);
+        const action = shortcut && modelShortcuts[shortcut];
+        if (action) {
+          if (dispatchCommand(action)) event.preventDefault();
+          return;
+        }
+      }
+      if (!workbench && command && !event.altKey && (key === 'z' || key === 'y')) {
         if (typing) return;
+        const direction = key === 'y' || event.shiftKey ? 'redo' : 'undo';
         event.preventDefault();
-        stepHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+        stepHistory(direction);
         return;
       }
-      if (command && !event.altKey && key === 'a' && !typing) {
+      if (command && !event.altKey && key === 'a' && !typing && (!workbench || !event.shiftKey && !event.repeat)) {
         event.preventDefault();
         selectAll();
         return;
       }
-      if (!typing && !command && !event.altKey && key === 'g' && !readOnly) {
+      if (!workbench && command && !event.altKey && key === 's' && !typing && !readOnly) {
+        event.preventDefault();
+        if ((dirty || isNew) && saveState.kind !== 'saving' && !inPlace) void save();
+        return;
+      }
+      // Bare G (Designer) and Ctrl/Cmd+G (same chord as Bühnenbild).
+      if (!workbench && !typing && !event.altKey && key === 'g' && !readOnly) {
         event.preventDefault();
         groupSelection();
         return;
       }
-      if (typing || command || event.altKey) return;
+      if (typing || command || event.altKey || workbench && (event.shiftKey || event.repeat)) return;
       if (target?.closest?.('button, a, summary, [role="tab"]') && (event.key === ' ' || event.key === 'Enter')) return;
       const next = toolForKey(event.key);
       if (next) {
@@ -609,12 +672,18 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     if (!dirty || readOnly) return true;
     return askConfirm({
       title: 'Änderungen verwerfen?', message: 'Das geöffnete Bauteil hat nicht gespeicherte Änderungen. Verwerfen und fortfahren?',
-      confirmLabel: 'Verwerfen', cancelLabel: 'Abbrechen', danger: true,
+      confirmLabel: t("Discard", "Verwerfen"), cancelLabel: 'Abbrechen', danger: true,
     });
   }
   function go(location: WorkspaceLocation) {
     flushSync(() => onDirty(false));
-    writeWorkspaceLocation(location);
+    if (location.section === 'designer' || location.section === 'bestand') {
+      writeWorkspaceLocation({
+        ...location,
+        ...(workbench ? { workbench: true } : {}),
+        ...(fromStock && location.section === 'designer' && location.partId ? { fromStock: true } : {}),
+      });
+    } else writeWorkspaceLocation(location);
   }
   async function open(id: string) {
     if (id === partId && !isNew) return;
@@ -623,15 +692,19 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   }
   async function createNew() {
     if (!(await confirmLeave())) return;
-    const fresh = newPartDefinition(crypto.randomUUID(), materials);
+    const fresh = {
+      ...newPartDefinition(crypto.randomUUID(), materials),
+      name: t('New part', 'Neues Bauteil'),
+      category: t('Custom parts', 'Eigene Bauteile'),
+    };
     if (partId) { pendingNew.current = fresh; go({ section: 'designer' }); }
     else startEditing(fresh, undefined, new Map());
   }
   async function duplicate(id: string) {
     if (!(await confirmLeave())) return;
-    setBusy('Kopie wird angelegt …');
+    setBusy(t('Creating copy…', 'Kopie wird angelegt …'));
     try {
-      const copy = await duplicatePart(workspaceId, id);
+      const copy = await duplicatePart(workspaceId, id, language);
       await refreshLibrary();
       go({ section: 'designer', partId: copy.id });
     } catch (error) { setSaveState({ kind: 'failed', message: message(error, 'Die Kopie konnte nicht angelegt werden.') }); }
@@ -694,7 +767,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     if (!partId) return;
     if (!(await askConfirm({
       title: 'Neueste Revision laden?', message: 'Ihre nicht gespeicherten Änderungen gehen verloren.',
-      confirmLabel: 'Neu laden', cancelLabel: 'Abbrechen', danger: true,
+      confirmLabel: t("Reload", "Neu laden"), cancelLabel: 'Abbrechen', danger: true,
     }))) return;
     flushSync(() => onDirty(false));
     setSaved(undefined);
@@ -727,19 +800,74 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   const statusText = (() => {
     if (busy) return busy;
     switch (saveState.kind) {
-      case 'saving': return 'Wird gespeichert …';
+      case 'saving': return t("Saving…", "Wird gespeichert …");
       case 'saved': return `Gespeichert als Revision ${saveState.revision}.`;
       case 'invalid': return 'Nicht gespeichert: Bitte die markierten Fehler beheben.';
       case 'conflict': return saveState.message;
       case 'failed': return saveState.message;
-      default: return isNew ? 'Neues Bauteil, noch nicht gespeichert.' : dirty ? 'Ungespeicherte Änderungen.' : saved ? `Revision ${saved.latestRevision}` : '';
+      default: return isNew ? t("New part, unsaved.", "Neues Bauteil, noch nicht gespeichert.") : dirty ? t("Unsaved changes.", "Ungespeicherte Änderungen.") : saved ? `Revision ${saved.latestRevision}` : '';
     }
   })();
 
   const selectedChild = selection?.kind === 'child' ? selection.key : undefined;
+  const publishDisabled = (!dirty && !isNew) || saveState.kind === 'saving' || blocking || !!inPlace;
+  const modellingBlocked = () => busy || (saveState.kind === 'saving' ? 'Wird gespeichert'
+    : controller.current?.isActive() ? 'Werkzeug zuerst abschließen' : undefined);
+  const historyBlocked = () => readOnly ? t("Read only", "Nur Ansicht") : modellingBlocked();
+  const menu = useCommandContextMenu(workbench && phase.kind === 'idle' && !!model, modellingBlocked);
+  const editCommands = historyCommands(t,
+    { run: () => stepHistory('undo'), unavailable: () => historyBlocked() ?? (history.past.length ? undefined : 'Keine Änderung') },
+    { run: () => stepHistory('redo'), unavailable: () => historyBlocked() ?? (history.future.length ? undefined : 'Keine Änderung') },
+  );
+  const saveCommand = {
+    id: 'save', label: t("Save part", "Bauteil speichern"), shortcut: 'Strg/⌘+S', keywords: 'Revision',
+    unavailable: () => historyBlocked() ?? (inPlace ? 'Unterbauteil zuerst schließen'
+      : blocking ? 'Fehler verhindern das Speichern' : saveState.kind === 'saving' ? 'Wird gespeichert'
+        : publishDisabled ? 'Keine ungespeicherten Änderungen' : undefined),
+    run: () => void save(),
+  };
+  const propertiesCommand: WorkbenchCommand = { id: 'properties', label: t("Show properties", "Eigenschaften anzeigen"), run: () => {
+    if (presentation.focused) presentation.toggle();
+    setInspectorOpen(true);
+  } };
+  const renameCommand: WorkbenchCommand = {
+    id: 'rename-part', label: 'Bauteil umbenennen', shortcut: 'F2', unavailable: historyBlocked,
+    run: () => {
+      propertiesCommand.run();
+      setTab('options');
+      cancelAnimationFrame(renameFrame.current);
+      renameFrame.current = requestAnimationFrame(() => {
+        const input = editorRoot.current?.querySelector<HTMLInputElement>('[data-testid="part-name"]');
+        input?.focus();
+        input?.select();
+      });
+    },
+  };
+  const groupCommand: WorkbenchCommand = {
+    id: 'group', label: 'Gruppe erstellen', shortcut: 'G / Strg/⌘+G', run: groupSelection,
+    unavailable: () => historyBlocked() ?? (inPlace || !resolved || !groupKeys.length ? 'Keine gruppierbare Auswahl' : undefined),
+  };
+  const explodeCommand: WorkbenchCommand = {
+    id: 'ungroup', label: 'Auflösen', run: () => { if (selectedChild) explode(selectedChild); },
+    unavailable: () => historyBlocked() ?? (inPlace || !selectedChild ? 'Kein Unterbauteil ausgewählt' : undefined),
+  };
+  const deleteCommand: WorkbenchCommand = {
+    id: 'delete', label: 'Löschen', shortcut: 'Entf',
+    unavailable: () => historyBlocked() ?? (!model || (!selection && !multi.length) ? 'Nichts ausgewählt' : undefined),
+    run: () => {
+      const removed = model && deleteSelection(model, selection, multi);
+      if (removed) onCommit({ definition: removed.definition, select: null, label: 'Löschen' }, false);
+    },
+  };
+  const fitCommand: WorkbenchCommand = { id: 'fit', label: 'Bauteil einpassen', run: fit };
+  const modelCommands = [editCommands.undo, editCommands.redo, renameCommand, groupCommand, explodeCommand, deleteCommand];
+  const modelShortcuts: Partial<Record<NonNullable<ReturnType<typeof workbenchEditShortcut>>, WorkbenchCommand>> = {
+    ...editCommands, save: saveCommand, rename: renameCommand, group: groupCommand, delete: deleteCommand,
+  };
   const grouping = !readOnly && model && <div className="designer-grouping" data-testid="designer-grouping">
-    <button type="button" className="quiet" disabled={!!inPlace || !groupKeys.length || !!busy} data-testid="designer-make-group"
-      title="Die Auswahl wird eine Gruppe. Alles darin bewegt und dreht sich mit, auch ein Griff an einer Tür." onClick={groupSelection}>
+    <button type="button" className="quiet" disabled={workbench ? !!groupCommand.unavailable?.() : !!inPlace || !groupKeys.length || !!busy} data-testid="designer-make-group"
+      title="Die Auswahl wird eine Gruppe (G oder Strg+G). Alles darin bewegt und dreht sich mit, auch ein Griff an einer Tür."
+      aria-keyshortcuts="G Control+G" onClick={() => workbench ? dispatchCommand(groupCommand) : groupSelection()}>
       Gruppe{groupKeys.length > 1 ? ` (${groupKeys.length})` : ''}
     </button>
     <button type="button" className="quiet" disabled={!!inPlace || !groupKeys.length || !!busy} data-testid="designer-make-child"
@@ -748,8 +876,8 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     </button>
     <button type="button" className="quiet" disabled={!selectedChild} data-testid="designer-enter-child"
       onClick={() => selectedChild && void enterChild(selectedChild)}>Unterbauteil bearbeiten</button>
-    <button type="button" className="quiet" disabled={!selectedChild} data-testid="designer-explode-child"
-      onClick={() => selectedChild && explode(selectedChild)}>Auflösen</button>
+    <button type="button" className="quiet" disabled={workbench ? !!explodeCommand.unavailable?.() : !selectedChild} data-testid="designer-explode-child"
+      onClick={() => workbench ? dispatchCommand(explodeCommand) : selectedChild && explode(selectedChild)}>Auflösen</button>
   </div>;
 
   /** Open-part modelling: lock the viewport like Bühnenbild; library browse keeps the page chrome. */
@@ -759,7 +887,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     if (!(await confirmLeave())) return;
     flushSync(() => onDirty(false));
     setDraft(undefined); setSaved(undefined); setIsNew(false); setInPlace(undefined);
-    go({ section: 'designer' });
+    go(fromStock ? { section: 'bestand', tab: 'parts' } : { section: 'designer' });
   }
 
   const hierarchyToggle = <button type="button" className="quiet" aria-expanded={hierarchyOpen} aria-controls="designer-hierarchy"
@@ -767,13 +895,13 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     Bibliothek / Gliederung
   </button>;
 
-  const leftColumn = <div className="designer-left" id="designer-hierarchy" hidden={!hierarchyOpen}>
+  const leftColumn = <div className="designer-left" id="designer-hierarchy" hidden={modelling && !hierarchyOpen}>
     <LibrarySidebar workspaceId={workspaceId} parts={parts} currentId={isNew ? undefined : saved?.id} readOnly={readOnly}
       onOpen={id => void open(id)} onNew={() => void createNew()} onDuplicate={id => void duplicate(id)}
       onChanged={() => void refreshLibrary()} onImported={imported} />
-    {model && tab !== 'outline' && <details open><summary>Gliederung · {model.name}</summary>
+    {model && tab !== 'outline' && <details open><summary>{t("Outline", "Gliederung")} · {starterPartNames(model, language).name}</summary>
       {grouping}
-      <BodyList definition={model} onChange={change} selection={selection} onSelect={select} materials={materials} library={parts} onAddChild={id => void addChild(id)} disabled={readOnly} />
+      <BodyList definition={model} onChange={change} selection={selection} onSelect={select} materials={materials} library={namedParts} onAddChild={id => void addChild(id)} disabled={readOnly} />
     </details>}
     {model && <RequisitenPanel workspaceId={workspaceId} readOnly={readOnly} assets={workspaceAssets.assets} onChanged={workspaceAssets.reload} onPlace={asset => {
       if (asset.definition.kind !== 'model' || asset.definition.source.kind !== 'upload') return;
@@ -784,7 +912,7 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
   </div>;
 
   const inspector = phase.kind === 'idle' && model && <PartEditor tab={tab} onTab={setTab} definition={model} onChange={change} resolved={modelResolved} issues={issues}
-    materials={materials} disabled={readOnly} selection={selection} onSelect={select} library={parts} childDefinition={childDefinition}
+    materials={materials} disabled={readOnly} selection={selection} onSelect={select} library={namedParts} childDefinition={childDefinition}
     onUpgradeChild={(key, id) => void upgradeChild(key, id)} onAddChild={id => void addChild(id)}
     previewVariant={previewVariant} onPreviewVariant={setPreviewVariant}
     previewValues={previewValues} onPreviewValue={(key, value) => setPreviewValues(current => {
@@ -797,60 +925,110 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
     promote={promote} onPromote={promoteHandle} onPromoteField={promoteField} onDismissPromote={() => setPromote(undefined)}
     grouping={tab === 'outline' ? grouping : null} />;
 
+  const openingHint = model && !model.geometry && model.bodies.some(body => body.kind === 'sheet');
+  const openingInstructions = 'Loch schneiden: Vieleck oder Rechteck auf die Platte zeichnen, dann mit Drücken/Ziehen nach hinten durch die Platte ziehen. Der Umriss allein ist noch kein Loch.';
+  useDocumentTab(workbench && partId && saved?.id === partId && phase.kind === 'idle' ? starterPartNames(saved.definition, language).name : undefined,
+    t("Part", "Bauteil"), readOnly, saveState.kind === 'saving' || !!busy);
+  function resetWorkspace() {
+    controller.current?.cancel();
+    setTool('select');
+    setHierarchyOpen(true);
+    setInspectorOpen(true);
+    presentation.reset();
+    fit();
+  }
+
   return <section
+    ref={editorRoot}
     className={modelling ? 'editor designer-shell designer-page' : 'plans designer-page'}
-    aria-label="Bühnentechnik"
+    aria-label={t("Parts library", "Bühnentechnik")}
     data-testid="designer-page"
     data-mode={modelling ? 'modelling' : 'library'}
+    data-inspector-open={workbench ? inspectorOpen : undefined}
+    {...(modelling ? presentation.attributes : {})}
   >
     {!modelling && <div className="section-heading">
       <div>
-        <h2>Bühnentechnik</h2>
-        <p className="muted">Bauteile direkt im 3D-Fenster modellieren. Maße, die sich ändern dürfen, werden Optionen. Gespeicherte Revisionen bleiben unverändert.</p>
+        <h2>{t("Parts library", "Bühnentechnik")}</h2>
+        <p className="muted">{t("Model parts in 3D. Set editable dimensions as options. Published revisions stay fixed.", "Bauteile direkt im 3D-Fenster modellieren. Maße, die sich ändern dürfen, werden Optionen. Gespeicherte Revisionen bleiben unverändert.")}</p>
       </div>
     </div>}
-    {readOnly && <p className="designer-readonly" role="note" data-testid="designer-readonly">Nur Ansicht: Mit Ihrer Rolle können Sie Bauteile ansehen, aber nicht ändern.</p>}
+    {readOnly && <p className="designer-readonly" role="note" data-testid="designer-readonly">{t("Read only. Your role can view parts.", "Nur Ansicht: Mit Ihrer Rolle können Sie Bauteile ansehen, aber nicht ändern.")}</p>}
     {libraryError && <p className="error" role="alert">{libraryError}</p>}
+    {workbench && modelling && draft && <EditorMenuBar>
+      <EditorMenu label={t("File", "Datei")}>
+        {!readOnly && <CommandButton command={saveCommand} />}
+        {!readOnly && <button type="button" disabled={!dirty || saveState.kind === 'saving'} onClick={() => void discard()}>{t("Discard part draft", "Bauteilentwurf verwerfen")}</button>}
+        <button type="button" onClick={() => void backToLibrary()}>{t("Close part", "Bauteil schließen")}</button>
+      </EditorMenu>
+      <EditorMenu label={t("Edit", "Bearbeiten")}>
+        {modelCommands.map(command => <CommandButton key={command.id} command={command} />)}
+      </EditorMenu>
+      <EditorMenu label={t("View", "Ansicht")}>
+        <SpatialViewOptions presentation={presentation} onReset={resetWorkspace} showWidth={inspectorOpen} />
+        <button type="button" onClick={() => setHierarchyOpen(open => !open)}>{t("Library / hierarchy", "Bibliothek / Gliederung")}</button>
+        <button type="button" onClick={() => setInspectorOpen(open => !open)}>{t("Toggle properties", "Eigenschaften ein-/ausblenden")}</button>
+        <CommandButton command={fitCommand} />
+      </EditorMenu>
+      <EditorMenu label={t("Help", "Hilfe")}>
+        {openingHint && <p data-testid="designer-opening-hint">{openingInstructions}</p>}
+        <a href="#/hilfe/designer">{t("Parts library help", "Bühnentechnik-Hilfe")}</a>
+      </EditorMenu>
+      <CommandPalette canOpen={() => phase.kind === 'idle' && !controller.current?.isActive()}
+        commands={[saveCommand, ...modelCommands, propertiesCommand, fitCommand, presentation.focusCommand]} />
+    </EditorMenuBar>}
     {modelling && draft && <header className="designer-commandbar" data-testid="designer-savebar">
-      <button type="button" className="quiet back-button" data-testid="designer-back" onClick={() => void backToLibrary()} title="Zur Bauteilbibliothek">← Bibliothek</button>
+      <button type="button" className="quiet back-button" data-testid="designer-back" onClick={() => void backToLibrary()} title={fromStock ? t("Back to inventory", "Zurück zum Bestand") : t("Back to parts library", "Zur Bauteilbibliothek")}>← {fromStock ? t("Inventory", "Bestand") : t("Library", "Bibliothek")}</button>
       <div className="designer-title">
-        <strong data-testid="designer-title">{draft.name || 'Ohne Namen'}</strong>
-        <span className="muted-inline">{isNew ? 'Neu' : `Revision ${saved?.latestRevision ?? draft.revision}`}{dirty ? ' · geändert' : ''}</span>
+        <strong data-testid="designer-title">{starterPartNames(draft, language).name || t("Untitled", "Ohne Namen")}</strong>
+        <span className="muted-inline">{isNew ? t("New", "Neu") : `Revision ${saved?.latestRevision ?? draft.revision}`}{dirty ? t(" · edited", " · geändert") : ''}</span>
       </div>
       <p className={saveState.kind === 'failed' || saveState.kind === 'conflict' || saveState.kind === 'invalid' ? 'designer-status error-text' : 'designer-status'}
-        role="status" data-testid="designer-status">{statusText}{stale ? ' · Vorschau wird berechnet …' : ''}</p>
+        role="status" data-testid="designer-status">{statusText}{stale ? t(" · Updating preview…", " · Vorschau wird berechnet …") : ''}</p>
       {hierarchyToggle}
-      {saveState.kind === 'conflict' && <button type="button" onClick={() => void reloadLatest()}>Neu laden</button>}
+      {workbench && <button type="button" className="quiet" {...menu.trigger}>{t("Actions", "Aktionen")}</button>}
+      {workbench && <button type="button" className="quiet" aria-expanded={inspectorOpen} aria-controls="designer-properties"
+        onClick={() => setInspectorOpen(open => !open)}>{t("Properties", "Eigenschaften")}</button>}
+      {workbench && <SpatialFocusRestore presentation={presentation} />}
+      {workbench && presentation.focused && !readOnly && <button type="button" className="quiet focus-restore" onClick={() => {
+        controller.current?.cancel(); setTool('select');
+      }}>{t("Cancel tool", "Werkzeug abbrechen")}</button>}
+      {saveState.kind === 'conflict' && <button type="button" onClick={() => void reloadLatest()}>{t("Reload", "Neu laden")}</button>}
       {!readOnly && <>
-        <button type="button" className="quiet" disabled={!dirty || saveState.kind === 'saving'} onClick={() => void discard()}>Verwerfen</button>
-        <button type="button" className="primary" data-testid="designer-save" disabled={(!dirty && !isNew) || saveState.kind === 'saving' || blocking || !!inPlace}
-          title={inPlace ? 'Erst das Unterbauteil schließen.' : blocking ? 'Fehler verhindern das Speichern.' : undefined} onClick={() => void save()}>Speichern</button>
+        <button type="button" className="quiet" disabled={!dirty || saveState.kind === 'saving'} onClick={() => void discard()}>{t("Discard", "Verwerfen")}</button>
+        <button type="button" className="primary" data-testid="designer-save" disabled={workbench ? !!saveCommand.unavailable() : publishDisabled}
+          title={inPlace ? 'Erst das Unterbauteil schließen.' : blocking ? 'Fehler verhindern das Speichern.' : 'Speichern (Strg+S)'}
+          aria-keyshortcuts="Control+S Meta+S" onClick={() => workbench ? dispatchCommand(saveCommand) : void save()}>{t("Save", "Speichern")}</button>
       </>}
     </header>}
-    {!modelling && hierarchyToggle}
+    {menu.anchor && <CommandContextMenu id={menu.id} label={t("Part actions", "Bauteil-Aktionen")} anchor={menu.anchor} onClose={menu.close}
+      commands={[propertiesCommand, fitCommand, renameCommand, ...(selection || multi.length
+        ? [groupCommand, explodeCommand, deleteCommand] : [editCommands.undo, editCommands.redo])]} />}
     <div className={`designer-layout ${hierarchyOpen ? '' : 'hierarchy-collapsed'}`}>
       {leftColumn}
       <div className="designer-centre">
-        {phase.kind === 'loading' && <p className="muted" role="status">Bauteil wird geladen …</p>}
+        {phase.kind === 'loading' && <p className="muted" role="status">{t("Loading part…", "Bauteil wird geladen …")}</p>}
         {phase.kind === 'missing' && <div className="designer-missing" role="alert" data-testid="designer-missing">
-          <h3>Bauteil nicht gefunden</h3>
+          <h3>{t("Part not found", "Bauteil nicht gefunden")}</h3>
           <p>Dieses Bauteil gibt es in diesem Arbeitsbereich nicht (mehr).</p>
-          <a href="#/designer">Zur Bauteilbibliothek</a>
+          <a href={workspaceHash({ section: 'designer', ...(workbench ? { workbench: true } : {}) })}>{t("Back to parts library", "Zur Bauteilbibliothek")}</a>
         </div>}
         {phase.kind === 'failed' && <div className="designer-missing" role="alert">
           <p>{phase.message}</p>
           {partId && <button type="button" onClick={() => void load(partId)}>Erneut versuchen</button>}
         </div>}
         {phase.kind === 'idle' && !draft && <div className="designer-empty" data-testid="designer-empty">
-          <h3>Kein Bauteil geöffnet</h3>
-          <p className="muted">Links ein Bauteil der Bibliothek öffnen{readOnly ? '.' : ', ein neues anlegen oder ein Beispiel als Kopie übernehmen.'}</p>
+          <h3>{t("Open a part", "Kein Bauteil geöffnet")}</h3>
+          <p className="muted">{readOnly
+            ? t('Open a part from the library.', 'Links ein Bauteil der Bibliothek öffnen.')
+            : t('Open a part from the library, create one, or copy a starter part.', 'Links ein Bauteil der Bibliothek öffnen, ein neues anlegen oder ein Beispiel als Kopie übernehmen.')}</p>
         </div>}
         {phase.kind === 'idle' && draft && model && <>
           {inPlace && (() => {
-            const trail: { name: string; node?: InPlace }[] = [{ name: draft.name }];
+            const trail: { name: string; node?: InPlace }[] = [{ name: starterPartNames(draft, language).name }];
             const stack: InPlace[] = [];
             for (let node: InPlace | undefined = inPlace; node; node = node.parent) stack.unshift(node);
-            for (const node of stack) trail.push({ name: node.draft.name, node });
+            for (const node of stack) trail.push({ name: starterPartNames(node.draft, language).name, node });
             return <div className="designer-inplace" role="note" data-testid="designer-inplace">
               <nav className="designer-breadcrumbs" aria-label="Bauteil-Hierarchie" data-testid="designer-breadcrumbs">
                 <ol>{trail.map((crumb, index) => <li key={`${crumb.name}-${index}`}>
@@ -861,22 +1039,24 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
                   </button>
                 </li>)}</ol>
               </nav>
-              <span>Unterbauteil wird bearbeitet{childDirty ? ' · geändert' : ''}. Der Rest ist abgeblendet.</span>
+              <span>Unterbauteil wird bearbeitet{childDirty ? t(" · edited", " · geändert") : ''}. Der Rest ist abgeblendet.</span>
               <button type="button" className="primary" disabled={!!busy} data-testid="designer-leave-child" onClick={() => void leaveChild(true)}>
-                {childDirty ? inPlace.detail ? 'Zurück · neue Revision speichern' : 'Zurück · Gruppe übernehmen' : 'Schließen'}
+                {childDirty ? inPlace.detail ? 'Zurück · neue Revision speichern' : 'Zurück · Gruppe übernehmen' : t("Close", "Schließen")}
               </button>
               {childDirty && <button type="button" className="quiet" disabled={!!busy} onClick={() => void leaveChild(false)}>Änderungen verwerfen</button>}
             </div>;
           })()}
           <div className="designer-model">
             <ToolRail tool={effectiveTool} onTool={setTool} readOnly={readOnly}
-              canUndo={history.past.length > 0} canRedo={history.future.length > 0}
-              onUndo={() => stepHistory('undo')} onRedo={() => stepHistory('redo')} />
-            <div className="designer-model-main" ref={modelMainRef}>
+              canUndo={workbench ? !editCommands.undo.unavailable() : history.past.length > 0}
+              canRedo={workbench ? !editCommands.redo.unavailable() : history.future.length > 0}
+              onUndo={() => workbench ? dispatchCommand(editCommands.undo) : stepHistory('undo')}
+              onRedo={() => workbench ? dispatchCommand(editCommands.redo) : stepHistory('redo')} />
+            <div className="designer-model-main" ref={modelMainRef} {...menu.canvasHandlers}>
               <ModelCanvas workspaceId={workspaceId} assets={workspaceAssets.assets} definition={model} resolved={canvasResolved} surrounding={surrounding} frame={inPlace?.frame}
                 activeVariant={inPlace ? inPlace.variant : previewVariant}
-                materials={materials} selection={selection} multi={multi} tool={effectiveTool} readOnly={readOnly}
-                frameBounds={frame.bounds} frameRevision={frame.revision} label={`3D-Modell von ${model.name}`} controller={controller}
+                materials={materials} selection={selection} multi={multi} tool={effectiveTool} readOnly={readOnly} workbench={workbench}
+                frameBounds={frame.bounds} frameRevision={frame.revision} cameraMemory={cameraMemory} label={t(`3D model of ${starterPartNames(model, language).name}`, `3D-Modell von ${model.name}`)} controller={controller}
                 onSelect={select} onSelectMany={selectMany} onEnterChild={key => void enterChild(key)} onPreview={onPreview} onCommit={onCommit} onCancel={onCancel}
                 onStatus={setModelStatus} onReadout={setReadout}
                 onDimension={handle => { setPromote(handle); setSelection({ kind: 'body', key: handle.body }); setMulti([]); setTab('attributes'); }}
@@ -885,19 +1065,15 @@ export function Designer({ me, onDirty, partId }: { me: Me; onDirty: (dirty: boo
               <div className="designer-model-footer">
                 <ValueBox ref={valueBox} readout={readout} status={modelStatus} disabled={readOnly}
                   onApply={values => controller.current ? controller.current.applyValue(values) : 'Kein Werkzeug nimmt Maße an.'} />
-                <button type="button" className="quiet" data-testid="designer-fit" onClick={fit} title="Ansicht auf das ganze Bauteil einpassen">Einpassen</button>
+                <button type="button" className="quiet" data-testid="designer-fit" onClick={() => dispatchCommand(fitCommand)} title="Ansicht auf das ganze Bauteil einpassen">Einpassen</button>
               </div>
             </div>
           </div>
           {modelLive && !modelLive.resolved && <p className="error-text" role="status">Die Vorschau zeigt den letzten gültigen Stand.</p>}
-          {!model.geometry && model.bodies.some(body => body.kind === 'sheet') && (
-            <p className="muted" data-testid="designer-opening-hint">
-              Loch schneiden: Vieleck oder Rechteck auf die Platte zeichnen, dann mit Drücken/Ziehen nach hinten durch die Platte ziehen. Der Umriss allein ist noch kein Loch.
-            </p>
-          )}
+          {!workbench && openingHint && <p className="muted" data-testid="designer-opening-hint">{openingInstructions}</p>}
         </>}
       </div>
-      <div className="designer-right">{inspector}</div>
+      <div id={workbench ? "designer-properties" : undefined} className="designer-right" hidden={workbench && !inspectorOpen}>{inspector}</div>
     </div>
   </section>;
 }
