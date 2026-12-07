@@ -365,7 +365,7 @@ This ADR changes presentation and frontend orchestration, not the following deci
 
 Use `CONTEXT.md` as vocabulary authority and later ADRs when an older implementation decision is superseded. No schema migration, data deletion, new ownership model, or reinterpretation of geometry/stock/lighting may be slipped into a UI change. New domain operations or data require an explicit design review and compatibility plan.
 
-Hosted and local capabilities come from `src/client/local/mode.ts`: local mode lacks PDF, generic upload, identity, members, branding administration and packages; Poly Haven and supported GLB import have their existing special paths. Respect capability flags, local blob store, disk snapshot and workspace isolation. Do not make `fetch` calls from new components that bypass `ApiTransport`, and do not render hosted-only functions as functional in local mode. Preserve branding, authentication, user roles, server validation and lease enforcement.
+Hosted and local capabilities come from `src/client/local/mode.ts`: local mode renders and downloads PDFs in the browser, including document studio proofs. Issued document revisions, generic uploads, identity, members and branding administration require hosted mode; Poly Haven and supported GLB import have their existing special paths. Respect capability flags, local blob store, disk snapshot and workspace isolation. Do not make `fetch` calls from new components that bypass `ApiTransport`, and do not render hosted-only functions as functional in local mode. Preserve branding, authentication, user roles, server validation and lease enforcement.
 
 ## 7. Implementation plan for coding agents
 

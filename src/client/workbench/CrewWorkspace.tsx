@@ -14,6 +14,7 @@ import { SurfaceRegistryProvider, useSurfaceRegistry } from '../editor/SurfaceRe
 import { finishLabel } from '../editor/WallTypePreview.js';
 import { workspaceHash, writeWorkspaceLocation } from '../workspaceRoutes.js';
 import { loadSceneReview, type ProductionScene, type SceneReviewData } from './sceneReview.js';
+import { LocalConstructionPdf } from './LocalConstructionPdf.js';
 import { projectSceneIssues } from './sceneIssues.js';
 import { SceneIssueList } from './SceneIssueList.js';
 
@@ -235,7 +236,7 @@ function PlacedObjectDetails({ object, row, resolved }: {
 
 function CrewDocuments({ workspaceId, data }: { workspaceId: string; data: SceneReviewData }) {
   const { t } = useLocale();
-  if (!localCapabilities.pdf) return <p>{t('Issued PDFs are unavailable in the local demo.', 'Herausgegebene PDFs sind im lokalen Demo-Modus nicht verfügbar.')}</p>;
+  if (localCapabilities.local) return <LocalConstructionPdf key={data.scene.id} workspaceId={workspaceId} productionId={data.scene.productionId} scenes={[data.scene]} />;
   if (!data.exports) return <p role="alert">{t('Could not load document revisions.', 'Die Dokumentfassungen konnten nicht geladen werden.')}</p>;
   const issued = data.exports.filter(revision => revision.status === 'ready');
   return <>

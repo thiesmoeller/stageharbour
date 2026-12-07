@@ -7,6 +7,7 @@ import { ApiError, type ApiTransport } from '../api.js';
 import { getLocalBlob, putLocalBlob } from './blobs.js';
 import { downloadLocalModel, downloadLocalTexture, searchLocalModels, searchLocalTextures } from './polyHaven.js';
 import { documentDraftSchema } from '../../shared/exportDocument.js';
+import { drawingScaleSchema, paperSizeSchema } from '../../shared/export.js';
 import {
   captureTemplateSchema,
   copySceneSchema,
@@ -1228,6 +1229,23 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
         const bytes = await getLocalBlob(`${texture.workspaceId}/surface/${texture.fileId}`);
         if (!bytes) fail(404, 'Textur nicht verfügbar.');
         return new Blob([bytes], { type: 'image/jpeg' });
+      }
+      const pdf = match(pathOnly(path), '/api/workspaces/:workspaceId/productions/:productionId/construction-pdf');
+      if (pdf) {
+        const snapshot = store.getSnapshot();
+        requireWorkspace(snapshot, pdf.workspaceId!);
+        const production = findProduction(snapshot, pdf.productionId!);
+        const query = queryOf(path);
+        const paper = paperSizeSchema.safeParse(query.get('paper'));
+        const scale = drawingScaleSchema.safeParse(Number(query.get('scale')));
+        if (!paper.success || !scale.success) fail(400, 'Invalid PDF paper size or drawing scale.');
+        const sceneId = query.get('sceneId');
+        const scenes = snapshot.scenes.filter(scene => scene.productionId === production.id && (!sceneId || scene.id === sceneId));
+        if (!scenes.length) fail(404, 'No stage layout available for this PDF.');
+        const { constructionPdf } = await import('./constructionPdf.js');
+        return constructionPdf(scenes.map(scene => toSceneRecord(snapshot, scene)), paper.data, scale.data, {
+          index: localPartIndex(snapshot), stock: localInventory(snapshot),
+        });
       }
       const params = match(pathOnly(path), '/api/workspaces/:workspaceId/scenes/:sceneId/export/:format');
       if (!params) fail(501, 'PDF- und Dateiabrufe sind im lokalen Demo-Modus nicht verfügbar.');
