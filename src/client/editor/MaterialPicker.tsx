@@ -1,3 +1,4 @@
+import { useLocale } from '../i18n.js';
 import { MIXED_PROPERTY } from '../../shared/editing.js';
 import { MATERIAL_LIBRARY, toLibraryRef } from '../stage/materialLibrary.js';
 
@@ -5,13 +6,14 @@ import { MATERIAL_LIBRARY, toLibraryRef } from '../stage/materialLibrary.js';
 export default function MaterialPicker({ value, id = 'surface-finish', onChange, mixed = false }: {
   value?: string; id?: string; onChange?: (value: string) => void; mixed?: boolean;
 }) {
+  const { t } = useLocale();
   const selectValue = mixed ? MIXED_PROPERTY : (value ?? '');
   return <>
-    <label htmlFor={id}>Oberfläche · Materialbibliothek</label>
+    <label htmlFor={id}>{t("Finish · Material library", "Oberfläche · Materialbibliothek")}</label>
     <select
       id={id}
       name="finish"
-      aria-label={mixed ? 'Oberfläche (gemischt)' : 'Oberfläche'}
+      aria-label={mixed ? t("Finish (mixed)", "Oberfläche (gemischt)") : t("Finish", "Oberfläche")}
       {...(onChange
         ? {
           value: selectValue,
@@ -23,8 +25,8 @@ export default function MaterialPicker({ value, id = 'surface-finish', onChange,
         }
         : { defaultValue: value ?? '' })}
     >
-      {mixed && <option value={MIXED_PROPERTY}>— gemischt —</option>}
-      <option value="">Sperrholz (Standard)</option>
+      {mixed && <option value={MIXED_PROPERTY}>{t("— mixed —", "— gemischt —")}</option>}
+      <option value="">{t("Plywood (default)", "Sperrholz (Standard)")}</option>
       {MATERIAL_LIBRARY.map(item =>
         <option key={item.id} value={toLibraryRef(item.id)}>{item.label} · {item.category}</option>)}
     </select>

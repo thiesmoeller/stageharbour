@@ -60,12 +60,12 @@ test('nested GLB insertion, calibration, breadcrumbs, scene render and stock sta
   // Modelling shell hides workspace nav — leave the part first (same as Bühnenbild).
   await page.getByTestId('designer-back').click();
   await expect(page.getByTestId('designer-page')).toHaveAttribute('data-mode', 'library');
-  await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('button', { name: /Produktionen/ }).click();
+  await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('link', { name: 'Produktionen', exact: true }).click();
   await createProduction(page, { productionName: 'Mesh-Bühnenbild', venueName: 'Mesh-Saal', sceneName: 'Griffprobe' });
   const library = await openLibrary(page);
   const parts = library.locator('.part-library');
   await expect(parts).toContainText('Mesh-Testwand');
-  await parts.locator('.library-row').filter({ hasText: 'Mesh-Testwand' }).getByRole('button', { name: 'Einsetzen' }).click();
+  await parts.getByRole('button', { name: 'Mesh-Testwand einsetzen', exact: true }).click();
   await commitObjectPlacement(page, 3500, 3000);
   await expect(page.locator('[data-testid^="object-"][aria-label="Mesh-Testwand"]')).toBeVisible();
   await showProperties(page);

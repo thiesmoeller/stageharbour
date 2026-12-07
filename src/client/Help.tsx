@@ -1,14 +1,18 @@
 import { useEffect } from 'react';
+import { HelpEnglish } from './HelpEnglish.js';
+import { useLocale } from './i18n.js';
 
 const HELP_TOPICS = [
-  { topic: 'ablauf', label: 'Ablauf' },
-  { topic: 'werkzeuge', label: 'Werkzeuge' },
-  { topic: 'gesten', label: 'Gesten & Navigation' },
-  { topic: 'kuerzel', label: 'Tastatur' },
-  { topic: 'oberflaechen', label: 'Wandoberflächen' },
-  { topic: 'raumsicht', label: 'Raumsicht' },
-  { topic: 'bestand', label: 'Bestand' },
-  { topic: 'designer', label: 'Bühnentechnik' },
+  { topic: 'ablauf', english: 'Workflow', german: 'Ablauf' },
+  { topic: 'werkzeuge', english: 'Tools', german: 'Werkzeuge' },
+  { topic: 'gesten', english: 'Gestures and navigation', german: 'Gesten & Navigation' },
+  { topic: 'kuerzel', english: 'Keyboard shortcuts', german: 'Tastatur' },
+  { topic: 'oberflaechen', english: 'Wall finishes', german: 'Wandoberflächen' },
+  { topic: 'raumsicht', english: '3D view', german: 'Raumsicht' },
+  { topic: 'bestand', english: 'Inventory', german: 'Bestand' },
+  { topic: 'designer', english: 'Parts designer', german: 'Bühnentechnik' },
+  { topic: 'crew', english: 'Crew view', german: 'Crew-Ansicht' },
+  { topic: 'installation', english: 'Installation', german: 'Installation' },
 ] as const;
 
 function sectionId(topic: string) {
@@ -17,25 +21,32 @@ function sectionId(topic: string) {
 
 /** Online help for crews: tools, shortcuts, gestures, wall surfaces. */
 export function Help({ topic }: { topic?: string }) {
+  const { language, t } = useLocale();
   useEffect(() => {
     if (!topic) return;
     const target = document.getElementById(sectionId(topic));
     target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [topic]);
+  }, [topic, language]);
 
   return <article className="help-page" aria-labelledby="help-title">
     <header className="help-hero">
-      <p className="eyebrow">ONLINE-HILFE</p>
-      <h1 id="help-title">Bedienung von StageHarbour</h1>
-      <p className="lead">Kurzüberblick zu Werkzeugen, Mausgesten, Tastaturkürzeln und Wandoberflächen.
-        Maße sind immer Millimeter.</p>
+      <p className="eyebrow">{t('ONLINE HELP', 'ONLINE-HILFE')}</p>
+      <h1 id="help-title">{t('Using StageHarbour', 'Bedienung von StageHarbour')}</h1>
+      <p className="lead">{t('Tools, gestures, keyboard shortcuts, and wall finishes. All dimensions are in millimetres.',
+        'Kurzüberblick zu Werkzeugen, Mausgesten, Tastaturkürzeln und Wandoberflächen. Maße sind immer Millimeter.')}</p>
     </header>
 
-    <nav className="help-toc" aria-label="Inhalt">
+    <nav className="help-toc" aria-label={t('Contents', 'Inhalt')}>
       {HELP_TOPICS.map(item =>
-        <a key={item.topic} href={`#/hilfe/${item.topic}`}>{item.label}</a>)}
+        <a key={item.topic} href={`#/hilfe/${item.topic}`}>{t(item.english, item.german)}</a>)}
     </nav>
 
+    {language === 'en' ? <HelpEnglish /> : <HelpGerman />}
+  </article>;
+}
+
+function HelpGerman() {
+  return <>
     <section id="hilfe-ablauf">
       <h2>Ablauf</h2>
       <ol>
@@ -48,20 +59,47 @@ export function Help({ topic }: { topic?: string }) {
       <p className="muted">Der Status neben dem Bühnenbildnamen zeigt „Gespeichert“ oder Konflikte. Entwürfe mit offenen Änderungen blockieren das Verlassen des Bühnenbilds.</p>
     </section>
 
+    <section id="hilfe-crew">
+      <h2>Crew-Ansicht</h2>
+      <p>Wählen Sie unter Produktionen ein Bühnenbild und seine Spielstätte. Auf einem schmalen Touchbildschirm öffnet
+        eine ausgewählte Produktion direkt die Crew-Ansicht. Auf anderen Geräten finden Sie sie in der Produktionsnavigation.</p>
+      <ul>
+        <li><strong>Plan</strong> zeigt den Grundriss oder die Raumsicht.</li>
+        <li><strong>Bestand</strong> findet eingesetzte Bauteile über Etikett, Bezeichnung oder Variante. Die Details zeigen
+          Position, Drehung und geplante Oberflächen. „Im Grundriss zeigen“ springt zum Objekt.</li>
+        <li><strong>Prüfung</strong> zeigt die aktuellen Hinweise zum gespeicherten Bühnenbild.</li>
+        <li><strong>Dokumente</strong> öffnet freigegebene PDFs der gehosteten Anwendung.</li>
+      </ul>
+      <p>„Bühnenbild bearbeiten“ öffnet den Editor mit Ihren bestehenden Bearbeitungsrechten.</p>
+    </section>
+
+    <section id="hilfe-installation">
+      <h2>StageHarbour installieren</h2>
+      <p>Wenn Ihr Browser eine App-Installation anbietet, können Sie StageHarbour über das Installationssymbol
+        oder das Browsermenü in einem eigenen Fenster öffnen. Sie können denselben Arbeitsbereich auch direkt im Browser verwenden.</p>
+      <p>Die gehostete Anwendung benötigt eine Verbindung. Der lokale Demo-Modus speichert seine Daten im Browser
+        und verwendet dessen Speicherlimits. Sichern Sie Ihre lokalen Daten über „Arbeitsbereich speichern…“ als Datei.</p>
+    </section>
+
     <section id="hilfe-werkzeuge">
       <h2>Werkzeuge</h2>
       <p>Bühnenbild und Spielstätte starten mit einem großen Grundriss. Oben wechseln Sie zwischen
-        <strong> Grundriss</strong>, <strong>Raumansicht</strong> und auf größeren Bildschirmen <strong>2D + 3D</strong>.
+        <strong> Grundriss</strong>, <strong>Raumsicht</strong> (Spielstätte: <strong>Raumansicht</strong>) und
+        auf größeren Bildschirmen <strong>Geteilt</strong>.
         Rechts öffnen Sie <strong>Details</strong> (Eigenschaften), <strong>Bibliothek</strong>, <strong>Licht</strong> oder <strong>Anzeige</strong>.
-        Es ist jeweils eine Seitenleiste geöffnet; Eingaben bleiben beim Wechsel erhalten.
-        <strong> Anheften</strong> hält die Bibliothek nach dem Platzieren geöffnet. Ansicht und Seitenleiste werden für den nächsten Besuch gemerkt.</p>
+        Eingaben bleiben beim Wechsel der Seitenleiste erhalten.
+        <strong> Anheften</strong> hält die Bibliothek nach dem Platzieren geöffnet.</p>
+      <p>Im Bühnenbild können Sie auf breiten Fenstern unter <strong>Ansicht → Bibliothek links anzeigen</strong> den
+        Katalog neben dem Grundriss öffnen. <strong>Objekte</strong> zeigt den Objektbaum. Mit <strong>Fokusmodus</strong> vergrößern
+        Sie die Zeichenfläche. Das Kürzel <kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>F</kbd> lässt sich im Menü <strong>Ansicht</strong> ändern.</p>
       <h3>Bühnenbild</h3>
       <ul>
         <li><strong>Wand / Stütze</strong> — links in der Werkzeugleiste; weitere Platzhalter unter <strong>Einfügen</strong>. Klick im Grundriss setzt das Objekt.</li>
+        <li><strong>Mit der Tastatur platzieren</strong> — Pfeiltasten bewegen die Vorschau um 100 mm, mit <kbd>Umschalt</kbd> um
+          500 mm. <kbd>R</kbd> dreht, <kbd>Enter</kbd> platziert und <kbd>Esc</kbd> bricht ab.</li>
         <li><strong>Auswahl</strong> — Klick wählt; Ziehen auf dem Boden umschließt (nur vollständig enthaltene Objekte).</li>
         <li><strong>Shift+Klick</strong> — zur Mehrfachauswahl hinzufügen oder entfernen.</li>
-        <li><strong>Gruppieren</strong> — ausgewählte Teile drehen und verschieben um einen gemeinsamen Drehpunkt.</li>
-        <li><strong>Ausschnitte</strong> — an Wänden ohne Wandtyp zeichnen oder in den Eigenschaften bearbeiten.</li>
+        <li><strong>Gruppieren</strong> — <kbd>G</kbd> oder <kbd>Strg</kbd>+<kbd>G</kbd>; ausgewählte Teile drehen und verschieben um einen gemeinsamen Drehpunkt.</li>
         <li><strong>Kabel</strong> — Polylinie zeichnen (Enter/Doppelklick beendet); Anklicken wählt; nochmal auf die Linie klicken fügt einen Zwischenpunkt ein; Zwischenpunkt + Entf entfernt ihn; Entf ohne Punktwahl löscht den Weg.</li>
       </ul>
       <p>Im Bühnenbildeditor finden Sie Dokumente für Regie/Probe, Darstellende und Aufbau/Technik unter <strong>Datei</strong>,
@@ -71,8 +109,9 @@ export function Help({ topic }: { topic?: string }) {
       <h3>Spielstätte</h3>
       <ul>
         <li><strong>Eckpunkt / Kante</strong> — Umriss verfeinern oder parallel verschieben.</li>
-        <li><strong>Feste Wand</strong> — zwei Punkte, 15°-Winkel; optional Wandtyp oder gezeichneter Ausschnitt.</li>
-        <li><strong>Podest, Treppe, Stuhl, …</strong> — feste Einrichtungen der Halle.</li>
+        <li><strong>Feste Wand</strong> — zwei Punkte, 15°-Winkel; optional Wandtyp oder gezeichneter Ausschnitt (Übergang zur Hallenschale).</li>
+        <li><strong>Bogenwand</strong> — legt eine gekrümmte Wand mit Türöffnung in die <strong>Hallenschale</strong> (editierbare Geometrie, ADR&nbsp;0016). In der Raumansicht prüfen.</li>
+        <li><strong>Podest, Treppe, Stuhl, …</strong> — Katalog-Einrichtung der Halle (Bauteile), nicht Teil der Hallenschale.</li>
         <li><strong>Traverse / Molton / Lüftung / Notausgang</strong> — zeichnen oder setzen; Speichern legt eine neue Spielstättenfassung an.</li>
       </ul>
     </section>
@@ -91,6 +130,7 @@ export function Help({ topic }: { topic?: string }) {
 
     <section id="hilfe-kuerzel">
       <h2>Tastatur</h2>
+      <h3>Gemeinsam (Bühnenbild, Spielstätte, Bühnentechnik)</h3>
       <table className="help-keys">
         <thead><tr><th>Taste</th><th>Wirkung</th></tr></thead>
         <tbody>
@@ -98,12 +138,46 @@ export function Help({ topic }: { topic?: string }) {
           <tr><td><kbd>Entf</kbd> / <kbd>Backspace</kbd></td><td>Auswahl löschen</td></tr>
           <tr><td><kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>Z</kbd></td><td>Rückgängig</td></tr>
           <tr><td><kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> oder <kbd>Y</kbd></td><td>Wiederholen</td></tr>
-          <tr><td><kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>Kopieren / Ausschneiden / Einfügen (Kopie hängt am Zeiger)</td></tr>
-          <tr><td><kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>S</kbd></td><td>Speichern anstoßen (wo vorgesehen)</td></tr>
+          <tr><td><kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>S</kbd></td><td>Speichern anstoßen</td></tr>
           <tr><td><kbd>Alt</kbd> (während Ziehen)</td><td>Einrasten vorübergehend aus</td></tr>
         </tbody>
       </table>
-      <p className="muted">In Eingabefeldern greifen die Systemkürzel der Felder; Editor-Befehle sind dort deaktiviert.</p>
+      <h3>Bühnenbild &amp; Spielstätte</h3>
+      <table className="help-keys">
+        <thead><tr><th>Taste</th><th>Wirkung</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>Kopieren / Ausschneiden / Einfügen (Kopie hängt am Zeiger)</td></tr>
+          <tr><td><kbd>G</kbd> oder <kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>G</kbd></td><td>Gruppieren bzw. Gruppe auflösen (nur Bühnenbild)</td></tr>
+          <tr><td><kbd>Enter</kbd></td><td>Kabelzug beenden; Freihaltezone schließen (≥&nbsp;3 Punkte)</td></tr>
+        </tbody>
+      </table>
+      <h3>Raumsicht (3D)</h3>
+      <table className="help-keys">
+        <thead><tr><th>Taste</th><th>Wirkung</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>Leertaste</kbd></td><td>Auswählen</td></tr>
+          <tr><td><kbd>M</kbd></td><td>Verschieben</td></tr>
+          <tr><td><kbd>Q</kbd></td><td>Drehen</td></tr>
+          <tr><td><kbd>P</kbd></td><td>Größe ziehen (Katalogregeln / Varianten)</td></tr>
+        </tbody>
+      </table>
+      <p className="muted">Die Buchstaben entsprechen den Werkzeugen im Bühnentechnik-Designer. „Größe ziehen“ ändert nur Maße innerhalb der Katalogregeln, kein freies Modellieren.</p>
+      <h3>Bühnentechnik-Designer</h3>
+      <table className="help-keys">
+        <thead><tr><th>Taste</th><th>Wirkung</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>Leertaste</kbd></td><td>Auswählen</td></tr>
+          <tr><td><kbd>M</kbd> / <kbd>Q</kbd> / <kbd>P</kbd></td><td>Verschieben / Drehen / Drücken/Ziehen</td></tr>
+          <tr><td><kbd>K</kbd></td><td>Teilen</td></tr>
+          <tr><td><kbd>R</kbd> / <kbd>L</kbd> / <kbd>C</kbd> / <kbd>V</kbd></td><td>Rechteck / Linie / Kreis / Vieleck</td></tr>
+          <tr><td><kbd>T</kbd> / <kbd>I</kbd></td><td>Maßband / Ausprobieren</td></tr>
+          <tr><td><kbd>G</kbd> oder <kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>G</kbd></td><td>Gruppe aus Auswahl</td></tr>
+          <tr><td><kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>A</kbd></td><td>Alles auswählen</td></tr>
+          <tr><td><kbd>Strg</kbd>/<kbd>Cmd</kbd>+<kbd>Rechtsklick</kbd></td><td>Werkzeug-Kreismenü</td></tr>
+        </tbody>
+      </table>
+      <p className="muted">In Eingabefeldern greifen die Systemkürzel der Felder; Editor-Befehle sind dort deaktiviert.
+        Im Designer ist <kbd>C</kbd> das Kreis-Werkzeug; Kopieren/Einfügen von Körpern folgt später.</p>
     </section>
 
     <section id="hilfe-oberflaechen">
@@ -129,6 +203,7 @@ export function Help({ topic }: { topic?: string }) {
         Unter <strong>Anzeige</strong> schalten Sie Beschriftungen, Traversen und Scheinwerfer ein oder aus, wählen die Umgebung und schalten die hohe Renderqualität zu.</p>
       <ul>
         <li>Ansichten: Von oben, vorne, Seite, Publikum, Umlauf — und Bühne einpassen.</li>
+        <li>Werkzeuge in der 3D-Leiste: <strong>Auswählen</strong> (Leertaste), <strong>Verschieben</strong> (M), <strong>Drehen</strong> (Q), <strong>Größe ziehen</strong> (P) — gleiche Buchstaben wie im Designer.</li>
         <li><strong>Erweiterte Darstellung</strong> zeigt Texturen und Materialeigenschaften; dort wirken Oberflächen. Die <strong>einfache Darstellung</strong> zeichnet nur Farbflächen ohne Texturen und Schatten und ist am schnellsten.</li>
         <li><strong>Hohe Renderqualität</strong> (nur in der erweiterten Darstellung) ergänzt weiche Schatten des Hauptlichts und rechnet auf hochauflösenden Bildschirmen schärfer. Das kostet Rechenleistung.</li>
         <li>Klick in freien Raum hebt die Auswahl auf (wie im Grundriss).</li>
@@ -151,27 +226,24 @@ export function Help({ topic }: { topic?: string }) {
 
     <section id="hilfe-designer">
       <h2>Bühnentechnik</h2>
-      <p>Unter <strong>Bühnentechnik</strong> entwerfen Sie parametrische Bauteile wie Stützdreiecke, Bühnenelemente oder Tische.
-        Maße stehen als <strong>Parameter</strong> bereit; Körper, Verbinder und Zubehör beschreiben Sie mit Formeln wie <code>H - 28</code>.</p>
+      <p>Unter <strong>Bühnentechnik</strong> modellieren Sie Bauteile direkt in der 3D-Ansicht (Zeichnen, Drücken/Ziehen, Verschieben, Drehen).
+        Gewählte Maße werden zu <strong>Attributen</strong> (Formeln) und freigegebenen <strong>Optionen</strong> für das Platzieren im Bühnenbild.</p>
       <ul>
         <li><strong>Bibliothek</strong> — links öffnen, suchen, als Favorit markieren, archivieren, duplizieren. Die <strong>Beispielbibliothek</strong>
           liefert fertige Bauteile; mit <strong>Als Kopie anlegen</strong> entsteht eine eigene Fassung.</li>
-        <li><strong>Aufbau</strong> — Körper (Platte, Profil, Quader), Unterbauteile, Verbinder und Zubehör links hinzufügen, ordnen und wählen.
-          Ein Klick auf einen Körper in einer Ansicht wählt ihn ebenfalls.</li>
-        <li><strong>Löcher</strong> — Vieleck oder Rechteck auf die Platte zeichnen, dann mit Drücken/Ziehen nach hinten durch die Platte ziehen. Der Umriss allein ist noch kein Loch.</li>
-        <li><strong>Formeln</strong> — neben jedem Feld steht der aktuelle Wert oder die Fehlermeldung mit der Stelle des Fehlers.
-          Wiederholte Körper verwenden die Zähler <code>i</code>, <code>j</code>, <code>k</code>.</li>
-        <li><strong>Vorschau</strong> — 3D-Ansicht sowie Draufsicht (Publikum unten), Vorderansicht (aus dem Publikum) und Seitenansicht.
-          Die Varianten- und Vorschauwerte ändern nur die Anzeige, nicht das Bauteil.</li>
-        <li><strong>Zuschnittliste und Gewicht</strong> — werden mit jeder Änderung neu berechnet. Fehler in der Prüfung verhindern das Speichern.</li>
-        <li><strong>Revisionen</strong> — jedes Speichern legt eine neue Revision an; Bühnenbilder behalten die Revision, die sie verwenden.
-          Hat jemand anderes inzwischen gespeichert, laden Sie die neueste Revision neu.</li>
+        <li><strong>Werkzeuge</strong> — Leiste links oder <kbd>Strg</kbd>+Rechtsklick-Kreismenü. Buchstaben siehe <a href="#/hilfe/kuerzel">Tastatur</a>.
+          Auf einer Platte: Umriss zeichnen, dann mit Drücken/Ziehen nach hinten das Loch schneiden.</li>
+        <li><strong>Maße</strong> — während eines Werkzeugs Zahlen tippen (z.&nbsp;B. <code>1200;600</code>) und Enter.</li>
+        <li><strong>Gruppe</strong> (<kbd>G</kbd>) — Auswahl gemeinsam bewegen; <strong>In die Bibliothek</strong> macht daraus ein wiederverwendbares Bauteil.</li>
+        <li><strong>Optionen / Attribute / Zuschnitt / Prüfung</strong> — rechts. Formeln und Varianten bleiben verfügbar; der Einstieg ist das Modellieren.</li>
+        <li><strong>Revisionen</strong> — jedes Speichern (<kbd>Strg</kbd>+<kbd>S</kbd>) legt eine neue Revision an; Bühnenbilder behalten die Revision, die sie verwenden.</li>
         <li><strong>Austausch</strong> — Exportieren lädt eine <code>.stageharbour-parts.json</code>-Datei herunter; Importieren legt neue Bauteile an
           oder ergänzt bekannte um eine Revision und zeigt einen Bericht.</li>
       </ul>
-      <p className="muted">Mit der Rolle Ansicht lassen sich Bauteile ansehen und exportieren, aber nicht ändern.</p>
+      <p className="muted">Mit der Rolle Ansicht lassen sich Bauteile ansehen und exportieren, aber nicht ändern.
+        Das Bühnenbild platziert nur veröffentlichte Bauteile — freies Modellieren gehört in die Bühnentechnik (und künftig in die Spielstätten-Hülle).</p>
     </section>
 
     <p className="help-footer muted">Kurzhilfe im Editor: Schaltfläche <strong>Bedienung</strong> in der Statusleiste · diese Seite jederzeit unter Hilfe im Arbeitsbereich.</p>
-  </article>;
+  </>;
 }

@@ -55,6 +55,7 @@ export const partRevisionParamsSchema = z.object({
 export const materialParamsSchema = z.object({ workspaceId: z.uuid(), key: partKeySchema });
 export const stockItemParamsSchema = z.object({ workspaceId: z.uuid(), itemId: z.uuid() });
 
+export const duplicatePartQuerySchema = z.object({ language: z.enum(['en', 'de']).optional() });
 export const listPartsQuerySchema = z.object({ includeArchived: z.enum(['true', 'false']).optional() });
 export const includesArchived = (query: z.infer<typeof listPartsQuerySchema>): boolean => query.includeArchived === 'true';
 

@@ -1,3 +1,4 @@
+import { isCommandMenuTarget, isDocumentNavigation, modalOwnsKeyboard } from '../../keyboard.js';
 import type { Asset } from '../../../shared/assets.js';
 import { WorkspaceMesh } from '../../stage/WorkspaceMesh.js';
 import { Component, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
@@ -30,7 +31,7 @@ import {
 import { add, boundsOf, cross, dot, length, normalize, quatAxes, rotate, scale, sub, type RigidTransform, type Vec3 } from '../../../shared/parts/math.js';
 import { solidFace, solidVertices, type ResolvedPart, type ResolvedSolid } from '../../../shared/parts/resolve.js';
 import type { StageBounds } from '../../stage/cameraFraming.js';
-import { StageCanvas } from '../../stage/StageCanvas.js';
+import { StageCanvas, type StageCameraMemory } from '../../stage/StageCanvas.js';
 import { deleteSelection, type DesignerSelection } from '../draft.js';
 import { outlineOnPlate, outlinePushThrough } from '../faceSketchView.js';
 import { resolvedGeometryKey } from '../geometryCache.js';
@@ -40,7 +41,7 @@ import {
   drawingPlaneNormal, isPolygonSideCount, planeAxes, regularPolygonPoints, squareLockedExtents,
 } from './drawHelpers.js';
 import { moveEdit as rigidMove, pushPullNewBodyPreview, pushPullPreviewScale, rotateEdit as rigidRotate } from './selectionEdit.js';
-import { isTypingTarget, MODEL_TOOLS, type ModelToolId } from './tools.js';
+import { isTypingTarget, MODEL_TOOLS, type ModelMessage, type ModelToolId } from './tools.js';
 
 const MM = 0.001;
 const FALLBACK_COLOR = '#c9cfd2';
@@ -94,6 +95,8 @@ export type ModelEdit = { definition: PartDefinition; select?: DesignerSelection
 export type ValueReadout = { label: string; value?: string };
 
 export type ToolController = {
+  isActive: () => boolean;
+  cancel(): boolean;
   /** Applies typed values to the running operation, else to the last one. Returns an error text, or nothing on success. */
   applyValue(values: number[]): string | undefined;
 };
@@ -112,8 +115,10 @@ export type ModelCanvasProps = {
   multi: readonly string[];
   tool: ModelToolId;
   readOnly: boolean;
+  workbench?: boolean;
   frameBounds: StageBounds;
   frameRevision: number;
+  cameraMemory?: StageCameraMemory;
   label: string;
   controller: MutableRefObject<ToolController | null>;
   onSelect: (selection: DesignerSelection | undefined, mode: 'replace' | 'add' | 'toggle') => void;
@@ -124,7 +129,7 @@ export type ModelCanvasProps = {
   /** `amend`: replaces the last committed step instead of adding one (typed values after a gesture). */
   onCommit: (edit: ModelEdit, amend: boolean) => void;
   onCancel: () => void;
-  onStatus: (message: string | undefined) => void;
+  onStatus: (message: ModelMessage | undefined) => void;
   onReadout: (readout: ValueReadout | undefined) => void;
   onDimension: (handle: Handle) => void;
   onInteract: (solid: ResolvedSolid) => void;
@@ -211,7 +216,7 @@ export function ModelCanvas(props: ModelCanvasProps) {
     data-tool={props.tool} data-handles="[]">
     <CanvasBoundary resetKey={`${geometryKey}:${props.tool}`}>
       <div className="designer-canvas"><StageCanvas aria-label={props.label} theme="studio" quality="simple" bounds={frameBounds} camera={camera}
-        cameraRevision={props.frameRevision} controls={{ buttons: 'editor' }} ground="none">
+        cameraRevision={props.frameRevision} cameraMemory={props.cameraMemory} controls={{ buttons: 'editor' }} ground="none">
         <ModelScene {...props} container={container} overlay={overlay} onMarquee={setMarquee} />
       </StageCanvas>
       <div ref={overlay} className="model-overlay">
@@ -305,7 +310,7 @@ function asPlateOutline(definition: PartDefinition, key: string, host: string | 
   };
 }
 
-const PLATE_OUTLINE = 'Umriss auf der Platte. Drücken/Ziehen nach hinten durch die Birke schneidet das Loch.';
+const PLATE_OUTLINE = ['Profile on the panel. Push the profile through the panel to cut a hole.', 'Umriss auf der Platte. Drücken/Ziehen nach hinten durch die Birke schneidet das Loch.'] as const;
 
 /** How far a push/pull has travelled into the plate under an outline sheet. */
 function plateTravel(resolved: ResolvedPart, handle: Handle, delta: number): { placed: boolean; ready: boolean; into: boolean; remain: number } {
@@ -859,20 +864,32 @@ function ModelScene(props: ModelCanvasProps & {
   function latchCopy(state: Drag & { copy: boolean }): boolean {
     if (state.copy) return true;
     if (state.kind === 'pushpull' && state.handle.kind !== 'face') {
-      latest.current.onStatus('Neuer Körper nur von einer Fläche — bitte die Fläche anklicken, nicht die Kante.');
+      latest.current.onStatus(["Click a face to create a new body.", "Neuer Körper nur von einer Fläche — bitte die Fläche anklicken, nicht die Kante."]);
       return false;
     }
     state.copy = true;
     if (state.kind === 'pushpull') {
-      latest.current.onStatus('Neuer Körper: Lage anklicken oder Maß eintippen.');
+      latest.current.onStatus(["New body. Click the position or enter a distance.", "Neuer Körper: Lage anklicken oder Maß eintippen."]);
       if (state.moved) paintPushPull(state);
     }
+    return true;
+  }
+
+  function cancelTool(): boolean {
+    if (drag.current) { endDrag(true); return true; }
+    if (!draw.current && !pendingPlaneLock.current) return false;
+    draw.current = undefined;
+    pendingPlaneLock.current = undefined;
+    setOverlay({});
+    latest.current.onStatus(undefined);
     return true;
   }
 
   // The value box drives the running operation, else redoes the last one with the typed value.
   useEffect(() => {
     props.controller.current = {
+      isActive: () => !!(drag.current || draw.current),
+      cancel: cancelTool,
       applyValue(values) {
         const current = latest.current;
         const [first = 0, second] = values;
@@ -927,7 +944,7 @@ function ModelScene(props: ModelCanvasProps & {
             sketch.arcEnd = undefined;
             sketch.arcCloses = undefined;
             sketch.segment = 'line';
-            latest.current.onStatus('Bogen gesetzt. Nächsten Punkt klicken (B = Bogen) oder schließen.');
+            latest.current.onStatus(["Arc placed. Click the next point or close the profile. Press B to draw an arc.", "Bogen gesetzt. Nächsten Punkt klicken (B = Bogen) oder schließen."]);
             updateDrawOverlay();
             return undefined;
           }
@@ -936,7 +953,7 @@ function ModelScene(props: ModelCanvasProps & {
           if (sketch.segment === 'arc') {
             sketch.arcEnd = target;
             sketch.arcCloses = false;
-            latest.current.onStatus('Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen.');
+            latest.current.onStatus(["Drag and click the arc’s peak or type its rise in millimetres. The arc snaps to a semicircle.", "Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen."]);
           } else {
             sketch.points.push(target);
             sketch.segmentSizes.push(1);
@@ -1050,13 +1067,13 @@ function ModelScene(props: ModelCanvasProps & {
       select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
       label,
     }, amend);
-    if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
+    if (sketch.hostFaceId) current.onStatus(["Region drawn. Pull to add material or push inward to cut.", "Bereich gezeichnet. Nach außen ziehen oder nach innen drücken."]);
     else if (onPlate) current.onStatus(PLATE_OUTLINE);
     last.current = { kind: 'rect', startDefinition: start, draw: { ...sketch, opposite, square: isSquare }, key: outcome.key };
     draw.current = undefined;
     setOverlay({});
     current.onReadout({ label: 'Maße', value: `${formatMm(Math.abs(along))};${formatMm(Math.abs(across))}` });
-    if (isSquare && !onPlate && !sketch.hostFaceId) current.onStatus('Quadrat');
+    if (isSquare && !onPlate && !sketch.hostFaceId) current.onStatus(["Square", "Quadrat"]);
     return undefined;
   }
 
@@ -1088,7 +1105,7 @@ function ModelScene(props: ModelCanvasProps & {
       select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
       label: sketch.hostFaceId ? 'Öffnung · Kreis' : 'Kreis',
     }, amend);
-    if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
+    if (sketch.hostFaceId) current.onStatus(["Region drawn. Pull to add material or push inward to cut.", "Bereich gezeichnet. Nach außen ziehen oder nach innen drücken."]);
     else if (onPlate) current.onStatus(PLATE_OUTLINE);
     last.current = {
       kind: 'circle', startDefinition: start,
@@ -1122,7 +1139,7 @@ function ModelScene(props: ModelCanvasProps & {
       select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
       label: sketch.hostFaceId ? 'Öffnung · Vieleck' : 'Vieleck',
     }, amend);
-    if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
+    if (sketch.hostFaceId) current.onStatus(["Region drawn. Pull to add material or push inward to cut.", "Bereich gezeichnet. Nach außen ziehen oder nach innen drücken."]);
     else if (onPlate) current.onStatus(PLATE_OUTLINE);
     last.current = {
       kind: 'ngon', startDefinition: start,
@@ -1149,7 +1166,7 @@ function ModelScene(props: ModelCanvasProps & {
       draw.current = undefined;
       setOverlay({});
       current.onReadout(undefined);
-      current.onStatus('Körper geteilt.');
+      current.onStatus(["Body split.", "Körper geteilt."]);
       return undefined;
     }
     if (!current.resolved) return 'Kein Modell geladen.';
@@ -1176,7 +1193,7 @@ function ModelScene(props: ModelCanvasProps & {
       });
       if (!outcome.ok) { current.onStatus(outcome.message); return; }
       current.onCommit({ definition: outcome.definition, label: 'Fläche teilen' }, false);
-      current.onStatus('Fläche geteilt.');
+      current.onStatus(["Face split.", "Fläche geteilt."]);
       draw.current = undefined;
       setOverlay({});
       return;
@@ -1195,7 +1212,7 @@ function ModelScene(props: ModelCanvasProps & {
       select: sketch.hostFaceId ? undefined : { kind: 'body', key: outcome.key },
       label: sketch.hostFaceId ? 'Öffnung · Umriss' : 'Linie',
     }, false);
-    if (sketch.hostFaceId) current.onStatus('Öffnung gezeichnet — mit Drücken/Ziehen durchdrücken (Maß = Materialstärke).');
+    if (sketch.hostFaceId) current.onStatus(["Region drawn. Pull to add material or push inward to cut.", "Bereich gezeichnet. Nach außen ziehen oder nach innen drücken."]);
     else if (onPlate) current.onStatus(PLATE_OUTLINE);
     draw.current = undefined;
     setOverlay({});
@@ -1216,7 +1233,7 @@ function ModelScene(props: ModelCanvasProps & {
     }
     if (!outcome && state.kind === 'pushpull' && state.copy && Math.abs(state.delta) < 1) {
       clearMeshPreview();
-      current.onStatus('Neuer Körper: bitte weiter ziehen oder ein Maß eintippen (mindestens 1 mm).');
+      current.onStatus(["Drag farther or enter a distance of at least 1 mm to create the body.", "Neuer Körper: bitte weiter ziehen oder ein Maß eintippen (mindestens 1 mm)."]);
       setOverlay({});
       return;
     }
@@ -1276,7 +1293,7 @@ function ModelScene(props: ModelCanvasProps & {
           : `${formatMm(Math.abs(du))} × ${formatMm(Math.abs(dv))} mm`,
       };
       latest.current.onReadout({ label: 'Maße', value: `${formatMm(Math.abs(du))};${formatMm(Math.abs(dv))}` });
-      if (sketch.square) latest.current.onStatus('Quadrat');
+      if (sketch.square) latest.current.onStatus(["Square", "Quadrat"]);
     }
     if (sketch.kind === 'circle' && sketch.cursor) {
       const radius = length(sub(sketch.cursor, sketch.centre));
@@ -1631,7 +1648,7 @@ function ModelScene(props: ModelCanvasProps & {
           });
           sketch.opposite = add(sketch.anchor, add(scale(sketch.u, locked.along), scale(v, locked.across)));
           sketch.square = locked.square;
-          if (!locked.square) current.onStatus('Gegenecke klicken oder Maße eintippen, zum Beispiel 1200;600.');
+          if (!locked.square) current.onStatus(["Click the opposite corner or enter dimensions such as 1200;600.", "Gegenecke klicken oder Maße eintippen, zum Beispiel 1200;600."]);
         } else if (sketch?.kind === 'line') {
           // Close-loop hover: highlight the start and snap the rubber band onto it.
           if (
@@ -1766,7 +1783,7 @@ function ModelScene(props: ModelCanvasProps & {
             running.pointer = { x: event.clientX, y: event.clientY };
             current.onStatus(snap && snap.kind !== 'grid'
               ? `${snap.label}: Endpunkt der Drehung (Achse/Mittelpunkt für 90°) oder Winkel eintippen.`
-              : 'Endpunkt der Drehung klicken — Achse oder Mittelpunkt für exakte Winkel, oder Winkel eintippen.');
+              : ["Click the end point for the rotation or enter an angle. Snap to an axis or midpoint for an exact angle.", "Endpunkt der Drehung klicken — Achse oder Mittelpunkt für exakte Winkel, oder Winkel eintippen."]);
             return;
           }
           // Double-click a face repeats the last Drücken/Ziehen distance.
@@ -1817,7 +1834,7 @@ function ModelScene(props: ModelCanvasProps & {
               : handleForGeometryFace(handlesRef.current, solid.id, hit.side, hit.point!, hit.faceId);
             if (handle && handle.kind !== 'point' && handle.kind !== 'rotation') {
               if (copy && handle.kind !== 'face') {
-                current.onStatus('Neuer Körper nur von einer Fläche — bitte die Fläche anklicken, nicht die Kante.');
+                current.onStatus(["Click a face to create a new body.", "Neuer Körper nur von einer Fläche — bitte die Fläche anklicken, nicht die Kante."]);
                 lastClick.current = { time: 0 };
                 return;
               }
@@ -1865,7 +1882,7 @@ function ModelScene(props: ModelCanvasProps & {
         const exclude = new Set(model.solids.filter(item => solid && (childKey ? childKeyOf(item) === childKey : !item.path.length && item.body === solid.body)).map(item => item.id));
         const pointer = { x: event.clientX, y: event.clientY };
         if (active === 'pushpull') {
-          if (!solid || childKey || !hit.side) { current.onStatus(childKey ? 'Gruppe mit Doppelklick öffnen, um ihre Flächen zu ziehen.' : 'Eine Fläche anklicken.'); return; }
+          if (!solid || childKey || !hit.side) { current.onStatus(childKey ? ["Double-click a group to open it and pull its faces.", "Gruppe mit Doppelklick öffnen, um ihre Flächen zu ziehen."] : ["Click a face.", "Eine Fläche anklicken."]); return; }
           const copy = copyModifier(event);
           const cam = view.current.cameraObject;
           const cameraDirection = normalize(sub(toLocal(cam.getWorldDirection(new Vector3()).add(cam.position)), toLocal(cam.position.clone())));
@@ -1876,7 +1893,7 @@ function ModelScene(props: ModelCanvasProps & {
             : handleForGeometryFace(handlesRef.current, solid.id, hit.side, hit.point!, hit.faceId);
           if (!handle || handle.kind === 'point' || handle.kind === 'rotation') return;
           if (copy && handle.kind !== 'face') {
-            current.onStatus('Neuer Körper nur von einer Fläche — bitte die Fläche anklicken, nicht die Kante.');
+            current.onStatus(["Click a face to create a new body.", "Neuer Körper nur von einer Fläche — bitte die Fläche anklicken, nicht die Kante."]);
             return;
           }
           const locks = copy ? [] : handleLocks(current.definition, model, handle);
@@ -1896,20 +1913,20 @@ function ModelScene(props: ModelCanvasProps & {
           const regionCut = !copy && handle.label === 'Öffnung';
           const plateOutline = !copy && solid.kind === 'sheet' && outlineOnPlate(model, solid);
           current.onStatus(copy
-            ? 'Neuer Körper: Lage anklicken oder Maß eintippen.'
+            ? ["New body. Click the position or enter a distance.", "Neuer Körper: Lage anklicken oder Maß eintippen."]
             : regionCut
-              ? 'Öffnung: Tiefe eintippen oder ziehen (Materialstärke = durch). Enter bestätigt.'
+              ? ["A positive distance pulls the region out. A negative distance pushes it in. Press Enter to apply.", "Bereich: Positives Maß zieht heraus, negatives Maß drückt hinein. Enter bestätigt."]
               : plateOutline
-                ? 'Nach hinten durch die Platte ziehen schneidet das Loch. Nach vorne wird der Umriss dicker.'
-              : 'Neue Lage anklicken oder Maß eintippen und Enter. Strg (auch nachträglich) erzeugt einen neuen Körper.');
+                ? ["Push the profile through the panel to cut a hole, or pull to thicken it.", "Nach hinten durch die Platte ziehen schneidet das Loch. Nach vorne wird der Umriss dicker."]
+              : ["Click the new position or enter a distance and press Enter. Press Ctrl to create a new body.", "Neue Lage anklicken oder Maß eintippen und Enter. Strg (auch nachträglich) erzeugt einen neuen Körper."]);
           return;
         }
         if (active === 'move') {
           const { snap } = snapFor(event);
           const start = snap?.point;
-          if (!start) { current.onStatus('Bezugspunkt aus der Inferenz wählen.'); return; }
+          if (!start) { current.onStatus(["Choose an inference point.", "Bezugspunkt aus der Inferenz wählen."]); return; }
           const targets = targetsFor(solid);
-          if (!targets.bodies.length && !targets.children.length) { current.onStatus('Erst etwas auswählen.'); return; }
+          if (!targets.bodies.length && !targets.children.length) { current.onStatus(["Select an object first.", "Erst etwas auswählen."]); return; }
           const previewIds = solidIdsForTargets(model, targets);
           drag.current = {
             kind: 'move', targets, previewIds, start, startDefinition: current.definition, startResolved: model,
@@ -1920,12 +1937,12 @@ function ModelScene(props: ModelCanvasProps & {
         }
         if (active === 'rotate') {
           const { snap } = snapFor(event);
-          if (!snap) { current.onStatus('Drehpunkt aus der Inferenz wählen (Ecke, Mittelpunkt, …).'); return; }
+          if (!snap) { current.onStatus(["Choose an inference point such as a corner or midpoint for the pivot.", "Drehpunkt aus der Inferenz wählen (Ecke, Mittelpunkt, …)."]); return; }
           const axisName = solid ? (axisOf(hit.normal ?? { x: 0, y: 1, z: 0 }, 0.9) ?? 'y') : 'y';
           const axis = AXIS_VECTORS[axisName];
           const targets = targetsFor(solid);
           if (!targets.bodies.length && !targets.children.length) {
-            current.onStatus('Körper anklicken oder zuvor auswählen, dann Drehpunkt (z. B. Mittelpunkt).');
+            current.onStatus(["Select a body and choose a pivot, such as a midpoint.", "Körper anklicken oder zuvor auswählen, dann Drehpunkt (z. B. Mittelpunkt)."]);
             return;
           }
           let candidates = inferenceCandidates(model, exclude);
@@ -1973,7 +1990,7 @@ function ModelScene(props: ModelCanvasProps & {
           return;
         }
         const hit = pick(event.clientX, event.clientY);
-        if (!hit.solid) { current.onStatus('Körper anklicken.'); return; }
+        if (!hit.solid) { current.onStatus(["Click a body.", "Körper anklicken."]); return; }
         const draft = usesEditableGeometry(current.definition)
           ? geometrySplitDraft(current.definition, hit.solid.id, hit.normal ?? { x: 0, y: 1, z: 0 })
           : splitDraft(hit.solid, hit.normal ?? { x: 0, y: 1, z: 0 });
@@ -2018,12 +2035,12 @@ function ModelScene(props: ModelCanvasProps & {
           ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
-          ? 'Öffnung: Gegenecke auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
+          ? ["Choose the opposite corner on the face. Use Push/Pull to extrude or cut the region.", "Öffnung: Gegenecke auf der Fläche. Danach Drücken/Ziehen durchdrücken."]
           : sheetHost
-            ? 'Umriss: Gegenecke auf der Platte. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
+            ? ["Choose the opposite corner on the panel, then push the profile inward to cut a hole.", "Umriss: Gegenecke auf der Platte. Danach Drücken/Ziehen nach hinten schneidet das Loch."]
           : locked
             ? `Gegenecke in der Ebene (${drawingPlaneLockLabel(locked)}) — bleibt in der Luft.`
-            : 'Gegenecke klicken oder Maße eintippen. Pfeiltasten: Ebene sperren (vor oder nach dem ersten Klick).');
+            : ["Click the opposite corner or type dimensions. Use the arrow keys to lock the plane before or after the first click.", "Gegenecke klicken oder Maße eintippen. Pfeiltasten: Ebene sperren (vor oder nach dem ersten Klick)."]);
         updateDrawOverlay(snap);
         return;
       }
@@ -2053,10 +2070,10 @@ function ModelScene(props: ModelCanvasProps & {
           ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
-          ? 'Öffnung: Radius auf der Fläche. Danach Drücken/Ziehen durchdrücken.'
+          ? ["Choose a radius on the face, then pull the region outward or push it inward.", "Radius auf der Fläche wählen. Danach herausziehen oder hineindrücken."]
           : sheetHost
-            ? 'Umriss: Radius auf der Platte. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
-          : 'Radius klicken oder eintippen. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick).');
+            ? ["Choose the radius on the panel, then push the profile inward to cut a hole.", "Umriss: Radius auf der Platte. Danach Drücken/Ziehen nach hinten schneidet das Loch."]
+          : ["Click or type the radius. Use the arrow keys to lock the plane, including before the first click.", "Radius klicken oder eintippen. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick)."]);
         updateDrawOverlay(snap);
         return;
       }
@@ -2118,7 +2135,7 @@ function ModelScene(props: ModelCanvasProps & {
             sketch.arcEnd = undefined;
             sketch.arcCloses = undefined;
             sketch.segment = 'line';
-            current.onStatus('Bogen gesetzt. Nächsten Punkt klicken (B = Bogen) oder schließen.');
+            current.onStatus(["Arc placed. Click the next point or close the profile. Press B to draw an arc.", "Bogen gesetzt. Nächsten Punkt klicken (B = Bogen) oder schließen."]);
             updateDrawOverlay(snap);
             return;
           }
@@ -2137,7 +2154,7 @@ function ModelScene(props: ModelCanvasProps & {
             if (sketch.points.length >= 2 && hitStart) {
               sketch.arcEnd = sketch.points[0]!;
               sketch.arcCloses = true;
-              current.onStatus('Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen.');
+              current.onStatus(["Drag and click the arc’s peak or type its rise in millimetres. The arc snaps to a semicircle.", "Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen."]);
               updateDrawOverlay({ point: sketch.points[0]!, kind: 'close', label: SNAP_LABELS.close });
               return;
             }
@@ -2147,7 +2164,7 @@ function ModelScene(props: ModelCanvasProps & {
               if (length(sub(point, lastPoint)) > 1e-3) {
                 sketch.arcEnd = point;
                 sketch.arcCloses = false;
-                current.onStatus('Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen.');
+                current.onStatus(["Drag and click the arc’s peak or type its rise in millimetres. The arc snaps to a semicircle.", "Scheitel (Stich) ziehen und klicken — schnappt auf Halbkreis. Oder Stich in mm eintippen."]);
               }
             }
             updateDrawOverlay(snap);
@@ -2212,10 +2229,10 @@ function ModelScene(props: ModelCanvasProps & {
           ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
         current.onStatus(hostFaceId
-          ? 'Auf der Fläche: nächster Punkt (B = Bogen). Bleibt in der Flächenebene. Umschalt sperrt Achse. Kante-zu-Kante teilt, Schließen = Öffnung.'
+          ? ["Click the next point on the face. B switches to an arc. Shift locks the axis. Draw edge to edge to split the face, or close the line to draw a region.", "Auf der Fläche: nächster Punkt (B = Bogen). Bleibt in der Flächenebene. Umschalt sperrt Achse. Kante-zu-Kante teilt, Schließen = Öffnung."]
           : sheetHost
-            ? 'Umriss auf der Platte: Punkte setzen (B = Bogen) und schließen. Umschalt sperrt Achse. Danach Drücken/Ziehen nach hinten schneidet das Loch.'
-          : 'Nächster Punkt (B = Bogen). Pfeiltasten = Ebene, Umschalt = Achse. Zum Startpunkt = schließen.');
+            ? ["Click points on the panel and close the profile. B switches to an arc and Shift locks the axis. Use Push/Pull to cut a hole.", "Umriss auf der Platte: Punkte setzen (B = Bogen) und schließen. Umschalt sperrt Achse. Danach Drücken/Ziehen nach hinten schneidet das Loch."]
+          : ["Click the next point, or the starting point to close the profile. B switches to an arc. Use the arrow keys to lock the plane and Shift to lock an axis.", "Nächster Punkt (B = Bogen). Pfeiltasten = Ebene, Umschalt = Achse. Zum Startpunkt = schließen."]);
         updateDrawOverlay(snap);
         return;
       }
@@ -2230,8 +2247,9 @@ function ModelScene(props: ModelCanvasProps & {
     }
 
     function onKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || isDocumentNavigation(event.target) || isCommandMenuTarget(event.target) || modalOwnsKeyboard()) return;
       const state = drag.current;
-      if ((event.key === 'Delete' || event.key === 'Backspace') && !state && !draw.current) {
+      if (!latest.current.workbench && (event.key === 'Delete' || event.key === 'Backspace') && !state && !draw.current) {
         const target = event.target;
         if (isTypingTarget(target)) return;
         if (target instanceof HTMLElement && target.closest('[role="dialog"]')) return;
@@ -2244,15 +2262,7 @@ function ModelScene(props: ModelCanvasProps & {
         return;
       }
       if (event.key === 'Escape') {
-        if (state) { event.preventDefault(); event.stopImmediatePropagation(); endDrag(true); return; }
-        if (draw.current || pendingPlaneLock.current) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          draw.current = undefined;
-          pendingPlaneLock.current = undefined;
-          setOverlay({});
-          latest.current.onStatus(undefined);
-        }
+        if (cancelTool()) { event.preventDefault(); event.stopImmediatePropagation(); }
         return;
       }
       // Latch Ctrl/Meta on keydown so a tap without pointer-move still enables Neu/Kopie.

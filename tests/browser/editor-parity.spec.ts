@@ -48,13 +48,13 @@ test('the view bar switches Grundriss, Raumsicht and Geteilt with one click', as
 
   await stage.click();
   await expect(stage).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.plan-canvas')).toHaveCount(0);
+  await expect(page.locator('.plan-canvas')).toBeHidden();
   await expect(page.locator('.stage-view')).toBeVisible();
 
   await plan.click();
   await expect(plan).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.plan-canvas > svg')).toBeVisible();
-  await expect(page.locator('.stage-view')).toHaveCount(0);
+  await expect(page.locator('.stage-view')).toBeHidden();
 
   // The choice survives a reload.
   await page.reload();
@@ -197,7 +197,7 @@ test('the tool rail groups parts by category instead of listing every size', asy
   await expect(list).toBeVisible();
   await list.getByRole('button', { name: 'Tür', exact: true }).click();
   await expect(list).toHaveCount(0);
-  await expect(page.locator('.plan-placement-hint')).toContainText('Tür');
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toContainText('Tür');
   await expect(rail.getByRole('button', { name: 'Auswahl', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Escape');
   // The category remembers what was used last.

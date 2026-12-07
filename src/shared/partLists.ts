@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { LayoutObject } from './layout.js';
 import type { ResolvedLayoutObject } from './layoutObjects.js';
 import type { PartDefinition, PartMaterial, PartRef, StockMode } from './parts/definition.js';
 import { STOCK_MODES } from './parts/definition.js';
@@ -150,8 +151,13 @@ const sameValues = (wanted: Readonly<Record<string, number>> | undefined, actual
 
 const partKey = (partId: string, variantKey: string | null) => JSON.stringify([partId, variantKey]);
 
+type StockFit = {
+  object: Pick<LayoutObject, 'part' | 'variant'>;
+  resolved: Pick<ResolvedLayoutObject['resolved'], 'values' | 'variant'>;
+};
+
 /** Variant a placed object is stocked as: the chosen one, else the one its values stand for. */
-export function stockVariantOf(item: Pick<ResolvedLayoutObject, 'object' | 'resolved'>): string | null {
+export function stockVariantOf(item: StockFit): string | null {
   return item.object.variant ?? item.resolved.variant ?? null;
 }
 
@@ -175,7 +181,7 @@ function deckDemandVariants(item: ResolvedLayoutObject): string[] | undefined {
 /** Whether a physical piece can stand in for a placed object: same part, same variant, same own values. */
 export function stockItemFits(
   stock: Pick<InventoryItem, 'partId' | 'variantKey' | 'values'>,
-  item: Pick<ResolvedLayoutObject, 'object' | 'resolved'>,
+  item: StockFit,
 ): boolean {
   return stock.partId === item.object.part.id
     && stock.variantKey === stockVariantOf(item)
@@ -184,7 +190,7 @@ export function stockItemFits(
 
 /** Pieces that fit the object, usable ones first. Archived pieces are never offered. */
 export function fittingStockItems<T extends Pick<InventoryItem, 'partId' | 'variantKey' | 'values' | 'archived' | 'usable' | 'label'>>(
-  items: readonly T[], item: Pick<ResolvedLayoutObject, 'object' | 'resolved'>,
+  items: readonly T[], item: StockFit,
 ): T[] {
   return items.filter(stock => !stock.archived && stockItemFits(stock, item))
     .sort((a, b) => Number(b.usable) - Number(a.usable) || compare(a.label, b.label));
@@ -303,6 +309,10 @@ function countAvailable(counts: readonly InventoryCount[], match: (count: Invent
   return rows.length ? rows.reduce((sum, row) => sum + row.quantity, 0) : null;
 }
 
+export function partCountAvailable(counts: readonly InventoryCount[], partId: string, variantKey: string | null) {
+  return countAvailable(counts, count => count.partId === partId && (count.variantKey ?? null) === variantKey);
+}
+
 function itemAvailable(items: readonly InventoryItem[], partId: string, variantKey: string | null): number {
   return items.filter(item => item.partId === partId && item.variantKey === variantKey && item.usable && !item.archived).length;
 }
@@ -321,7 +331,7 @@ function withAvailability(row: Omit<StockDemandRow, 'available' | 'shortage'>, s
   const available = row.kind === 'item'
     ? itemAvailable(stock.items, row.partId ?? '', row.variantKey)
     : row.kind === 'count'
-      ? countAvailable(stock.counts, count => count.partId === row.partId && (count.variantKey ?? null) === row.variantKey)
+      ? partCountAvailable(stock.counts, row.partId ?? '', row.variantKey)
       : countAvailable(stock.counts, count => count.materialKey === row.materialKey);
   return { ...row, available, shortage: available === null ? 0 : Math.max(0, row.required - available) };
 }

@@ -24,9 +24,9 @@ test('notebook editor keeps generic part commands discoverable and gives the can
   await expect(menu('Datei')).toBeFocused();
 
   await page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true }).click();
-  await expect(page.locator('.plan-placement-hint')).toBeVisible();
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.plan-placement-hint')).toHaveCount(0);
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toHaveCount(0);
 
   await menu('Bearbeiten').click();
   await expect(page.getByRole('button', { name: 'Kopieren', exact: true })).toBeDisabled();

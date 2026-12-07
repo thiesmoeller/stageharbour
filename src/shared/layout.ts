@@ -25,6 +25,7 @@ import {
 } from './surfaces.js';
 import { BRACE_TIMBER_MM } from './braceTransforms.js';
 import { identifierSchema, partKeySchema, partRefSchema } from './parts/definition.js';
+import { geometryDocumentSchema } from './parts/modelGeometry/document.js';
 
 const name = z.string().trim().min(1).max(120);
 const dimension = z.number().finite().min(1).max(100000);
@@ -207,6 +208,11 @@ const venueGeometryObject = z.strictObject({
   outline: venueOutlineSchema.optional(), trace: venueTraceSchema.optional(),
   walls: z.array(wallSchema).max(250).optional(),
   wallTypes: z.array(wallTypeSchema).max(250).optional(),
+  /**
+   * Hallenschale — editable geometry for fixed hall walls (ADR 0016).
+   * When present after cutover it is the authoring source for hall fabric; fittings stay catalog placements.
+   */
+  shell: geometryDocumentSchema.optional(),
   connectionPoints: connectionPointsSchema.optional(),
   cableRoutingCorridors: cableRoutingCorridorsSchema.optional(),
   platforms: z.array(platformSchema).max(250).optional(),

@@ -32,7 +32,7 @@ import './document-studio.css';
 type Scope = 'scene' | 'venue' | 'production';
 type Props = {
   workspaceId: string; productionId: string; seedSceneId: string; seedVenueId: string; liveScene?: Scene;
-  defaultScope?: Scope; freezeDisabled?: boolean; onClose: () => void;
+  defaultScope?: Scope; freezeDisabled?: boolean; onClose: () => void; onDirty?: (dirty: boolean) => void;
 };
 type Loaded = { scenes: Scene[]; assets: Asset[]; draft: DocumentDraft; stock: StockInventory };
 
@@ -90,7 +90,7 @@ export function RecipientDocumentWorkspace(props: Props) {
   return <DocumentStudio {...props} loaded={loaded} partIndex={parts.index} />;
 }
 
-function DocumentStudio({ loaded, partIndex, workspaceId, productionId, seedSceneId, seedVenueId, liveScene, freezeDisabled = false, onClose }: Props & { loaded: Loaded; partIndex: LayoutPartIndex }) {
+function DocumentStudio({ loaded, partIndex, workspaceId, productionId, seedSceneId, seedVenueId, liveScene, freezeDisabled = false, onClose, onDirty }: Props & { loaded: Loaded; partIndex: LayoutPartIndex }) {
   const draft = useDocumentDraft(loaded.draft);
   const value = draft.value;
   const spec = value.spec;
@@ -208,6 +208,9 @@ function DocumentStudio({ loaded, partIndex, workspaceId, productionId, seedScen
     window.addEventListener('beforeunload', protect);
     return () => window.removeEventListener('beforeunload', protect);
   }, [draft.dirty]);
+
+  useEffect(() => { onDirty?.(draft.dirty || saving); }, [draft.dirty, saving, onDirty]);
+  useEffect(() => () => { onDirty?.(false); }, [onDirty]);
 
   async function close() {
     while (savingRef.current) await new Promise(resolve => window.setTimeout(resolve, 80));

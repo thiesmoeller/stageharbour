@@ -15,7 +15,7 @@ import { trussHangWorld } from '../../shared/truss.js';
 import { stageViewCamera, stageViewEye, type StageBounds, type StageViewPreset, type Vec3, type Viewport } from '../stage/cameraFraming.js';
 import { LIGHT_THEME_IDS, lightTheme, type LightThemeId } from '../stage/lightThemes.js';
 import type { StageQuality } from '../stage/renderer.js';
-import { StageCanvas, type StageCameraInput } from '../stage/StageCanvas.js';
+import { StageCanvas, type StageCameraInput, type StageCameraMemory } from '../stage/StageCanvas.js';
 import { StageInstanceBatches, StageInstances } from '../stage/StageInstances.js';
 import type { SurfaceDisplay } from '../stage/surfaceMaterials.js';
 import { readStoredTheme, storeTheme } from '../stage/themePreference.js';
@@ -30,10 +30,12 @@ import { stageElements } from './stageElements.js';
 import { StageLighting } from './StageLighting.js';
 import { StageDisplay } from './stageMaterialHooks.js';
 import { StageTransformControls } from './StageTransformControls.js';
+import { isCommandMenuTarget, isDocumentNavigation, isTypingTarget, modalOwnsKeyboard, stageViewToolForKey } from '../keyboard.js';
 import { ToolIcon } from './ToolIcon.js';
 import { VenueFloor } from './VenueFloor.js';
 import { useBlockBrowserZoom } from './viewportWheel.js';
 import { StageParts } from './StageParts.js';
+import { VenueShellMesh } from './VenueShellMesh.js';
 
 /**
  * Clears the selection on a click that hits nothing but the floor. A press that moves more than
@@ -182,7 +184,7 @@ function CaptureBridge({ onCaptureReady, mirrorWidth }: { onCaptureReady?: (hand
 }
 
 /** A browser without a usable WebGL context throws while the canvas mounts; the editor stays up. */
-class WebGlBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+class WebGlBoundary extends Component<{ children: ReactNode; fallback: string }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -190,12 +192,12 @@ class WebGlBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 
   componentDidCatch(error: unknown) {
-    console.warn('Raumsicht could not start', error);
+    console.warn('The 3D view could not start', error);
   }
 
   render() {
     return this.state.failed
-      ? <p className="error" role="alert">Die 3D-Ansicht konnte nicht gestartet werden: Dieser Browser stellt kein WebGL bereit.</p>
+      ? <p className="error" role="alert">{this.props.fallback}</p>
       : this.props.children;
   }
 }
@@ -203,7 +205,9 @@ class WebGlBoundary extends Component<{ children: ReactNode }, { failed: boolean
 const SOLID_DISPLAY: SurfaceDisplay = { shading: 'solid', textures: false };
 const RENDERED_DISPLAY: SurfaceDisplay = { shading: 'rendered', textures: true };
 
-export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects, audience, view = audience ? 'audience' : 'orbit', assets, workspaceId, materials = [], lighting = defaultLighting, planDisplay = defaultPlanDisplay, onCaptureReady, aimOnly = false, enhanced = true, selectedFixtureId, onFixtureSelect, focusAimMode, onHangPlanChange, lightBoardLive, showFixturePools = false, toolbarHost = null, ...editing }: {
+import { useLocale } from '../i18n.js';
+
+export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects, audience, view = audience ? 'audience' : 'orbit', assets, workspaceId, materials = [], lighting = defaultLighting, planDisplay = defaultPlanDisplay, onCaptureReady, aimOnly = false, enhanced = true, selectedFixtureId, onFixtureSelect, focusAimMode, onHangPlanChange, lightBoardLive, showFixturePools = false, toolbarHost = null, cameraMemory, ...editing }: {
   model: StageModel; layout: Layout; venue: VenueGeometry; resolvedObjects: readonly ResolvedLayoutObject[]; audience: boolean; view?: StageViewPreset; assets: Asset[]; workspaceId: string;
   /** Catalog materials from `useLayoutParts` — colours for StageParts. */
   materials?: PartMaterial[];
@@ -221,10 +225,15 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   showFixturePools?: boolean;
   /** Host in the top floating stage toolbar (FreeCAD-style); avoids overlapping Lichtpult. */
   toolbarHost?: HTMLElement | null;
+  cameraMemory?: StageCameraMemory;
 } & StageEditing) {
+  const { t } = useLocale();
   const [focusSelection, setFocusSelection] = useState(false);
   const [frameRevision, setFrameRevision] = useState(0);
   function frame(selection: boolean) { setFocusSelection(selection); setFrameRevision(value => value + 1); }
+  useEffect(() => {
+    if (editing.frameSelectionRequest) frame(true);
+  }, [editing.frameSelectionRequest]);
   const [mode, setMode] = useState<'select' | 'translate' | 'rotate' | 'pushPull'>('select');
   const [detailed, setDetailed] = useState(false);
   const [theme, setThemeState] = useState<LightThemeId>(readStoredTheme);
@@ -242,14 +251,30 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   useBlockBrowserZoom(canvas);
   useEffect(() => {
     if (aimOnly) return;
-    const exitTool = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || mode === 'select') return;
-      (event as KeyboardEvent & { stageToolExitHandled?: boolean }).stageToolExitHandled = true;
-      setMode('select');
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || isDocumentNavigation(event.target) || isCommandMenuTarget(event.target) || modalOwnsKeyboard() || !canvas.current?.getClientRects().length || isTypingTarget(event.target)) return;
+      if (event.key === 'Escape') {
+        if (mode === 'select') return;
+        (event as KeyboardEvent & { stageToolExitHandled?: boolean }).stageToolExitHandled = true;
+        setMode('select');
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      // Space/Enter on focused chrome must keep activating the control, not steal the tool.
+      if (target?.closest?.('button, a, summary, input, select, [role="tab"]') && (event.key === ' ' || event.key === 'Enter')) return;
+      const next = stageViewToolForKey(event.key);
+      if (!next) return;
+      if (next === 'translate' || next === 'rotate') {
+        if (!editing.onTransform) return;
+      }
+      if (next === 'pushPull' && !editing.onPushPull) return;
+      event.preventDefault();
+      setMode(next);
     };
-    window.addEventListener('keydown', exitTool, true);
-    return () => window.removeEventListener('keydown', exitTool, true);
-  }, [aimOnly, mode]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [aimOnly, mode, editing.onTransform, editing.onPushPull]);
   // The stage is drawn mirrored in X, so audience-left is on the left of the picture.
   const mirrorWidth = model.floor.width;
   const viewTarget: Vec3 = [(mirrorWidth - target.x) / 1000, target.y / 1000, target.z / 1000];
@@ -274,26 +299,26 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   }), [assets, workspaceId, mirrorWidth, model, editing.venueEditable, editing.selectedIds, editing.onSelect, hangPlan, planDisplay,
     venue.width, venue.depth, selectedFixtureId, onFixtureSelect, hangLit, lightBoardLive, materials]);
   const tools = !aimOnly ? <>
-    <button type="button" className="quiet" aria-pressed={mode === 'select'} onClick={() => setMode('select')} title="3D auswählen" aria-label="3D auswählen"><ToolIcon name="select" /></button>
-    <button type="button" className="quiet" disabled={!editing.pivot} onClick={() => frame(true)} title="Auswahl einpassen" aria-label="Auswahl einpassen"><ToolIcon name="expand" /></button>
-    <button type="button" className="quiet" onClick={() => frame(false)} title="Bühne einpassen" aria-label="Bühne einpassen"><ToolIcon name="expand" /></button>
+    <button type="button" className="quiet" aria-pressed={mode === 'select'} onClick={() => setMode('select')} title={t("Select in 3D (Space)", "3D auswählen (Leertaste)")} aria-label={t("Select in 3D", "3D auswählen")} aria-keyshortcuts="Space"><ToolIcon name="select" /></button>
+    <button type="button" className="quiet" disabled={!editing.pivot} onClick={() => frame(true)} title={t("Fit selection", "Auswahl einpassen")} aria-label={t("Fit selection", "Auswahl einpassen")}><ToolIcon name="expand" /></button>
+    <button type="button" className="quiet" onClick={() => frame(false)} title={t("Fit stage", "Bühne einpassen")} aria-label={t("Fit stage", "Bühne einpassen")}><ToolIcon name="expand" /></button>
     {editing.onTransform && <>
-      <button type="button" className="quiet" aria-pressed={mode === 'translate'} onClick={() => setMode('translate')} title="3D verschieben" aria-label="3D verschieben"><ToolIcon name="move" /></button>
-      <button type="button" className="quiet" aria-pressed={mode === 'rotate'} onClick={() => setMode('rotate')} title="3D drehen" aria-label="3D drehen"><ToolIcon name="rotate" /></button>
+      <button type="button" className="quiet" aria-pressed={mode === 'translate'} onClick={() => setMode('translate')} title={t("Move in 3D (M)", "3D verschieben (M)")} aria-label={t("Move in 3D", "3D verschieben")} aria-keyshortcuts="M"><ToolIcon name="move" /></button>
+      <button type="button" className="quiet" aria-pressed={mode === 'rotate'} onClick={() => setMode('rotate')} title={t("Rotate in 3D (Q)", "3D drehen (Q)")} aria-label={t("Rotate in 3D", "3D drehen")} aria-keyshortcuts="Q"><ToolIcon name="rotate" /></button>
     </>}
-    {editing.onPushPull && <button type="button" className="quiet" aria-pressed={mode === 'pushPull'} onClick={() => setMode('pushPull')} title="Größe ziehen" aria-label="Größe ziehen"><ToolIcon name="pushPull" /></button>}
-    <DockPortal panel="display"><details className="render-settings" open><summary>Darstellung</summary><div className="render-settings-body"><label>Umgebung <select value={theme} onChange={event => setTheme(lightTheme(event.target.value).id)}>
-      {LIGHT_THEME_IDS.map(id => <option key={id} value={id}>{lightTheme(id).label}</option>)}
+    {editing.onPushPull && <button type="button" className="quiet" aria-pressed={mode === 'pushPull'} onClick={() => setMode('pushPull')} title={t("Drag to resize (P)", "Größe ziehen (P)")} aria-label={t("Drag to resize", "Größe ziehen")} aria-keyshortcuts="P"><ToolIcon name="pushPull" /></button>}
+    <DockPortal panel="display"><details className="render-settings" open><summary>{t("Rendering", "Darstellung")}</summary><div className="render-settings-body"><label>{t("Environment", "Umgebung")} <select value={theme} onChange={event => setTheme(lightTheme(event.target.value).id)}>
+      {LIGHT_THEME_IDS.map(id => <option key={id} value={id}>{id === "sunset" ? t("Evening", "Abend") : lightTheme(id).label}</option>)}
     </select></label>
-    <label title="Weiche Schatten des Hauptlichts und höhere Auflösung auf hochauflösenden Bildschirmen. Nur in der erweiterten Darstellung.">
-      <input type="checkbox" checked={detailed && enhanced} disabled={!enhanced} onChange={event => setDetailed(event.target.checked)} /> Hohe Renderqualität</label></div></details></DockPortal>
+    <label title={t("Adds soft shadows from the main light and sharper output on high-resolution displays. Available in enhanced rendering.", "Weiche Schatten des Hauptlichts und höhere Auflösung auf hochauflösenden Bildschirmen. Nur in der erweiterten Darstellung.")}>
+      <input type="checkbox" checked={detailed && enhanced} disabled={!enhanced} onChange={event => setDetailed(event.target.checked)} /> {t("High render quality", "Hohe Renderqualität")}</label></div></details></DockPortal>
   </> : null;
   return <StageInteraction.Provider value={interaction}>
     {tools && (toolbarHost ? createPortal(tools, toolbarHost) : <div className="render-toolbar">{tools}</div>)}
-    <div ref={canvas} className="stage-canvas" role="img" aria-label="Raumsicht der Spielstätte" data-renderer="stage" data-lighting={lighting.enabled ? 'theatre' : 'studio'}
-      data-quality={quality} data-focus-aim={focusAimMode || undefined}>
-      <WebGlBoundary>
-        <StageCanvas theme={theme} quality={quality} lights={false} camera={camera} cameraRevision={frameRevision}
+    <div ref={canvas} className="stage-canvas" role="img" aria-label={t("Venue 3D view", "Raumsicht der Spielstätte")} data-renderer="stage" data-lighting={lighting.enabled ? 'theatre' : 'studio'}
+      data-quality={quality} data-frame-selection={focus || undefined} data-focus-aim={focusAimMode || undefined}>
+      <WebGlBoundary fallback={t("The 3D view could not start because WebGL is unavailable.", "Die 3D-Ansicht konnte nicht gestartet werden: Dieser Browser stellt kein WebGL bereit.")}>
+        <StageCanvas theme={theme} quality={quality} lights={false} camera={camera} cameraRevision={frameRevision} cameraMemory={cameraMemory}
           controls={{
             buttons: 'editor',
             enableRotate: view === 'orbit' || view === 'audience' || aimOnly,
@@ -314,6 +339,7 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
               <group position={[mirrorWidth / 1000, 0, 0]} scale={[-1, 1, 1]}>
                 <group scale={0.001}>
                   <VenueFloor venue={venue} />
+                  <VenueShellMesh shell={venue.shell} />
                   <StageParts objects={resolvedObjects} />
                   <StageInstanceBatches />
                 </group>

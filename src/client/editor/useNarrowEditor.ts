@@ -4,16 +4,20 @@ import { useEffect, useState } from 'react';
 export const NARROW_EDITOR_QUERY = '(max-width: 1100px)';
 
 export function useNarrowEditor(): boolean {
+  return useEditorMediaQuery(NARROW_EDITOR_QUERY);
+}
+
+export function useEditorMediaQuery(query: string): boolean {
   const [narrow, setNarrow] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia(NARROW_EDITOR_QUERY).matches : false,
+    typeof window !== 'undefined' && window.matchMedia(query).matches,
   );
   useEffect(() => {
-    const media = window.matchMedia(NARROW_EDITOR_QUERY);
+    const media = window.matchMedia(query);
     function sync() { setNarrow(media.matches); }
     sync();
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
-  }, []);
+  }, [query]);
   return narrow;
 }
 

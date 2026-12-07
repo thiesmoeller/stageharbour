@@ -1,10 +1,17 @@
+import { useLocale } from '../i18n.js';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { ToolIcon } from './ToolIcon.js';
+import { SpatialPreferenceScope } from '../workbench/spatialPreferenceScope.js';
 import { scopedStorageKey } from '../local/storageScope.js';
 
 type Panel = 'properties' | 'library' | 'lighting' | 'display';
-const labels = { properties: 'Eigenschaften', library: 'Bibliothek', lighting: 'Licht', display: 'Anzeige' };
+const panelLabels = {
+  properties: ['Properties', 'Eigenschaften'],
+  library: ['Library', 'Bibliothek'],
+  lighting: ['Lighting', 'Licht'],
+  display: ['Display', 'Anzeige'],
+} as const;
 const icons = { properties: 'tray', library: 'library', lighting: 'light', display: 'settings' } as const;
 
 
@@ -16,21 +23,24 @@ export function writeWorkspacePreference(key: string, value: string) {
 }
 
 /** One persistent dock per editor. Hidden panes stay mounted to retain unapplied inputs. */
-export function useEditorDock(scope: 'scene' | 'venue') {
+export function useEditorDock(scope: 'scene' | 'venue' | 'workbench-v3' | 'workbench-v3-venue') {
+  const accountScope = useContext(SpatialPreferenceScope);
+  const preference = scope.startsWith('workbench-v3') ? `${scope}.${accountScope}` : scope;
   const [active, setActive] = useState<Panel | null>(() => {
-    const saved = readWorkspacePreference(`${scope}.panel`);
-    return saved && Object.hasOwn(labels, saved) ? saved as Panel : null;
+    const saved = readWorkspacePreference(`${preference}.panel`);
+    if (saved && Object.hasOwn(panelLabels, saved)) return saved as Panel;
+    return saved !== 'closed' && scope.startsWith('workbench-v3') ? 'properties' : null;
   });
-  const [pinned, setPinned] = useState(() => readWorkspacePreference(`${scope}.pinned`) === 'true');
+  const [pinned, setPinned] = useState(() => readWorkspacePreference(`${preference}.pinned`) === 'true');
   const [libraryVisited, setLibraryVisited] = useState(active === 'library');
   const [lightingHost, setLightingHost] = useState<HTMLDivElement | null>(null);
   const [propertiesHost, setPropertiesHost] = useState<HTMLDivElement | null>(null);
   const [displayHost, setDisplayHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    writeWorkspacePreference(`${scope}.panel`, active ?? 'closed');
+    writeWorkspacePreference(`${preference}.panel`, active ?? 'closed');
     if (active === 'library') setLibraryVisited(true);
-  }, [scope, active]);
-  useEffect(() => { writeWorkspacePreference(`${scope}.pinned`, String(pinned)); }, [scope, pinned]);
+  }, [preference, active]);
+  useEffect(() => { writeWorkspacePreference(`${preference}.pinned`, String(pinned)); }, [preference, pinned]);
   function setOpen(panel: Panel, value: SetStateAction<boolean>) {
     setActive(current => {
       const next = typeof value === 'function' ? value(current === panel) : value;
@@ -54,48 +64,69 @@ export function DockPortal({ panel, children }: { panel: 'lighting' | 'propertie
   return host ? createPortal(children, host) : null;
 }
 
-export function EditorDock({ dock, properties, library, display, stageVisible, onShowStage }: {
+export function EditorDock({ dock, properties, library, display, stageVisible, onShowStage, sideLibrary }: {
   dock: Dock; properties: ReactNode; library: ReactNode; display: ReactNode;
   stageVisible: boolean; onShowStage: () => void;
+  sideLibrary?: { close: () => void };
 }) {
+  const { t, language } = useLocale();
+  const label = (panel: Panel) => panelLabels[panel][language === "en" ? 0 : 1];
   const id = useId();
   const rail = useRef<HTMLElement>(null);
+  const [sideLibraryVisited, setSideLibraryVisited] = useState(false);
+  useEffect(() => { if (sideLibrary) setSideLibraryVisited(true); }, [!!sideLibrary]);
   function close() {
     const active = dock.active;
     dock.setActive(null);
     rail.current?.querySelector<HTMLButtonElement>(`[data-panel="${active}"]`)?.focus();
   }
+  function closeLibrary() {
+    sideLibrary?.close();
+    rail.current?.querySelector<HTMLButtonElement>('[data-panel="library"]')?.focus();
+  }
+  const libraryVisible = !!sideLibrary || dock.active === 'library';
+  const primaryVisible = !!dock.active && !(sideLibrary && dock.active === 'library');
   return <>
-    <div className="editor-dock" hidden={!dock.active} onKeyDown={event => {
+    <div className="editor-dock" hidden={!primaryVisible && !sideLibrary} data-side-library-only={!primaryVisible && !!sideLibrary || undefined}
+      onKeyDown={event => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault(); event.stopPropagation(); close();
       }
     }}>
-      <div className="dock-heading">
-        <h3>{dock.active ? labels[dock.active] : 'Seitenleiste'}</h3>
-        <button type="button" className="quiet" aria-label="Seitenleiste anheften" title="Nach dem Platzieren geöffnet lassen"
-          aria-pressed={dock.pinned} onClick={() => dock.setPinned(value => !value)}>Anheften</button>
-        <button type="button" className="quiet" aria-label="Seitenleiste schließen" onClick={close}>×</button>
+      <div className="dock-heading" hidden={!primaryVisible}>
+        <h3>{dock.active ? label(dock.active) : t("Sidebar", "Seitenleiste")}</h3>
+        <button type="button" className="quiet" aria-label={t("Pin sidebar", "Seitenleiste anheften")} title={t("Keep open after placement", "Nach dem Platzieren geöffnet lassen")}
+          aria-pressed={dock.pinned} onClick={() => dock.setPinned(value => !value)}>{t("Pin", "Anheften")}</button>
+        <button type="button" className="quiet" aria-label={t("Close sidebar", "Seitenleiste schließen")} onClick={close}>×</button>
       </div>
-      <div id={`${id}-properties`} className="dock-pane" role="region" aria-label="Eigenschaften" hidden={dock.active !== 'properties'}>
+      <div id={`${id}-properties`} className="dock-pane" role="region" aria-label={label("properties")} hidden={dock.active !== 'properties'}>
         {properties}<div ref={dock.setPropertiesHost} />
       </div>
-      <div id={`${id}-library`} className="dock-pane" role="region" aria-label="Bibliothek" hidden={dock.active !== 'library'}>
-        {(dock.libraryVisited || dock.active === 'library') && library}
+      <div id={`${id}-library`} className="dock-pane" role="region" aria-label={label("library")} hidden={!libraryVisible}
+        data-side-library={!!sideLibrary || undefined} onKeyDown={event => {
+          if (sideLibrary && event.key === 'Escape' && !event.defaultPrevented) {
+            event.preventDefault(); event.stopPropagation(); closeLibrary();
+          }
+        }}>
+        {sideLibrary && <div className="dock-heading"><h3>{label("library")}</h3>
+          <button type="button" className="quiet" aria-label={t("Close library", "Bibliothek schließen")} onClick={closeLibrary}>×</button>
+        </div>}
+        {(dock.libraryVisited || sideLibraryVisited || libraryVisible) && library}
       </div>
-      <div id={`${id}-lighting`} className="dock-pane" role="region" aria-label="Licht" hidden={dock.active !== 'lighting'}>
-        {!stageVisible && <div className="dock-empty"><p>Licht in der Raumansicht einstellen und direkt auf der Bühne prüfen.</p><button type="button" onClick={onShowStage}>Raumansicht öffnen</button></div>}
+      <div id={`${id}-lighting`} className="dock-pane" role="region" aria-label={label("lighting")} hidden={dock.active !== 'lighting'}>
+        {!stageVisible && <div className="dock-empty"><p>{t("Adjust lighting in the 3D view and preview it on stage.", "Licht in der Raumansicht einstellen und direkt auf der Bühne prüfen.")}</p><button type="button" onClick={onShowStage}>{t("Open 3D view", "Raumansicht öffnen")}</button></div>}
         <div ref={dock.setLightingHost} />
       </div>
-      <div id={`${id}-display`} className="dock-pane" role="region" aria-label="Anzeige" hidden={dock.active !== 'display'}>
+      <div id={`${id}-display`} className="dock-pane" role="region" aria-label={label("display")} hidden={dock.active !== 'display'}>
         {display}<div ref={dock.setDisplayHost} />
       </div>
     </div>
-    <nav ref={rail} className="panel-rail" aria-label="Seitenleisten">
-      {(Object.keys(labels) as Panel[]).map(panel => <button key={panel} type="button" className="quiet" data-panel={panel}
-        aria-label={labels[panel]} title={labels[panel]} aria-expanded={dock.active === panel} aria-controls={`${id}-${panel}`}
-        onClick={() => dock.setOpen(panel, open => !open)}>
-        <ToolIcon name={icons[panel]} /><span>{panel === 'properties' ? 'Details' : labels[panel]}</span>
+    <nav ref={rail} className="panel-rail" aria-label={t("Sidebars", "Seitenleisten")}>
+      {(Object.keys(panelLabels) as Panel[]).map(panel => <button key={panel} type="button" className="quiet" data-panel={panel}
+        aria-label={label(panel)} title={label(panel)} aria-expanded={panel === 'library' ? libraryVisible : dock.active === panel}
+        aria-controls={`${id}-${panel}`}
+        onClick={() => panel === 'library' && sideLibrary ? closeLibrary() : dock.setOpen(panel, open => !open)}>
+        <ToolIcon name={icons[panel]} /><span>{panel === 'properties' ? 'Details' : label(panel)}</span>
       </button>)}
     </nav>
   </>;

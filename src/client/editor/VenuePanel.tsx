@@ -1,15 +1,26 @@
+import { useLocale } from '../i18n.js';
 import { FeedbackButton, useFeedbackAdapter } from '../feedback/Feedback.js';
 import { captureWorkView } from '../feedback/capture.js';
 import { recordFeedbackActivity } from '../feedback/activity.js';
 import type { StageCaptureHandle } from './StageCapture.js';
 import { EditorDock, EditorDockContext, useEditorDock, readWorkspacePreference, writeWorkspacePreference } from './EditorDock.js';
 import { RequisitenPanel, useWorkspaceAssets } from './RequisitenPanel.js';
+import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
+import { useDocumentTab } from '../workbench/DocumentTabs.js';
+import { CommandButton, CommandPalette } from '../workbench/CommandPalette.js';
+import { dispatchCommand, historyCommands, type WorkbenchCommand } from '../workbench/commands.js';
+import { CommandContextMenu, useCommandContextMenu } from '../workbench/CommandContextMenu.js';
+import { isDocumentNavigation, modalOwnsKeyboard } from '../keyboard.js';
 import { EditorMenuBar } from './EditorMenuBar.js';
+import { SpatialFocusRestore, SpatialSplitOptions, SpatialViewportToggle, SpatialViewOptions, useSpatialPresentation, useSpatialSplit } from '../workbench/SpatialPresentation.js';
 import { EditorMenu } from './EditorMenu.js';
 import { BufferedNumberInput } from './BufferedNumberInput.js';
-import { useCallback, useEffect, useRef, useState, lazy, Suspense, type DragEvent, type FormEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense, type DragEvent, type FormEvent, type PointerEvent } from 'react';
 import type { Asset } from '../../shared/assets.js';
 import { wallFromDrawnSegment, applyVenueResultSchema, saveVenueResultSchema, venueGeometrySchema, type Layout, type VenueGeometry, type Wall } from '../../shared/layout.js';
+import { emptyGeometryDocument, type GeometryDocument } from '../../shared/parts/modelGeometry/document.js';
+import { placementOf } from '../../shared/parts/modelGeometry/placement.js';
+import { addCurvedWall } from '../../shared/venueShell.js';
 import { renameVenueSchema, venueRecordSchema } from '../../shared/venueLibrary.js';
 import {
   newCableRoutingCorridor, newConnectionPoint, type CableRoutingCorridor, type ConnectionKind, type ConnectionPoint,
@@ -45,8 +56,9 @@ import {
 } from '../../shared/venueEditing.js';
 import { normalizeBounds, type PlanBounds } from '../../shared/selection.js';
 import { navigatePlan } from './planNavigation.js';
-import { editorCommand } from './interactionKeys.js';
+import { editingText, editorCommand, workbenchEditShortcut } from './interactionKeys.js';
 import { transformVenueGesture } from '../../shared/plannerTransforms.js';
+import type { History } from '../../shared/history.js';
 import { useDocumentDraft } from './useDocumentDraft.js';
 import { StageView } from './StageView.js';
 import { ClipboardPanel } from './ClipboardPanel.js';
@@ -61,7 +73,7 @@ import { type ReportTemplate } from '../../shared/reportTemplate.js';
 import { HangToolButton } from './HangToolButton.js';
 import { ToolIcon } from './ToolIcon.js';
 import { defaultLighting, type StageLightingSettings } from '../../shared/lighting.js';
-import { canvasModeForWidth, useNarrowEditor } from './useNarrowEditor.js';
+import { useNarrowEditor } from './useNarrowEditor.js';
 import { FinishEditor, WallSurfaceEditor } from './WallSurfaceEditor.js';
 import { SurfaceRegistryProvider } from './SurfaceRegistryContext.js';
 import { SurfaceRegistryPanel } from './SurfaceRegistryPanel.js';
@@ -76,6 +88,8 @@ type VenueDraft = {
   lighting: StageLightingSettings;
   walls: NonNullable<VenueGeometry['walls']>; wallTypes: WallElementType[]; vertices: PlanPoint[]; platforms: Platform[]; stairs: StairUnit[];
   placeholders: Placeholder[];
+  /** Hallenschale (ADR 0016); empty document until the first freehand body. */
+  shell: GeometryDocument;
   ceilingHeight: number | ''; overheadBoxes: OverheadBox[]; trusses: Truss[]; curtains: Curtain[];
   hangPlan: HangPlan;
   fileId: string | undefined; page: number; rotationDeg: number; calibration: Calibration;
@@ -85,12 +99,19 @@ type VenueDraft = {
   reportTemplates: ReportTemplate[];
 };
 
+const publishedVenue = documentSlot<History<VenueDraft>>();
+const venueViewport = documentSlot<{
+  mode: ViewMode; zoom: number; pan: { x: number; y: number }; snap: boolean; display: PlanDisplayOptions;
+  selection?: { version: string; ids: string[] };
+}>();
+
 function draftFromVenue(venue: VenueGeometry, draft: VenueDraft): VenueDraft {
   const trusses = venue.trusses ?? [];
   return {
     ...draft,
     walls: venue.walls ?? [], wallTypes: typesOf(venue), platforms: venue.platforms ?? [], stairs: venue.stairs ?? [],
     placeholders: venue.placeholders ?? [],
+    shell: venue.shell ?? draft.shell ?? emptyGeometryDocument(),
     overheadBoxes: venue.overheadBoxes ?? [], trusses, curtains: venue.curtains ?? [],
     hangPlan: pruneHangPlan(venue.hangPlan ?? draft.hangPlan, trusses),
     pins: venue.connectionPoints ?? [],
@@ -120,20 +141,28 @@ type VenuePersistence = {
   onPublish: (venue: VenueGeometry) => Promise<void>;
 };
 
-export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, venueUpdateAvailable = false, readOnly, onSaved, onDirty, onPublish, onVenueRenamed, sceneLayout, openSheetEditor = false, onClose, closeDisabled = false, closeLabel = 'Zur Spielstättenübersicht' }: {
-  onClose?: () => void; closeDisabled?: boolean; closeLabel?: string;
+export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionId, venueName, venueUpdateAvailable = false, readOnly, onSaved, onDirty, onPublish, onVenueRenamed, sceneLayout, openSheetEditor = false, onClose, closeDisabled = false, closeLabel = 'Zur Spielstättenübersicht', workbench = false }: {
+  onClose?: () => void; closeDisabled?: boolean; closeLabel?: string; workbench?: boolean;
   workspaceId: string; venue: VenueGeometry; venueUpdateAvailable?: boolean; readOnly: boolean;
-  venueId?: string; venueName?: string; onVenueRenamed?: (update: { name: string; venueVersionId: string }) => void;
+  venueId?: string; venueVersionId?: string; venueName?: string; onVenueRenamed?: (update: { name: string; venueVersionId: string }) => void;
   onDirty?: (dirty: boolean) => void;
   /** Current scene Bühnenbild — used as live source for Blatt-Layout views. */
   sceneLayout?: Layout;
   /** Open the TechDraw-style sheet editor immediately (e.g. from Konstruktionsplan). */
   openSheetEditor?: boolean;
 } & VenuePersistence) {
+  const { t } = useLocale();
+  const memory = useDocumentMemory(workbench && !sceneId);
+  const rememberedView = venueViewport.read(memory);
+  const retention = useMemo(() => memory && ({
+    read: () => publishedVenue.read(memory),
+    write: (state: History<VenueDraft>) => publishedVenue.write(memory, state),
+  }), [memory]);
   const draft = useDocumentDraft({
     lighting: venue.lighting ?? defaultLighting,
     walls: venue.walls ?? [], wallTypes: typesOf(venue), vertices: measuredOutline(venue), platforms: venue.platforms ?? [], stairs: venue.stairs ?? [],
     placeholders: venue.placeholders ?? [],
+    shell: venue.shell ?? emptyGeometryDocument(),
     ceilingHeight: (venue.ceilingHeight ?? '') as number | '', overheadBoxes: venue.overheadBoxes ?? [], trusses: venue.trusses ?? [],
     curtains: venue.curtains ?? [],
     hangPlan: venue.hangPlan ?? emptyHangPlan,
@@ -145,7 +174,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
     audienceViewpoint: venue.audienceViewpoint ?? defaultAudienceViewpoint(venue),
     floorFinish: venue.floorFinish,
     reportTemplates: venue.reportTemplates ?? [],
-  });
+  }, retention);
   const [lighting, setLighting] = draft.field('lighting');
   const [walls, setWalls] = draft.field('walls');
   const [wallTypes, setWallTypes] = draft.field('wallTypes');
@@ -153,6 +182,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
   const [platforms, setPlatforms] = draft.field('platforms');
   const [stairs, setStairs] = draft.field('stairs');
   const [placeholders, setPlaceholders] = draft.field('placeholders');
+  const [shell, setShell] = draft.field('shell');
   const [ceilingHeight, setCeilingHeight] = draft.field('ceilingHeight');
   const [overheadBoxes, setOverheadBoxes] = draft.field('overheadBoxes');
   const [trusses, setTrusses] = draft.field('trusses');
@@ -182,7 +212,10 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
   const [pendingModel, setPendingModel] = useState<Asset>();
   const workspaceAssets = useWorkspaceAssets(workspaceId);
   const [pinKind, setPinKind] = useState<ConnectionKind>('power');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => {
+    const selection = rememberedView?.selection;
+    return selection?.version === venueVersionId ? selection?.ids ?? [] : [];
+  });
   const [selectedTypeId, setSelectedTypeId] = useState<string | undefined>();
   const [placeTypeId, setPlaceTypeId] = useState<string | undefined>();
   const [hangFixtureTypeId, setHangFixtureTypeId] = useState<BuiltInFixtureTypeId>('fresnel');
@@ -219,20 +252,31 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
   const [pastePlacing, setPastePlacing] = useState(false);
   const marqueeDrag = useRef<{ x: number; y: number; endX: number; endY: number; additive: boolean } | undefined>(undefined);
   const panDrag = useRef<{ clientX: number; clientY: number; panX: number; panY: number } | undefined>(undefined);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const dock = useEditorDock('venue');
+  const [zoom, setZoom] = useState(() => rememberedView?.zoom ?? 1);
+  const [pan, setPan] = useState(() => rememberedView?.pan ?? { x: 0, y: 0 });
+  const presentation = useSpatialPresentation(workbench, 'venue');
+  const dock = useEditorDock(workbench ? 'workbench-v3-venue' : 'venue');
   const panelRoot = useRef<HTMLElement>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    const saved = readWorkspacePreference('venue.view');
+  const renameFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(renameFrame.current), []);
+  const [viewMode, updateViewMode] = useState<ViewMode>(() => {
+    const saved = workbench ? rememberedView?.mode : readWorkspacePreference('venue.view');
     return saved === 'stage' || saved === 'split' ? saved : 'plan';
   });
-  useEffect(() => { writeWorkspacePreference('venue.view', viewMode); }, [viewMode]);
-  const [viewShare, setViewShare] = useState(55);
+  useEffect(() => { if (!workbench) writeWorkspacePreference('venue.view', viewMode); }, [viewMode, workbench]);
+  const [stageVisited, setStageVisited] = useState(false);
+  const split = useSpatialSplit(workbench, 'venue');
   const narrowEditor = useNarrowEditor();
-  const activeView = canvasModeForWidth(viewMode, narrowEditor);
+  const activeView = split.view(viewMode, narrowEditor);
+  function setViewMode(mode: ViewMode) {
+    split.setMaximized(undefined);
+    updateViewMode(mode);
+  }
+  useEffect(() => {
+    if (workbench && !sheetEditorOpen && activeView !== 'plan') setStageVisited(true);
+  }, [workbench, activeView, sheetEditorOpen]);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [snapEnabled, setSnapEnabled] = useState(() => rememberedView?.snap ?? true);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [snapStatus, setSnapStatus] = useState<string>();
   const objectRotate = useRef<{
@@ -243,7 +287,11 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
   const [meta, setMeta] = useState<VenueReference>();
   const [overlay, setOverlay] = useState<{ href: string; pixelWidth: number; pixelHeight: number }>();
   const [underlayDialogOpen, setUnderlayDialogOpen] = useState(false);
-  const [planDisplay, setPlanDisplay] = useState<PlanDisplayOptions>(defaultPlanDisplay);
+  const [planDisplay, setPlanDisplay] = useState<PlanDisplayOptions>(() => rememberedView?.display ?? defaultPlanDisplay);
+  useLayoutEffect(() => {
+    const selection = !dirty && venueVersionId ? { version: venueVersionId, ids: selectedIds } : venueViewport.read(memory)?.selection;
+    venueViewport.write(memory, { mode: viewMode, zoom, pan, snap: snapEnabled, display: planDisplay, selection });
+  }, [memory, viewMode, zoom, pan, snapEnabled, planDisplay, selectedIds, venueVersionId, dirty]);
   const [underlayDrag, setUnderlayDrag] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -621,6 +669,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
       connectionPoints: pins.map(pin => ({ ...pin, notes: optionalNotes(pin.notes) })),
       cableRoutingCorridors: corridors.map(corridor => ({ ...corridor, notes: optionalNotes(corridor.notes) })),
       walls, wallTypes, platforms, stairs, placeholders, lighting,
+      ...(shell.bodies.length ? { shell } : {}),
       ...(ceilingHeight === '' ? {} : { ceilingHeight }),
       overheadBoxes, trusses, curtains, keepClearZones: zones, stageCentreline: centreline,
       audienceViewpoint,
@@ -683,6 +732,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
   const viewH = planHeight / zoom;
   const candidate = venueGeometrySchema.safeParse({ ...venue, lighting, outline: vertices, walls, wallTypes, platforms, stairs, placeholders, overheadBoxes, trusses, curtains,
     hangPlan,
+    ...(shell.bodies.length ? { shell } : { shell: undefined }),
     ceilingHeight: ceilingHeight === '' ? undefined : ceilingHeight, keepClearZones: zones, connectionPoints: pins, cableRoutingCorridors: corridors, stageCentreline: centreline,
     audienceViewpoint,
     ...(floorFinish ? { floorFinish } : { floorFinish: undefined }),
@@ -980,7 +1030,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
   }
   function paste() {
     if (busyGesture() || !clipboard) return;
-    if (viewMode === 'stage') setViewMode('plan');
+    if (activeView === 'stage') setViewMode('plan');
     const cursor = lastPlanPoint.current;
     const pivot = venueSelectionPivot(clipboard.source, clipboard.ids) ?? cursor;
     const result = pasteVenueSelection(previewVenue, clipboard, () => crypto.randomUUID(), {
@@ -1007,11 +1057,76 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
     draft.commit(draftFromVenue(result.venue, draft.value));
     setSelectedIds([]);
   }
+  const gestureActive = () => busyGesture() || drawingZone.length > 0 || !!(wallDrawStart || trussDrawStart || curtainDrawStart);
+  const showViewportToggle = workbench && viewMode === 'split' && (!narrowEditor || !!split.maximized);
+  const viewportToggleDisabled = click !== 'select' || gestureActive();
+  function historyBlocked() {
+    if (readOnly) return t("Read only", "Nur Ansicht");
+    if (busy) return 'Wird gespeichert';
+    if (gestureActive() || numberPending > 0 || namePending || sheetEditorOpen) return 'Laufende Eingabe zuerst abschließen';
+  }
+  const editCommands = historyCommands(t,
+    { run: draft.undo, unavailable: () => historyBlocked() ?? (draft.canUndo ? undefined : 'Keine Änderung') },
+    { run: draft.redo, unavailable: () => historyBlocked() ?? (draft.canRedo ? undefined : 'Keine Änderung') },
+  );
+  const saveCommand = {
+    id: 'save', label: 'Spielstätte speichern', shortcut: 'Strg/⌘+S', keywords: 'Fassung veröffentlichen',
+    unavailable: () => historyBlocked() ?? (draft.dirty ? undefined : 'Kein unveröffentlichter Entwurf'),
+    run: () => void save(),
+  };
+  const venueOperations = {
+    ...editCommands,
+    save: saveCommand,
+    copy: { id: 'copy', label: 'Kopieren', shortcut: 'Strg/⌘+C', run: copy,
+      unavailable: () => historyBlocked() ?? (!selectedIds.length ? 'Nichts ausgewählt' : undefined) },
+    cut: { id: 'cut', label: 'Ausschneiden', shortcut: 'Strg/⌘+X', run: cut,
+      unavailable: () => historyBlocked() ?? (!selectedIds.length ? 'Nichts ausgewählt' : undefined) },
+    paste: { id: 'paste', label: 'Einfügen', shortcut: 'Strg/⌘+V', run: paste,
+      unavailable: () => historyBlocked() ?? (!clipboard ? 'Zwischenablage leer' : undefined) },
+    delete: { id: 'delete', label: 'Löschen', shortcut: 'Entf', run: remove,
+      unavailable: () => historyBlocked() ?? (!selectedIds.some(id => id !== CENTRELINE_SELECTION && id !== AUDIENCE_VIEWPOINT_SELECTION)
+        ? 'Kein löschbares Element ausgewählt' : undefined) },
+    rename: { id: 'rename-venue', label: 'Spielstätte umbenennen', shortcut: 'F2', run: () => {
+      if (presentation.focused) presentation.toggle();
+      dock.setActive('properties');
+      cancelAnimationFrame(renameFrame.current);
+      renameFrame.current = requestAnimationFrame(() => {
+        const input = panelRoot.current?.querySelector<HTMLInputElement>('#venue-display-name');
+        const details = input?.closest('details');
+        if (details) details.open = true;
+        input?.focus();
+        input?.select();
+      });
+    }, unavailable: () => historyBlocked() ?? (!venueId ? 'Kein Spielstättenname verfügbar' : undefined) },
+  } satisfies Record<string, WorkbenchCommand>;
+  const menu = useCommandContextMenu(workbench, () => {
+    if (click !== 'select' || gestureActive() || numberPending > 0 || namePending || sheetEditorOpen) return 'Laufende Eingabe zuerst abschließen';
+  });
+  const propertiesCommand: WorkbenchCommand = { id: 'properties', label: t("Show properties", "Eigenschaften anzeigen"), run: () => {
+    if (presentation.focused) presentation.toggle();
+    dock.setActive('properties');
+  } };
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
     const key = (event: KeyboardEvent) => {
-      const command = editorCommand(event);
-      if (!command) return;
+      if (workbench && (sheetEditorOpen || event.defaultPrevented || event.isComposing || isDocumentNavigation(event.target) || menu.anchor || modalOwnsKeyboard())) return;
+      if (workbench && event.target instanceof Node && event.target !== document.body && !panelRoot.current?.contains(event.target)) return;
+      if (workbench && menu.handleKey(event)) return;
+      if (presentation.handleFocusKey(event, gestureActive() || click !== 'select')) return;
+      // Close a Freihaltezone with Enter before the editorCommand gate (Enter is not a command).
+      if ((event.key === 'Enter' || event.key === 'NumpadEnter') && click === 'draw-zone' && drawingZone.length >= 3 && !editingText(event.target)) {
+        event.preventDefault();
+        const zone = commitDrawnKeepClear(crypto.randomUUID(), drawingZone);
+        if (zone) { setZones(zones => [...zones, zone]); setSelectedIds([zone.id]); }
+        setDrawingZone([]); setClick('select'); return;
+      }
+      const command = workbench ? workbenchEditShortcut(event) : editorCommand(event);
+      if (!command || command === 'group') return;
+      if (workbench && command !== 'cancel') {
+        if (command === 'copy' && window.getSelection()?.isCollapsed === false) return;
+        if (dispatchCommand(venueOperations[command])) event.preventDefault();
+        return;
+      }
       event.preventDefault();
       if (command === 'cancel') {
         if (pastePlacement.current) { cancelPastePlacement(); return; }
@@ -1024,11 +1139,6 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
         }
         else if (!transformStart.current) { setSelectedIds([]); setClick('select'); setHoverEdgeIndex(undefined); setOpeningCutAlong(undefined); setHangHover(undefined); }
         return;
-      }
-      if (event.key === 'Enter' && click === 'draw-zone' && drawingZone.length >= 3) {
-        const zone = commitDrawnKeepClear(crypto.randomUUID(), drawingZone);
-        if (zone) { setZones(zones => [...zones, zone]); setSelectedIds([zone.id]); }
-        setDrawingZone([]); setClick('select'); return;
       }
       if (readOnly || busyGesture()) return;
       if (command === 'undo') draft.undo();
@@ -1069,10 +1179,22 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
   const selectedWall = walls.find(wall => wall.id === selected);
   const selectedWallIndex = selectedWall ? walls.findIndex(wall => wall.id === selectedWall.id) : -1;
   const selectedObject = venueObjects(previewVenue).find(item => item.id === selected);
+  function resetVenueTool() {
+    if (pastePlacement.current) cancelPastePlacement();
+    else if (transformStart.current) { draft.finish(true); transformStart.current = undefined; }
+    else if (busyGesture()) endPlanGesture(true);
+    setClick('select'); setPendingModel(undefined); setDrawingZone([]);
+    setTrussDrawStart(undefined); setTrussDrawHover(undefined);
+    setCurtainDrawStart(undefined); setCurtainDrawHover(undefined);
+    setWallDrawStart(undefined); setWallDrawHover(undefined); setPlaceTypeId(undefined);
+    setOpeningCutAlong(undefined); setHoverEdgeIndex(undefined); setHangHover(undefined);
+    setGuides([]); setSnapStatus(undefined);
+  }
   function toggleFullscreen() {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void panelRoot.current?.closest('.editor')?.requestFullscreen();
   }
+  useDocumentTab(workbench && !sceneId ? venueName : undefined, t("Venue", "Spielstätte"), readOnly, busy);
   useFeedbackAdapter(() => ({
     work: {
       venueId, sceneId, venue: venueName, view: activeView, tool: click, dirty, unappliedInputs: numberPending > 0 || namePending, readOnly,
@@ -1084,10 +1206,11 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
     capture: sheetEditorOpen ? undefined : () => captureWorkView(activeView, svg.current, feedbackCapture.current),
   }), 2);
   return <SurfaceRegistryProvider workspaceId={workspaceId}>
-    <EditorDockContext value={dock}><section ref={panelRoot} className="venue-editor" aria-label="Spielstätte">
+    <EditorDockContext value={dock}><section ref={panelRoot} className="venue-editor" {...presentation.attributes} aria-label={t("Venue", "Spielstätte")}>
     <EditorMenuBar>
-      <EditorMenu label="Datei">
-        {!readOnly && <button type="button" disabled={!draft.dirty || busy} onClick={() => void save()}>Spielstätte speichern</button>}
+      <EditorMenu label={t("File", "Datei")}>
+        {!readOnly && (workbench ? <CommandButton command={saveCommand} />
+          : <button type="button" disabled={!draft.dirty || busy} onClick={() => void save()}>Spielstätte speichern</button>)}
         {(!readOnly || draft.dirty) && <>
           <button type="button" className="quiet" disabled={!dirty || busy} onClick={() => {
             draft.discard(); setNameDraft(venueName ?? ''); setNumberFormKey(key => key + 1); setError('');
@@ -1104,54 +1227,105 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
         </button>
         {onClose && <button type="button" disabled={closeDisabled} onClick={onClose}>{closeLabel}</button>}
       </EditorMenu>
-      <EditorMenu label="Bearbeiten">
-        <button type="button" disabled={readOnly || !selectedIds.length || busyGesture()} onClick={copy}>Kopieren</button>
-        <button type="button" disabled={readOnly || !selectedIds.length || busyGesture()} onClick={cut}>Ausschneiden</button>
-        <button type="button" disabled={readOnly || !clipboard || busyGesture()} onClick={paste}>Einfügen</button>
+      <EditorMenu label={t("Edit", "Bearbeiten")}>
+        {workbench ? [venueOperations.undo, venueOperations.redo, venueOperations.copy, venueOperations.cut,
+          venueOperations.paste, venueOperations.delete, venueOperations.rename].map(command => <CommandButton key={command.id} command={command} />) : <>
+          <button type="button" disabled={readOnly || !selectedIds.length || busyGesture()} onClick={copy}>Kopieren</button>
+          <button type="button" disabled={readOnly || !selectedIds.length || busyGesture()} onClick={cut}>Ausschneiden</button>
+          <button type="button" disabled={readOnly || !clipboard || busyGesture()} onClick={paste}>Einfügen</button>
+        </>}
       </EditorMenu>
-      <EditorMenu label="Ansicht">
+      <EditorMenu label={t("View", "Ansicht")}>
+        {workbench && <SpatialViewOptions presentation={presentation} showWidth={!!dock.active} canMoveDock disabled={sheetEditorOpen || busyGesture()}
+          onReset={() => {
+            resetVenueTool();
+            presentation.reset();
+            setViewMode('plan'); split.reset(); setZoom(1); setPan({ x: 0, y: 0 });
+            setPlanDisplay(defaultPlanDisplay); dock.setActive('properties');
+          }} />}
         <button type="button" onClick={() => dock.setOpen('properties', open => !open)}>Eigenschaften ein-/ausblenden</button>
         <button type="button" onClick={() => dock.setActive('library')}>Wandtypen / Öffnungen</button>
         <button type="button" onClick={() => dock.setActive('lighting')}>Licht einstellen</button>
         <button type="button" onClick={() => dock.setActive('display')}>Anzeige einstellen</button>
-        <label className="split-control" hidden={activeView !== 'split'}>Aufteilung<input aria-label="Ansichten aufteilen" type="range" min="30" max="70" value={viewShare} onChange={event => setViewShare(Number(event.target.value))} /></label>
+        <SpatialSplitOptions split={split} visible={viewMode === 'split' && !narrowEditor} canStack={workbench} />
         <button type="button" onClick={toggleFullscreen}>Vollbild umschalten</button>
       </EditorMenu>
-      <EditorMenu label="Hilfe">{!localCapabilities.local && <FeedbackButton />}<button type="button" onClick={() => setHelpOpen(open => !open)}>Bedienung anzeigen</button><a href="#/hilfe">Zur vollständigen Hilfe</a></EditorMenu>
+      <EditorMenu label={t("Help", "Hilfe")}>{!localCapabilities.local && <FeedbackButton />}<button type="button" onClick={() => setHelpOpen(open => !open)}>Bedienung anzeigen</button><a href="#/hilfe">Zur vollständigen Hilfe</a></EditorMenu>
+      {workbench && <CommandPalette canOpen={() => !sheetEditorOpen && !gestureActive()}
+        commands={[...Object.values(venueOperations), propertiesCommand, presentation.focusCommand]} />}
     </EditorMenuBar>
     <div className="editor-heading compact-editor-heading venue-document-heading">
       {onClose && <button type="button" className="quiet back-button" disabled={closeDisabled} onClick={onClose} aria-label={closeLabel} title={closeLabel}><ToolIcon name="back" /></button>}
-      <div className="venue-document-name"><h2>{venueName ?? 'Spielstätte'}</h2><span className="document-kind">Spielstätte</span></div>
+      <div className="venue-document-name"><h2>{venueName ?? t("Venue", "Spielstätte")}</h2><span className="document-kind">{readOnly && workbench ? t("Read only", "Nur Ansicht") : t("Venue", "Spielstätte")}</span></div>
       <div className="document-history">{!readOnly && <>
-        <button type="button" className="quiet" disabled={!draft.canUndo || busy || busyGesture()} onClick={draft.undo} title="Spielstätte rückgängig" aria-label="Spielstätte rückgängig"><ToolIcon name="undo" /></button>
-        <button type="button" className="quiet" disabled={!draft.canRedo || busy || busyGesture()} onClick={draft.redo} title="Spielstätte wiederholen" aria-label="Spielstätte wiederholen"><ToolIcon name="redo" /></button>
+        <button type="button" className="quiet" disabled={workbench ? !!editCommands.undo.unavailable() : !draft.canUndo || busy || busyGesture()}
+          onClick={() => workbench ? dispatchCommand(editCommands.undo) : draft.undo()} title="Rückgängig (Strg+Z)" aria-label="Spielstätte rückgängig"><ToolIcon name="undo" /></button>
+        <button type="button" className="quiet" disabled={workbench ? !!editCommands.redo.unavailable() : !draft.canRedo || busy || busyGesture()}
+          onClick={() => workbench ? dispatchCommand(editCommands.redo) : draft.redo()} title="Wiederholen (Strg+Umschalt+Z)" aria-label="Spielstätte wiederholen"><ToolIcon name="redo" /></button>
       </>}</div>
       {!readOnly && <SnapToggle enabled={snapEnabled} onChange={setSnapEnabled} />}
-      <span className={`save-status ${dirty ? 'pending' : ''}`} role="status">{namePending ? 'Nicht gespeicherter Spielstättenname' : numberPending ? 'Nicht übernommene Eingaben' : draft.dirty ? 'Unveröffentlichter Spielstättenentwurf' : 'Spielstättenfassung gespeichert'}</span>
-      {!readOnly && <button type="button" disabled={!draft.dirty || busy} onClick={() => void save()}>Speichern</button>}
-      {!sheetEditorOpen && <div className="workspace-viewbar" role="toolbar" aria-label="Ansichten">
-        <div className="view-modes">{(narrowEditor ? (['plan', 'stage'] as const) : (['plan', 'stage', 'split'] as const)).map(mode => <button key={mode} type="button" className="quiet" aria-pressed={activeView === mode} onClick={() => setViewMode(mode)}>{mode === 'split' ? '2D + 3D' : mode === 'plan' ? 'Grundriss' : 'Raumansicht'}</button>)}</div>
-        <button type="button" className="quiet" onClick={toggleFullscreen} aria-label="Vollbild" title="Vollbild"><ToolIcon name="expand" /></button>
+      <span className={`save-status ${dirty ? 'pending' : ''}`} role="status">{namePending ? t("Unsaved venue name", "Nicht gespeicherter Spielstättenname") : numberPending ? t("Unapplied input", "Nicht übernommene Eingaben") : draft.dirty ? t("Unpublished venue draft", "Unveröffentlichter Spielstättenentwurf") : t("Venue version saved", "Spielstättenfassung gespeichert")}</span>
+      {workbench && <SpatialFocusRestore presentation={presentation} />}
+      {workbench && presentation.focused && (click !== 'select' || busyGesture()) &&
+        <button type="button" className="quiet focus-restore" onClick={resetVenueTool}>{t("Cancel tool", "Werkzeug abbrechen")}</button>}
+      {!readOnly && <button type="button" disabled={workbench ? !!saveCommand.unavailable() : !draft.dirty || busy}
+        onClick={() => workbench ? dispatchCommand(saveCommand) : void save()}>{t("Save", "Speichern")}</button>}
+      {!sheetEditorOpen && <div className="workspace-viewbar" role="toolbar" aria-label={t("Views", "Ansichten")}>
+        <div className="view-modes">{(narrowEditor ? (['plan', 'stage'] as const) : (['plan', 'stage', 'split'] as const)).map(mode => <button key={mode} type="button" className="quiet" aria-pressed={(narrowEditor ? activeView : viewMode) === mode} onClick={() => setViewMode(mode)}>{mode === 'split' ? '2D + 3D' : mode === 'plan' ? t("Floor plan", "Grundriss") : t("3D view", "Raumansicht")}</button>)}</div>
+        <button type="button" className="quiet" onClick={toggleFullscreen} aria-label={t("Full screen", "Vollbild")} title={t("Full screen", "Vollbild")}><ToolIcon name="expand" /></button>
       </div>}
     </div>
-    {!sheetEditorOpen && !readOnly && <div className="tool-rail" role="toolbar" aria-label="Spielstättenwerkzeuge" inert={busyGesture()}>
-      <button type="button" className="quiet" aria-pressed={click === 'select'} onClick={() => { setClick('select'); setPendingModel(undefined); setDrawingZone([]); setTrussDrawStart(undefined); setCurtainDrawStart(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setPlaceTypeId(undefined); setOpeningCutAlong(undefined); setHoverEdgeIndex(undefined); setHangHover(undefined); }} title="Auswählen" aria-label="Auswählen"><ToolIcon name="settings" /><span>Auswahl</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'vertex'} onClick={() => setClick('vertex')} title="Eckpunkt auf eine Umrisskante setzen" aria-label="Eckpunkt hinzufügen"><ToolIcon name="plus" /><span>Eckpunkt</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'edge-parallel'} onClick={() => { setHoverEdgeIndex(undefined); setClick('edge-parallel'); }} title="Umrisskante parallel verschieben" aria-label="Kante parallel"><ToolIcon name="edge" /><span>Kante</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-opening'} disabled={!selectedWall || !!selectedWall.typeId} onClick={() => beginDrawOpening()} title="Ausschnitt in feste Wand zeichnen" aria-label="Ausschnitt zeichnen"><ToolIcon name="expand" /><span>Ausschnitt</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-wall'} disabled={walls.length >= 250} onClick={() => { setPlaceTypeId(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setClick('draw-wall'); setSnapStatus('Wand zeichnen: Startpunkt · 15°-Winkel · Escape abbricht'); }} title="Feste Wand zeichnen" aria-label="Feste Wand setzen"><ToolIcon name="wall" /><span>Wand</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'platform'} disabled={platforms.length >= 250} onClick={() => { setPlaceKind('platform'); setClick('place'); }} title="Podest setzen" aria-label="Podest setzen"><ToolIcon name="platform" /><span>Podest</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'stair'} disabled={!platforms[0] || stairs.length >= 250} onClick={() => { setPlaceKind('stair'); setClick('place'); }} title="Treppe setzen" aria-label="Treppe setzen"><ToolIcon name="stairs" /><span>Treppe</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'chair'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('chair'); setClick('place'); }} title="Stuhl setzen" aria-label="Stuhl setzen"><ToolIcon name="library" /><span>Stuhl</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'table'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('table'); setClick('place'); }} title="Tisch setzen" aria-label="Tisch setzen"><ToolIcon name="library" /><span>Tisch</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'person'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('person'); setClick('place'); }} title="Person setzen" aria-label="Person setzen"><ToolIcon name="library" /><span>Person</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'speaker'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('speaker'); setClick('place'); }} title="Lautsprecher setzen" aria-label="Lautsprecher setzen"><ToolIcon name="library" /><span>Box</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'power'} disabled={pins.length >= 250} onClick={() => { setPlaceKind('power'); setPinKind('power'); setClick('place'); }} title="Strom setzen" aria-label="Strom setzen"><ToolIcon name="plus" /><span>Strom</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'audio'} disabled={pins.length >= 250} onClick={() => { setPlaceKind('audio'); setPinKind('audio'); setClick('place'); }} title="Audio setzen" aria-label="Audio setzen"><ToolIcon name="plus" /><span>Audio</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'corridor'} disabled={corridors.length >= 250} onClick={() => setClick('corridor')} title="Kabelweg zeichnen" aria-label="Kabelweg zeichnen"><ToolIcon name="expand" /><span>Kabel</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-zone'} disabled={zones.length >= 250} onClick={() => { setDrawingZone([]); setClick('draw-zone'); }} title="Freihaltezone zeichnen" aria-label="Freihaltezone zeichnen"><ToolIcon name="expand" /><span>Notausgang</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'overhead'} disabled={overheadBoxes.length >= 250} onClick={() => { setPlaceKind('overhead'); setClick('place'); }} title="Lüftungskanal setzen" aria-label="Lüftungskanal setzen"><ToolIcon name="expand" /><span>Lüftung</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-truss'} disabled={trusses.length >= 250} onClick={() => { setTrussDrawStart(undefined); setTrussDrawHover(undefined); setCurtainDrawStart(undefined); setClick('draw-truss'); }} title="Traverse zeichnen (Start und Ende)" aria-label="Traverse zeichnen"><ToolIcon name="expand" /><span>Traverse</span></button>
+    {!sheetEditorOpen && !readOnly && <div className="tool-rail" role="toolbar" aria-label={t("Venue tools", "Spielstättenwerkzeuge")} inert={busyGesture()}>
+      <button type="button" className="quiet" aria-pressed={click === 'select'} onClick={() => { setClick('select'); setPendingModel(undefined); setDrawingZone([]); setTrussDrawStart(undefined); setCurtainDrawStart(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setPlaceTypeId(undefined); setOpeningCutAlong(undefined); setHoverEdgeIndex(undefined); setHangHover(undefined); }} title={t("Select", "Auswählen")} aria-label={t("Select", "Auswählen")}><ToolIcon name="settings" /><span>{t("Select", "Auswahl")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'vertex'} onClick={() => setClick('vertex')} title={t("Add a vertex along the outline", "Eckpunkt auf eine Umrisskante setzen")} aria-label={t("Add vertex", "Eckpunkt hinzufügen")}><ToolIcon name="plus" /><span>{t("Vertex", "Eckpunkt")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'edge-parallel'} onClick={() => { setHoverEdgeIndex(undefined); setClick('edge-parallel'); }} title={t("Offset an outline edge", "Umrisskante parallel verschieben")} aria-label={t("Offset edge", "Kante parallel")}><ToolIcon name="edge" /><span>{t("Edge", "Kante")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-opening'} disabled={!selectedWall || !!selectedWall.typeId} onClick={() => beginDrawOpening()} title={t("Draw a cutout in a fixed wall", "Ausschnitt in feste Wand zeichnen")} aria-label={t("Draw cutout", "Ausschnitt zeichnen")}><ToolIcon name="expand" /><span>{t("Cutout", "Ausschnitt")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-wall'} disabled={walls.length >= 250} onClick={() => { setPlaceTypeId(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setClick('draw-wall'); setSnapStatus(t("Draw wall. Choose a start point. Snaps to 15°. Press Escape to cancel.", "Wand zeichnen: Startpunkt · 15°-Winkel · Escape abbricht")); }} title={t("Draw a fixed wall", "Feste Wand zeichnen")} aria-label={t("Add fixed wall", "Feste Wand setzen")}><ToolIcon name="wall" /><span>{t("Wall", "Wand")}</span></button>
+      <button type="button" className="quiet" disabled={readOnly || shell.bodies.length >= 200} data-testid="venue-add-curved-wall"
+        title={t("Add a 120° curved wall with a doorway upstage", "Bogenwand in die Hallenschale (Vorschau ADR 0016): 120°-Bogen mit Türöffnung hinten auf der Bühne")}
+        aria-label={t("Add curved wall", "Bogenwand setzen")}
+        onClick={() => {
+          setError('');
+          const built = addCurvedWall(shell.bodies.length ? shell : emptyGeometryDocument(), {
+            center: { x: venue.width / 2, y: venue.depth * 0.72 },
+            radius: Math.min(venue.width, venue.depth) * 0.35,
+            startDeg: -60,
+            endDeg: 60,
+            thickness: 200,
+            height: 4000,
+            segments: 24,
+            opening: { startDeg: -8, endDeg: 8 },
+          });
+          if (!built.ok) { setError(built.message); return; }
+          const check = venueGeometrySchema.safeParse({
+            ...venue, lighting, outline: vertices, walls, wallTypes, platforms, stairs, placeholders,
+            overheadBoxes, trusses, curtains, hangPlan, shell: built.document,
+            ceilingHeight: ceilingHeight === '' ? undefined : ceilingHeight,
+            keepClearZones: zones, connectionPoints: pins, cableRoutingCorridors: corridors,
+            stageCentreline: centreline, audienceViewpoint,
+            ...(floorFinish ? { floorFinish } : {}), reportTemplates,
+          });
+          if (!check.success) {
+            setError(t("The curved wall could not be added. Report the issue.", "Bogenwand passt nicht ins Spielstätten-Schema. Bitte melden."));
+            return;
+          }
+          setShell(built.document);
+          setClick('select');
+          setViewMode(activeView === 'plan' ? 'stage' : activeView);
+          setSnapStatus(t("Check the curved wall in the 3D view, then save.", "Bogenwand in der Hallenschale — in der Raumansicht sichtbar, dann Speichern"));
+        }}><ToolIcon name="wall" /><span>{t("Curved wall", "Bogenwand")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'platform'} disabled={platforms.length >= 250} onClick={() => { setPlaceKind('platform'); setClick('place'); }} title={t("Place platform", "Podest setzen")} aria-label={t("Place platform", "Podest setzen")}><ToolIcon name="platform" /><span>{t("Platform", "Podest")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'stair'} disabled={!platforms[0] || stairs.length >= 250} onClick={() => { setPlaceKind('stair'); setClick('place'); }} title={t("Place stairs", "Treppe setzen")} aria-label={t("Place stairs", "Treppe setzen")}><ToolIcon name="stairs" /><span>{t("Stairs", "Treppe")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'chair'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('chair'); setClick('place'); }} title={t("Place chair", "Stuhl setzen")} aria-label={t("Place chair", "Stuhl setzen")}><ToolIcon name="library" /><span>{t("Chair", "Stuhl")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'table'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('table'); setClick('place'); }} title={t("Place table", "Tisch setzen")} aria-label={t("Place table", "Tisch setzen")}><ToolIcon name="library" /><span>{t("Table", "Tisch")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'person'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('person'); setClick('place'); }} title={t("Place person", "Person setzen")} aria-label={t("Place person", "Person setzen")}><ToolIcon name="library" /><span>Person</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'speaker'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('speaker'); setClick('place'); }} title={t("Place speaker", "Lautsprecher setzen")} aria-label={t("Place speaker", "Lautsprecher setzen")}><ToolIcon name="library" /><span>{t("Speaker", "Box")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'power'} disabled={pins.length >= 250} onClick={() => { setPlaceKind('power'); setPinKind('power'); setClick('place'); }} title={t("Place power point", "Strom setzen")} aria-label={t("Place power point", "Strom setzen")}><ToolIcon name="plus" /><span>{t("Power", "Strom")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'audio'} disabled={pins.length >= 250} onClick={() => { setPlaceKind('audio'); setPinKind('audio'); setClick('place'); }} title={t("Place audio point", "Audio setzen")} aria-label={t("Place audio point", "Audio setzen")}><ToolIcon name="plus" /><span>Audio</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'corridor'} disabled={corridors.length >= 250} onClick={() => setClick('corridor')} title={t("Draw cable route", "Kabelweg zeichnen")} aria-label={t("Draw cable route", "Kabelweg zeichnen")}><ToolIcon name="expand" /><span>{t("Cable", "Kabel")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-zone'} disabled={zones.length >= 250} onClick={() => { setDrawingZone([]); setClick('draw-zone'); }} title={t("Draw keep-clear zone", "Freihaltezone zeichnen")} aria-label={t("Draw keep-clear zone", "Freihaltezone zeichnen")}><ToolIcon name="expand" /><span>{t("Exit", "Notausgang")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'overhead'} disabled={overheadBoxes.length >= 250} onClick={() => { setPlaceKind('overhead'); setClick('place'); }} title={t("Place ventilation duct", "Lüftungskanal setzen")} aria-label={t("Place ventilation duct", "Lüftungskanal setzen")}><ToolIcon name="expand" /><span>{t("Ventilation", "Lüftung")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-truss'} disabled={trusses.length >= 250} onClick={() => { setTrussDrawStart(undefined); setTrussDrawHover(undefined); setCurtainDrawStart(undefined); setClick('draw-truss'); }} title={t("Draw truss (start and end)", "Traverse zeichnen (Start und Ende)")} aria-label="Traverse zeichnen"><ToolIcon name="expand" /><span>{t("Truss", "Traverse")}</span></button>
       <HangToolButton disabled={!trusses.length || readOnly} active={click === 'place-hang'} typeId={hangFixtureTypeId}
         onPlace={() => { setClick('place-hang'); setHangHover(undefined); setSnapStatus(`Scheinwerfer (${builtInFixtureTypes[hangFixtureTypeId].label}): Zeiger folgt, rastet an nächster Traverse`); }}
         onChooseType={typeId => {
@@ -1160,24 +1334,33 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
           setHangHover(undefined);
           setSnapStatus(`Scheinwerfer (${builtInFixtureTypes[typeId].label}): Zeiger folgt, rastet an nächster Traverse`);
         }} />
-      <button type="button" className="quiet" aria-pressed={click === 'draw-curtain'} disabled={curtains.length >= 250} onClick={() => { setCurtainDrawStart(undefined); setCurtainDrawHover(undefined); setTrussDrawStart(undefined); setClick('draw-curtain'); }} title="Molton zeichnen (Start und Ende)" aria-label="Molton zeichnen"><ToolIcon name="wall" /><span>Molton</span></button>
-      <button type="button" className="quiet" aria-pressed={selectedIds.includes(CENTRELINE_SELECTION)} onClick={() => { setSelectedIds([CENTRELINE_SELECTION]); dock.setActive('properties'); }} title="Mittellinie wählen" aria-label="Mittellinie wählen"><ToolIcon name="settings" /><span>Mitte</span></button>
-      <button type="button" className="quiet" aria-pressed={selectedIds.includes(AUDIENCE_VIEWPOINT_SELECTION)} onClick={() => { setSelectedIds([AUDIENCE_VIEWPOINT_SELECTION]); dock.setActive('properties'); }} title="Zuschauer-Blickpunkt wählen" aria-label="Zuschauer-Blickpunkt wählen"><ToolIcon name="audience" /><span>Blick</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-curtain'} disabled={curtains.length >= 250} onClick={() => { setCurtainDrawStart(undefined); setCurtainDrawHover(undefined); setTrussDrawStart(undefined); setClick('draw-curtain'); }} title={t("Draw masking drape (start and end)", "Molton zeichnen (Start und Ende)")} aria-label="Molton zeichnen"><ToolIcon name="wall" /><span>{t("Drape", "Molton")}</span></button>
+      <button type="button" className="quiet" aria-pressed={selectedIds.includes(CENTRELINE_SELECTION)} onClick={() => { setSelectedIds([CENTRELINE_SELECTION]); dock.setActive('properties'); }} title={t("Select centreline", "Mittellinie wählen")} aria-label={t("Select centreline", "Mittellinie wählen")}><ToolIcon name="settings" /><span>{t("Centre", "Mitte")}</span></button>
+      <button type="button" className="quiet" aria-pressed={selectedIds.includes(AUDIENCE_VIEWPOINT_SELECTION)} onClick={() => { setSelectedIds([AUDIENCE_VIEWPOINT_SELECTION]); dock.setActive('properties'); }} title={t("Select audience viewpoint", "Zuschauer-Blickpunkt wählen")} aria-label={t("Select audience viewpoint", "Zuschauer-Blickpunkt wählen")}><ToolIcon name="audience" /><span>{t("Viewpoint", "Blick")}</span></button>
     </div>}
-    {!sheetEditorOpen && <div className="editor-grid dock-grid" data-dock-open={!!dock.active} data-narrow={narrowEditor}>
-      <div className="editor-views venue-editor-views" data-mode={activeView} style={activeView === 'split' ? { gridTemplateColumns: `minmax(0, ${viewShare}fr) minmax(0, ${100 - viewShare}fr)` } : { gridTemplateColumns: 'minmax(0, 1fr)' }}>
+    {(workbench || !sheetEditorOpen) && <div className="editor-grid dock-grid" hidden={sheetEditorOpen} data-dock-open={!!dock.active} data-narrow={narrowEditor}>
+      <div className="editor-views venue-editor-views" data-mode={activeView} style={activeView === 'split' ? split.style : { gridTemplateColumns: 'minmax(0, 1fr)' }}>
         <div className="plan-canvas venue-plan" hidden={activeView === 'stage'}
           data-underlay-drag={underlayDrag || undefined}
           onDragEnter={underlayDragOver} onDragOver={underlayDragOver} onDragLeave={underlayDragLeave}
           onDrop={event => { event.preventDefault(); setUnderlayDrag(false); void acceptUnderlayTransfer(event.dataTransfer); }}>
           <div className="plan-viewbar"><h3>Spielstättengrundriss <span>2D</span></h3>
             <div className="plan-zoom">
-            <button type="button" className="quiet" onClick={() => setZoom(z => Math.min(8, z * 1.25))} title="Vergrößern" aria-label="Vergrößern"><ToolIcon name="plus" /></button>
-            <button type="button" className="quiet" onClick={() => setZoom(z => Math.max(0.4, z / 1.25))} title="Verkleinern" aria-label="Verkleinern"><ToolIcon name="minus" /></button>
-            <button type="button" className="quiet" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Spielstätte einpassen</button>
+            <button type="button" className="quiet" onClick={() => setZoom(z => Math.min(8, z * 1.25))} title={t("Zoom in", "Vergrößern")} aria-label={t("Zoom in", "Vergrößern")}><ToolIcon name="plus" /></button>
+            <button type="button" className="quiet" onClick={() => setZoom(z => Math.max(0.4, z / 1.25))} title={t("Zoom out", "Verkleinern")} aria-label={t("Zoom out", "Verkleinern")}><ToolIcon name="minus" /></button>
+            <button type="button" className="quiet" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>{t("Fit venue", "Spielstätte einpassen")}</button>
             <span className="muted">{Math.round(zoom * 100)} %</span>
+            {showViewportToggle && <SpatialViewportToggle split={split} viewport="plan" disabled={viewportToggleDisabled} />}
           </div></div>
-          <svg ref={svg} role="img" aria-label="Umriss der Spielstätte" viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}
+          <svg ref={svg} role="img" aria-label={t("Venue outline", "Umriss der Spielstätte")} viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}
+            tabIndex={workbench ? 0 : undefined}
+            onContextMenu={workbench ? event => {
+              if (!menu.open(event.currentTarget, { x: event.clientX, y: event.clientY })) return;
+              event.preventDefault();
+              lastPlanPoint.current = planPoint(event);
+              const id = (event.target instanceof Element ? event.target.closest('[data-plan-item]') : null)?.getAttribute('data-plan-item');
+              if (id && !selectedIds.includes(id)) setSelectedIds([id]);
+            } : undefined}
             className={pastePlacing || click === 'place-hang' ? 'placing-cursor' : undefined}
             onPointerDownCapture={event => {
               if (!pastePlacement.current || event.button !== 0 || readOnly) return;
@@ -1272,7 +1455,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
               const box = orientedPlatformBox(platform.outline);
               const modules = style === 'stageDeck' ? layoutStageDeckModules(box.width, box.depth, platform.deckGrain) : [];
               return <g key={platform.id} className={overlap ? 'plan-overlap' : undefined}>
-                <path data-testid={`venue-platform-${platform.id}`}
+                <path data-testid={`venue-platform-${platform.id}`} data-plan-item={platform.id}
                   d={`${platform.outline.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${-point.y}`).join(' ')} Z`}
                   fill={fill} stroke={chosen ? '#b67c35' : '#718469'} strokeWidth="2" vectorEffect="non-scaling-stroke"
                   onPointerDown={event => beginObjectDrag(event, platform.id)} />
@@ -1287,13 +1470,21 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
               const corners = stairCorners(stair);
               const overlap = overlapIds.has(stair.id);
               return <g key={stair.id} className={overlap ? 'plan-overlap' : undefined}>
-                <path data-testid={`venue-stair-${stair.id}`}
+                <path data-testid={`venue-stair-${stair.id}`} data-plan-item={stair.id}
                   d={`${corners.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${-point.y}`).join(' ')} Z`}
                   fill={selectedIds.includes(stair.id) ? 'rgba(182,124,53,0.35)' : 'rgba(90,110,138,0.3)'}
                   stroke={selectedIds.includes(stair.id) ? '#b67c35' : '#5a6e8a'} strokeWidth="2" vectorEffect="non-scaling-stroke"
                   onPointerDown={event => beginObjectDrag(event, stair.id)} />
               </g>;
             })}
+            {shell.bodies.length > 0 && (() => {
+              const outline = placementOf(shell).planOutline;
+              if (outline.length < 3) return null;
+              // planOutline y is world z; SVG plan uses −y upward.
+              const d = `${outline.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${-point.y}`).join(' ')} Z`;
+              return <path key="venue-shell-plan" data-testid="venue-shell-plan" d={d}
+                fill="rgba(154,163,173,0.35)" stroke="#6a7380" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />;
+            })()}
             {walls.map(wall => {
               const resolved = resolveWall(wall, wallTypes);
               const preview = openingPreview?.wallId === wall.id ? openingPreview : undefined;
@@ -1307,7 +1498,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
                 ? (Math.abs(preview.left - cutGuideAlong) < 0.5 ? preview.left + preview.width : preview.left)
                 : undefined;
               const halfT = resolved.thickness / 2 + 80;
-              return <g key={wall.id} data-testid={`venue-wall-${wall.id}`}
+              return <g key={wall.id} data-testid={`venue-wall-${wall.id}`} data-plan-item={wall.id}
                 className={[readOnly ? '' : 'draggable-wall', overlapIds.has(wall.id) ? 'plan-overlap' : ''].filter(Boolean).join(' ') || undefined}
                 transform={`translate(${wall.x} ${-wall.y}) rotate(${-wall.rotation})`} onPointerDown={event => beginObjectDrag(event, wall.id)}>
                 <line x1={-resolved.width / 2} x2={resolved.width / 2} stroke="transparent" strokeWidth="18" vectorEffect="non-scaling-stroke" />
@@ -1471,13 +1662,15 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
             </p>}
           </div>
         </div>
-        {activeView !== 'plan' && <StageView onFeedbackCaptureReady={setFeedbackCapture} onLightingChange={readOnly ? undefined : setLighting}
+        {(!sheetEditorOpen && activeView !== 'plan' || workbench && stageVisited) && <div
+          className="workbench-stage-host" hidden={activeView === 'plan'} {...menu.canvasHandlers}><StageView viewportScope={memory ? `venue:${venueVersionId}` : undefined} onFeedbackCaptureReady={setFeedbackCapture} onLightingChange={readOnly ? undefined : setLighting}
+          viewportAction={showViewportToggle && <SpatialViewportToggle split={split} viewport="stage" disabled={viewportToggleDisabled} />}
           onHangPlanChange={readOnly ? undefined : setHangPlan}
           layout={liveLayout} venue={previewVenue} assets={workspaceAssets.assets} venueEditable workspaceId={workspaceId} planDisplay={planDisplay}
           selectedIds={selectedIds} pivot={pivot}
           onSelect={(id, additive) => { if (!busyGesture()) setSelectedIds(ids => additive ? ids.includes(id) ? ids.filter(value => value !== id) : [id, ...ids] : [id]); }}
           onClearSelection={() => { if (!busyGesture()) setSelectedIds([]); }}
-          onTransform={readOnly ? undefined : transform} onPushPull={readOnly ? undefined : pushPull} snapEnabled={snapEnabled} />}
+          onTransform={readOnly ? undefined : transform} onPushPull={readOnly ? undefined : pushPull} snapEnabled={snapEnabled} /></div>}
       </div>
       <EditorDock dock={dock} stageVisible={activeView !== 'plan'} onShowStage={() => setViewMode('stage')}
         library={<><SurfaceRegistryPanel readOnly={readOnly} />
@@ -1749,13 +1942,16 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
                   hangPoints: [...item.hangPoints, { id: crypto.randomUUID(), offsetMm: 0 }],
                 }));
               }
+              function fixtureMatchesHangPoint(fixture: LightingFixture, hangPointId: string) {
+                return fixture.trussId === truss.id && fixture.hangPointId === hangPointId;
+              }
               function removeHangPoint(hangPointId: string) {
                 updateTruss(item => ({
                   ...item,
                   hangPoints: item.hangPoints.filter(hang => hang.id !== hangPointId),
                 }));
                 setHangPlan(plan => ({
-                  fixtures: plan.fixtures.filter(fixture => fixture.hangPointId !== hangPointId),
+                  fixtures: plan.fixtures.filter(fixture => !fixtureMatchesHangPoint(fixture, hangPointId)),
                 }));
               }
               function setHangOffset(hangPointId: string, offsetMm: number) {
@@ -1767,9 +1963,9 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
               }
               function assignLightingFixture(hangPointId: string, typeId: BuiltInFixtureTypeId | '') {
                 setHangPlan(plan => {
-                  const without = plan.fixtures.filter(fixture => fixture.hangPointId !== hangPointId);
+                  const without = plan.fixtures.filter(fixture => !fixtureMatchesHangPoint(fixture, hangPointId));
                   if (!typeId) return { fixtures: without };
-                  const existing = plan.fixtures.find(fixture => fixture.hangPointId === hangPointId);
+                  const existing = plan.fixtures.find(fixture => fixtureMatchesHangPoint(fixture, hangPointId));
                   const hang = truss.hangPoints.find(point => point.id === hangPointId);
                   const world = hang ? trussHangWorld(truss, hang) : null;
                   const focus = existing?.focus ?? (world
@@ -1794,7 +1990,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
               function updateLightingFixture(hangPointId: string, patch: Partial<Pick<LightingFixture, 'label' | 'barnDoorsAttached'>>) {
                 setHangPlan(plan => ({
                   fixtures: plan.fixtures.map(fixture => {
-                    if (fixture.hangPointId !== hangPointId) return fixture;
+                    if (!fixtureMatchesHangPoint(fixture, hangPointId)) return fixture;
                     const barnDoorsAttached = patch.barnDoorsAttached ?? fixture.barnDoorsAttached;
                     return {
                       ...fixture,
@@ -1814,7 +2010,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
                 <h4>Aufhängepunkte</h4>
                 <p className="muted">Offset von der Mitte entlang der Traverse (±Länge/2). Oder Werkzeug „Scheinwerfer“ und auf die Traverse klicken.</p>
                 {truss.hangPoints.map((hang, index) => {
-                  const lighting = hangPlan.fixtures.find(fixture => fixture.hangPointId === hang.id);
+                  const lighting = hangPlan.fixtures.find(fixture => fixtureMatchesHangPoint(fixture, hang.id));
                   return <div key={hang.id} className="opening-fields" data-testid={`hang-point-fields-${hang.id}`}>
                     <p>{index + 1}. Aufhängepunkt</p>
                     <label>Offset (mm)
@@ -2003,7 +2199,12 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueName, ve
       onConfirm={() => { setUnderlayDialogOpen(false); setZoom(1); setPan({ x: 0, y: 0 }); }}
     />
     {error && <p className="error" role="alert">{error}</p>}
+    {menu.anchor && <CommandContextMenu id={menu.id} label={t("Venue actions", "Spielstätten-Aktionen")} anchor={menu.anchor} onClose={menu.close}
+      commands={[propertiesCommand, venueOperations.paste, ...(selectedIds.length
+        ? [venueOperations.copy, venueOperations.cut, venueOperations.delete]
+        : [venueOperations.rename, venueOperations.undo, venueOperations.redo])]} />}
     {!sheetEditorOpen && <div className="workspace-statusbar">
+      {workbench && <button type="button" className="quiet" {...menu.trigger}>{t("Actions", "Aktionen")}</button>}
       <span><span className="status-dot" />Spielstättenentwurf · {walls.length} feste Wände</span>
       <span className="status-hint" role="status" title={snapStatus}>{snapStatus ?? `Ziehen zum Verschieben · Orange ↻ dreht · Entf löscht · ${SNAP_NOTICE}`}</span>
       <button type="button" className="quiet" aria-expanded={helpOpen} onClick={() => setHelpOpen(open => !open)}><ToolIcon name="help" /> Bedienung</button>
@@ -2084,7 +2285,7 @@ export function InfrastructureMarks({ pins, corridors, selectedIds = [], display
   onVertexPointerDown?: (event: PointerEvent<SVGCircleElement>, corridorId: string, index: number) => void;
 }) {
   return <g>
-    {corridors.map(corridor => <g key={corridor.id} data-print-layer="infrastructure" data-print-name={corridor.label} data-testid={`cable-corridor-${corridor.id}`} className={onPointerDown ? 'draggable-wall' : undefined}
+    {corridors.map(corridor => <g key={corridor.id} data-plan-item={corridor.id} data-print-layer="infrastructure" data-print-name={corridor.label} data-testid={`cable-corridor-${corridor.id}`} className={onPointerDown ? 'draggable-wall' : undefined}
       onPointerDown={onPointerDown ? event => onPointerDown(event, corridor.id) : undefined}>
       <path d={corridor.path.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${-point.y}`).join(' ')}
         fill="none" stroke={selectedIds.includes(corridor.id) ? '#b67c35' : '#5a6e8a'} strokeWidth="3" strokeDasharray="80 50" vectorEffect="non-scaling-stroke" />
@@ -2094,7 +2295,7 @@ export function InfrastructureMarks({ pins, corridors, selectedIds = [], display
         onPointerDown={onVertexPointerDown ? event => onVertexPointerDown(event, corridor.id, index) : undefined} />)}
       {display.showObjectNames && <text x={corridor.path[0]?.x} y={-(corridor.path[0]?.y ?? 0) - 80} fontSize="140" pointerEvents="none">{corridor.label}</text>}
     </g>)}
-    {pins.map(pin => <g key={pin.id} data-print-layer="infrastructure" data-print-name={pin.label} data-testid={`connection-point-${pin.id}`} data-kind={pin.kind} className={onPointerDown ? 'draggable-wall' : undefined}
+    {pins.map(pin => <g key={pin.id} data-plan-item={pin.id} data-print-layer="infrastructure" data-print-name={pin.label} data-testid={`connection-point-${pin.id}`} data-kind={pin.kind} className={onPointerDown ? 'draggable-wall' : undefined}
       onPointerDown={onPointerDown ? event => onPointerDown(event, pin.id) : undefined}>
       <circle cx={pin.x} cy={-pin.y} r="90" fill="transparent" />
       <circle cx={pin.x} cy={-pin.y} r="55" fill={selectedIds.includes(pin.id) ? '#b67c35' : '#d9c6a1'} stroke="#986122" strokeWidth="2" vectorEffect="non-scaling-stroke" />

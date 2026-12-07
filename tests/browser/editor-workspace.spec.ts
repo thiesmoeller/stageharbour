@@ -55,6 +55,6 @@ test('generic part editor keeps plan, dock and 3D usable across viewport sizes',
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await page.getByRole('button', { name: 'Zur Übersicht' }).click();
-  await expect(page.getByRole('heading', { name: 'Produktionen & Bühnenbilder', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Der eingebildete Kranke', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });

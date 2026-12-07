@@ -48,14 +48,16 @@ export function planPreviewFromScene(
   };
 }
 
-export function PlanPreview({ preview, label }: { preview: PlanPreviewData; label: string }) {
+export function PlanPreview({ preview, label, extent = preview }: {
+  preview: PlanPreviewData; label: string; extent?: Pick<PlanPreviewData, 'width' | 'depth' | 'originX' | 'originY'>;
+}) {
   const originX = preview.originX ?? 0;
   const originY = preview.originY ?? 0;
-  const pad = Math.max(preview.width, preview.depth) * 0.04;
-  const left = originX - pad;
-  const top = -(originY + preview.depth) - pad;
-  const width = preview.width + pad * 2;
-  const height = preview.depth + pad * 2;
+  const pad = Math.max(extent.width, extent.depth) * 0.04;
+  const left = (extent.originX ?? 0) - pad;
+  const top = -((extent.originY ?? 0) + extent.depth) - pad;
+  const width = extent.width + pad * 2;
+  const height = extent.depth + pad * 2;
   const floor = preview.outline?.length
     ? <polygon className="plan-preview-floor" points={preview.outline.map(point => `${point.x},${-point.y}`).join(' ')} />
     : <rect x={originX} y={-(originY + preview.depth)} width={preview.width} height={preview.depth} className="plan-preview-floor" />;

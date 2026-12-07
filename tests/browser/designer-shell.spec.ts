@@ -4,10 +4,10 @@ import { signInToPlans } from '../helpers/plans.js';
 test('open-part Designer fills the viewport without document scroll', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInToPlans(page);
-  await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('button', { name: /Bühnentechnik/ }).click();
+  await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('link', { name: /^Bühnentechnik$/ }).click();
   await expect(page.getByTestId('designer-page')).toHaveAttribute('data-mode', 'library');
   await page.getByTestId('designer-starters').getByRole('button', { name: 'Tisch als Kopie anlegen' }).click();
-  await expect(page).toHaveURL(/#\/designer\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/#\/next\/designer\/[0-9a-f-]{36}$/);
 
   const shell = page.getByTestId('designer-page');
   await expect(shell).toHaveAttribute('data-mode', 'modelling');
@@ -22,6 +22,7 @@ test('open-part Designer fills the viewport without document scroll', async ({ p
     const doc = document.documentElement;
     const canvas = document.querySelector('.designer-model .designer-canvas');
     const gl = document.querySelector('.designer-model .designer-canvas canvas');
+    const tabs = document.querySelector('.inspector-tabs');
     const box = canvas?.getBoundingClientRect();
     const glBox = gl?.getBoundingClientRect();
     return {
@@ -29,11 +30,13 @@ test('open-part Designer fills the viewport without document scroll', async ({ p
       canvasHeight: box?.height ?? 0,
       glHeight: glBox?.height ?? 0,
       viewportHeight: window.innerHeight,
+      tabOverflow: tabs ? tabs.scrollWidth - tabs.clientWidth : Infinity,
     };
   });
   expect(metrics.scrollOverflow).toBeLessThan(8);
   expect(metrics.canvasHeight).toBeGreaterThan(metrics.viewportHeight * 0.5);
   expect(metrics.glHeight).toBeGreaterThan(metrics.viewportHeight * 0.45);
+  expect(metrics.tabOverflow).toBe(0);
 
   await page.getByTestId('designer-tab-views').click();
   await expect(page.getByTestId('designer-section-views')).toBeVisible();

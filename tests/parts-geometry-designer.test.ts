@@ -4,7 +4,7 @@ import { newPartDefinition } from '../src/client/designer/draft.js';
 import { createPartContext } from '../src/shared/parts/definition.js';
 import { handleForGeometryFace, handleForPick } from '../src/shared/parts/handles.js';
 import {
-  addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceBoundaryCandidates,
+  addGeometryOutline, addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceBoundaryCandidates,
   geometryFaceLoop, geometryHandles, geometryInferenceCandidates, geometryPickSolids, imprintGeometryOutline,
   moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection, setGeometryBodyMaterial,
   splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
@@ -144,7 +144,7 @@ test('polygon on a body face then push through cuts a hole', () => {
   const regionHandle = geometryHandles(definition).find(h => h.name === `face:${imprint.key}`);
   assert.ok(regionHandle, 'region is push/pullable');
 
-  const cut = pushPullGeometryFace(definition, regionHandle, 18);
+  const cut = pushPullGeometryFace(definition, regionHandle, -18);
   assert.ok(cut.ok, cut.ok ? '' : cut.message);
   definition = cut.definition;
   assert.equal(definition.geometry!.faces.some(f => f.id === imprint.key), false, 'region consumed');
@@ -192,7 +192,7 @@ test('geometry pick solids ignore hole interiors (hover does not light the remov
     ],
   });
   assert.ok(imprint.ok);
-  const cut = pushPullGeometryFace(imprint.definition, geometryHandles(imprint.definition).find(h => h.name === `face:${imprint.key}`)!, 18);
+  const cut = pushPullGeometryFace(imprint.definition, geometryHandles(imprint.definition).find(h => h.name === `face:${imprint.key}`)!, -18);
   assert.ok(cut.ok);
   definition = cut.definition;
 
@@ -244,7 +244,7 @@ test('centred opening pick prefers the region handle over the host face', () => 
   assert.equal(byProximity?.name, top.name, 'proximity alone grabs the host when centres coincide');
   const byFace = handleForGeometryFace(handles, top.solid, 'front', centre, imprint.key);
   assert.equal(byFace?.name, `face:${imprint.key}`, 'face id selects the opening region');
-  const cut = pushPullGeometryFace(definition, byFace!, 18);
+  const cut = pushPullGeometryFace(definition, byFace!, -18);
   assert.ok(cut.ok, cut.ok ? '' : cut.message);
   assert.ok((cut.definition.geometry!.faces.find(f => f.id === hostFaceId)?.holes.length ?? 0) >= 1);
 });
@@ -363,4 +363,42 @@ test('geometry extrude preview draws a prism ghost for a loose face pull', () =>
   // Base, far, and one upright per corner.
   assert.equal(ghost.length, 6);
   assert.equal(geometryExtrudePreview(loop, handle.axis, 0.5).length, 0);
+});
+
+
+test('a circular region can be raised, recessed, or cut through according to signed travel', () => {
+  const part = newPartDefinition(fixtureId(1460), []);
+  const base = addGeometryRect(part, {
+    corner: { x: -300, y: 0, z: -300 }, opposite: { x: 300, y: 0, z: 300 },
+    u: { x: 1, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(base.ok);
+  const slab = pushPullGeometryFace(base.definition, geometryHandles(base.definition)[0]!, 18);
+  assert.ok(slab.ok);
+  const top = geometryHandles(slab.definition).find(handle => handle.axis.y > 0.99)!;
+  const circle = addGeometryOutline(slab.definition, {
+    normal: { x: 0, y: 1, z: 0 }, hostFaceId: top.name.slice('face:'.length),
+    points: Array.from({ length: 24 }, (_, i) => {
+      const angle = i * Math.PI / 12;
+      return { x: 100 * Math.cos(angle), y: 18, z: 100 * Math.sin(angle) };
+    }),
+  });
+  assert.ok(circle.ok);
+  const region = geometryHandles(circle.definition).find(handle => handle.name === `face:${circle.key}`)!;
+  const pulled = pushPullGeometryFace(circle.definition, region, 50 * Math.sign(region.axis.y));
+  assert.ok(pulled.ok, pulled.ok ? '' : pulled.message);
+  assert.equal(pulled.definition.geometry!.bodies.length, 1);
+  assert.equal(Math.max(...pulled.definition.geometry!.vertices.map(vertex => vertex.position.y)), 68);
+  assert.ok(pulled.definition.geometry!.faces.some(face => face.origin.y === 68 && face.normal.y > 0.99));
+  const underside = (definition: typeof part) => definition.geometry!.faces.find(face => face.normal.y < -0.99);
+  assert.equal(underside(pulled.definition)?.holes.length, 0);
+
+  const recessed = pushPullGeometryFace(circle.definition, region, -8);
+  assert.ok(recessed.ok, recessed.ok ? '' : recessed.message);
+  assert.ok(recessed.definition.geometry!.faces.some(face => face.origin.y === 10 && face.normal.y > 0.99));
+  assert.equal(underside(recessed.definition)?.holes.length, 0);
+
+  const cut = pushPullGeometryFace(circle.definition, region, -18);
+  assert.ok(cut.ok, cut.ok ? '' : cut.message);
+  assert.equal(underside(cut.definition)?.holes.length, 1);
 });

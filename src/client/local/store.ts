@@ -47,13 +47,33 @@ async function readPersisted(db: IDBDatabase): Promise<LocalSnapshot | undefined
   return parseSnapshot(raw);
 }
 
-async function writePersisted(db: IDBDatabase, snapshot: LocalSnapshot): Promise<void> {
-  const tx = db.transaction(STORE_NAME, 'readwrite');
-  await idbRequest(tx.objectStore(STORE_NAME).put(serializeSnapshot(snapshot), SNAPSHOT_KEY));
+const GENERATION_KEY = 'generation';
+
+function commitSnapshot(db: IDBDatabase, update: (current: unknown) => LocalSnapshot) {
+  return new Promise<{ snapshot: LocalSnapshot; generation: string }>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const read = store.get(SNAPSHOT_KEY);
+    const generation = crypto.randomUUID();
+    let snapshot: LocalSnapshot;
+    read.onsuccess = () => {
+      try {
+        snapshot = update(read.result);
+        store.put(snapshot, SNAPSHOT_KEY);
+        store.put(generation, GENERATION_KEY);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    };
+    tx.oncomplete = () => resolve({ snapshot, generation });
+    tx.onabort = () => reject(tx.error ?? new Error('Lokale Änderung konnte nicht gespeichert werden.'));
+  });
 }
 
 export type LocalStore = {
   getSnapshot(): LocalSnapshot;
+  refresh?(): Promise<void>;
   replaceSnapshot(snapshot: LocalSnapshot): Promise<void>;
   resetToSeed(): Promise<LocalSnapshot>;
   mutate(update: (draft: LocalSnapshot) => void): Promise<LocalSnapshot>;
@@ -62,34 +82,44 @@ export type LocalStore = {
 export async function openLocalStore(): Promise<LocalStore> {
   const db = await openDb(localDatabaseName());
   let cache = await readPersisted(db);
+  let generation: string | undefined;
   if (!cache) {
-    // Prefer a readable legacy snapshot over a fresh seed so people who already
-    // used the shared Pages database keep their work on the first open of either site.
-    cache = await readLegacySnapshot() ?? createSeedSnapshot();
-    await writePersisted(db, cache);
+    const seed = await readLegacySnapshot() ?? createSeedSnapshot();
+    // Another window may have initialized this deployment while reading the legacy DB.
+    const committed = await commitSnapshot(db, current => current === undefined ? serializeSnapshot(seed) : parseSnapshot(current));
+    cache = committed.snapshot;
+    generation = committed.generation;
   }
 
-  async function persist(next: LocalSnapshot): Promise<LocalSnapshot> {
-    const saved = serializeSnapshot(next);
-    cache = saved;
-    await writePersisted(db, saved);
-    return saved;
+  async function commit(update: (current: unknown) => LocalSnapshot) {
+    const committed = await commitSnapshot(db, update);
+    cache = committed.snapshot;
+    generation = committed.generation;
+    return structuredClone(cache);
   }
 
   return {
-    getSnapshot() {
-      return structuredClone(cache!);
+    getSnapshot() { return structuredClone(cache!); },
+    async refresh() {
+      const store = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME);
+      const latest: unknown = await idbRequest(store.get(GENERATION_KEY));
+      if (typeof latest === 'string' && latest !== generation) {
+        cache = parseSnapshot(await idbRequest(store.get(SNAPSHOT_KEY)));
+        generation = latest;
+      }
     },
     async replaceSnapshot(snapshot) {
-      await persist(parseSnapshot(snapshot));
+      await commit(() => serializeSnapshot(snapshot));
     },
-    async resetToSeed() {
-      return persist(createSeedSnapshot());
+    resetToSeed() {
+      return commit(() => serializeSnapshot(createSeedSnapshot()));
     },
-    async mutate(update) {
-      const draft = structuredClone(cache!);
-      update(draft);
-      return persist(draft);
+    mutate(update) {
+      return commit(current => {
+        const draft = parseSnapshot(current);
+        update(draft);
+        return serializeSnapshot(draft);
+      });
     },
   };
 }

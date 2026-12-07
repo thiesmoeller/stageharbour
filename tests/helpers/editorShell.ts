@@ -26,16 +26,17 @@ export async function openEditorShell(page: Page, kind: EditorKind, name: string
 /** Assert both the accessible controls and the visible pane, including inactive panes. */
 export async function expectActiveDock(page: Page, active: DockPanel | null) {
   const rail = page.getByRole('navigation', { name: 'Seitenleisten' });
+  const grid = page.locator('.dock-grid').filter({ has: rail });
   for (const name of dockPanels) {
     const button = rail.getByRole('button', { name, exact: true });
     await expect(button).toHaveAttribute('aria-expanded', String(name === active));
-    const pane = page.getByRole('region', { name, exact: true, includeHidden: true });
+    const pane = grid.getByRole('region', { name, exact: true, includeHidden: true });
     await expect(pane).toHaveAttribute('id', (await button.getAttribute('aria-controls'))!);
     if (name === active) await expect(pane).toBeVisible();
     else await expect(pane).toBeHidden();
   }
-  await expect(page.locator('.dock-pane:visible')).toHaveCount(active ? 1 : 0);
-  const close = page.getByRole('button', { name: 'Seitenleiste schließen', includeHidden: true });
+  await expect(grid.locator('.dock-pane:visible')).toHaveCount(active ? 1 : 0);
+  const close = grid.getByRole('button', { name: 'Seitenleiste schließen', includeHidden: true });
   if (active) await expect(close).toBeVisible();
   else await expect(close).toBeHidden();
 }

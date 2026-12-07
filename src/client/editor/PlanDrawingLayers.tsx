@@ -10,15 +10,15 @@ import { planFigure } from '../../shared/partDrawings.js';
 import { defaultPlanDisplay, type PlanDisplayOptions } from '../../shared/planDisplay.js';
 
 type FixtureSelection = { kind: 'curtain' | 'door'; id: string };
-export function PlanVenue({ venue, shown, readOnly = true, planDisplay = defaultPlanDisplay, fixtureSelection, pickVenueFixture = () => {}, startMarquee }: {
+export function PlanVenue({ venue, shown, readOnly = true, planDisplay = defaultPlanDisplay, fixtureSelection, pickVenueFixture = () => {}, startMarquee, gridId = 'metre-grid' }: {
   venue: VenueGeometry; shown: Layout; readOnly?: boolean; planDisplay?: PlanDisplayOptions;
   fixtureSelection?: FixtureSelection | null; pickVenueFixture?: (value: FixtureSelection) => void;
-  startMarquee?: (event: PointerEvent<Element>) => void;
+  startMarquee?: (event: PointerEvent<Element>) => void; gridId?: string;
 }) {
   const floor = measuredOutline(venue);
   return <>
         <path data-print-layer="venue" data-testid="venue-floor" d={`${floor.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${-point.y}`).join(' ')} Z`}
-          fill="url(#metre-grid)" stroke="#718469" strokeWidth="2" vectorEffect="non-scaling-stroke" onPointerDown={startMarquee} />
+          fill={`url(#${gridId})`} stroke="#718469" strokeWidth="2" vectorEffect="non-scaling-stroke" onPointerDown={startMarquee} />
         {(venue.walls ?? []).map(wall => {
           const resolved = resolveWall(wall, venue.wallTypes ?? []);
           const hasDoor = resolved.openings.some(isDoorOpening);
@@ -91,10 +91,10 @@ function DeckSeams({ object }: { object: ResolvedLayoutObject }) {
   </g>;
 }
 
-export function PlanObjects({ objects, selectedIds = new Set<string>(), overlapIds = new Set<string>(), readOnly = true, planDisplay = defaultPlanDisplay, start = () => {} }: {
+export function PlanObjects({ objects, selectedIds = new Set<string>(), overlapIds = new Set<string>(), readOnly = true, planDisplay = defaultPlanDisplay, previewId, start = () => {} }: {
   objects: readonly ResolvedLayoutObject[];
   selectedIds?: ReadonlySet<string>; overlapIds?: ReadonlySet<string>;
-  readOnly?: boolean; planDisplay?: PlanDisplayOptions;
+  readOnly?: boolean; planDisplay?: PlanDisplayOptions; previewId?: string;
   start?: (event: PointerEvent<SVGGElement>, object: ResolvedLayoutObject) => void;
 }) {
   return <>
@@ -109,7 +109,9 @@ export function PlanObjects({ objects, selectedIds = new Set<string>(), overlapI
           }), { x: 0, y: 0 });
           const stroke = chosen ? '#986122' : '#234638';
           return <g key={object.object.id} data-print-layer="objects" data-print-name={object.object.label}
-            data-testid={`object-${object.object.id}`} aria-label={object.object.label}
+            opacity={object.object.id === previewId ? 0.48 : undefined}
+            pointerEvents={object.object.id === previewId ? 'none' : undefined}
+            data-layout-object={object.object.id} data-testid={object.object.id === previewId ? 'placement-preview' : `object-${object.object.id}`} aria-label={object.object.label}
             className={[readOnly ? '' : 'draggable-wall', overlap ? 'plan-overlap' : ''].filter(Boolean).join(' ') || undefined}
             onPointerDown={event => start(event, object)}>
             <polygon points={paint(figure.fill)} fill={chosen ? '#b67c35' : '#315d49'} fillOpacity={0.75}

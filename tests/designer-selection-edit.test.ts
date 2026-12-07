@@ -80,15 +80,15 @@ test('rotateEdit with copy uses copyRotateSelection and leaves the original', ()
 });
 
 test('move and pushpull tool hints describe base point and double-click repeat', () => {
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'move')!.hint, /Inferenz/);
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'rotate')!.hint, /Inferenz/);
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'pushpull')!.hint, /Doppelklick/);
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'pushpull')!.hint, /Strg.*neuen Körper/);
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'rotate')!.hint, /Strg/);
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'select')!.hint, /Strg\+A/);
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'rect')!.hint, /Pfeiltasten.*Ebene/);
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'line')!.hint, /Umschalt.*Achse/);
-  assert.match(MODEL_TOOLS.find(tool => tool.id === 'line')!.hint, /Schließen/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'move')!.hint[1], /Inferenz/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'rotate')!.hint[1], /Inferenz/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'pushpull')!.hint[1], /Doppelklick/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'pushpull')!.hint[1], /Strg.*neuen Körper/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'rotate')!.hint[1], /Strg/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'select')!.hint[1], /Strg\+A/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'rect')!.hint[1], /Pfeiltasten.*Ebene/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'line')!.hint[1], /Umschalt.*Achse/);
+  assert.match(MODEL_TOOLS.find(tool => tool.id === 'line')!.hint[1], /Schließen/);
 });
 
 test('pushPullPreviewScale grows about the opposite face without needing a draft rewrite', () => {

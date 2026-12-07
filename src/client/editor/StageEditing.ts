@@ -5,6 +5,7 @@ export type StageEditing = {
   venueEditable?: boolean;
   selectedIds?: string[];
   pivot?: { x: number; y: number };
+  frameSelectionRequest?: number;
   snapEnabled?: boolean;
   resizeDocument?: VenueGeometry;
   resizeScope?: 'venue' | 'scene';

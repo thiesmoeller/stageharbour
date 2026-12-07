@@ -74,8 +74,6 @@ export function geometryHandles(definition: PartDefinition): Handle[] {
         measureValue = Math.max(...along) - Math.min(...along);
       }
     }
-    // Regions: axis points into the solid so positive depth is a cut; measure starts at 0.
-    const axis = face.role === 'region' ? scale(face.normal, -1) : { ...face.normal };
     handles.push({
       id: `${solid}:face:${face.id}`,
       solid,
@@ -85,7 +83,7 @@ export function geometryHandles(definition: PartDefinition): Handle[] {
       name: `face:${face.id}`,
       label: face.role === 'region' ? 'Öffnung' : 'Fläche',
       position: add(center, scale(face.normal, 0.5)),
-      axis,
+      axis: { ...face.normal },
       side: 'front',
       writes: [],
       measure: { label: face.role === 'region' ? 'Tiefe' : 'Abstand', value: measureValue },
@@ -335,11 +333,11 @@ export function addGeometryOutline(
 }
 
 export type GeometryPushPullResult =
-  | { ok: true; definition: PartDefinition; parameters: string[] }
+  | { ok: true; definition: PartDefinition; parameters: string[]; select?: { kind: 'body'; key: string } }
   | { ok: false; reason: 'missing' | 'invalid'; message: string };
 
 /**
- * Pull a loose face into a body, move a body face, push a region (cut/recess), or (with `copy`)
+ * Pull a loose face into a body, move a body face, push or pull a region, or (with `copy`)
  * leave the face and extrude an independent Körper (Ctrl/Option-Push/Pull).
  */
 export function pushPullGeometryFace(
@@ -357,10 +355,9 @@ export function pushPullGeometryFace(
     if (copy) {
       return { ok: false, reason: 'invalid', message: 'Ein Öffnungsbereich erzeugt keinen neuen Körper.' };
     }
-    // Handle axis points into the solid; edit API uses negative depth for into-solid cuts.
-    const cut = pushPullRegion(doc, faceId, -Math.abs(distance));
-    if (!cut.ok) return { ok: false, reason: 'invalid', message: cut.message };
-    return { ok: true, definition: withGeometry(definition, cut.document), parameters: [] };
+    const result = pushPullRegion(doc, faceId, distance);
+    if (!result.ok) return { ok: false, reason: 'invalid', message: result.message };
+    return { ok: true, definition: withGeometry(definition, result.document), parameters: [] };
   }
   if (copy) {
     if (handle.kind !== 'face') {
@@ -378,7 +375,8 @@ export function pushPullGeometryFace(
   }
   const extruded = extrudeFace(doc, faceId, distance);
   if (!extruded.ok) return { ok: false, reason: 'invalid', message: extruded.message };
-  return { ok: true, definition: withGeometry(definition, extruded.document), parameters: [] };
+  return { ok: true, definition: withGeometry(definition, extruded.document), parameters: [],
+    select: { kind: 'body', key: extruded.bodyId } };
 }
 
 /** Rigid move of one or more geometry bodies. */

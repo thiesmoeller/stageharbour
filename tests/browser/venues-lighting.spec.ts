@@ -27,7 +27,7 @@ test('design a venue independently, reuse it in a production, and save scene lig
     await page.getByLabel('E-Mail-Adresse').fill(testAdministrator.email);
     await page.getByLabel('Passwort', { exact: true }).fill(testAdministrator.password);
     await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
-    await page.getByRole('button', { name: /Spielstätten & Bühnen/ }).click();
+    await page.getByRole('link', { name: /^Spielstätten$/ }).click();
     await page.getByRole('button', { name: 'Neue Spielstätte', exact: true }).click();
     await page.getByLabel('Name der Spielstätte').fill('Studiobühne');
     await page.getByRole('button', { name: 'Spielstätte anlegen', exact: true }).click();
@@ -60,8 +60,8 @@ test('design a venue independently, reuse it in a production, and save scene lig
     await page.screenshot({ path: 'test-results/venue-library.png', fullPage: true });
   });
   await test.step('Reuse the published venue in a production', async () => {
-    await page.getByRole('button', { name: /Produktionen & Bühnenbilder/ }).click();
-    await expect(page.getByRole('button', { name: /Studiobühne/ })).toHaveCount(0);
+    await page.getByRole('link', { name: /^Produktionen$/ }).click();
+    await expect(page.getByRole('button', { name: /Studiobühne.*gestalten/ })).toHaveCount(0);
     await createProduction(page, {
       productionName: 'Lichtprobe',
       existingVenue: 'Studiobühne',
@@ -114,7 +114,7 @@ test('design a venue independently, reuse it in a production, and save scene lig
     await toggleLighting(page);
     await expect(page.getByLabel('Frontlichtfarbe')).toHaveValue('#c1d8ff');
     await page.getByRole('button', { name: 'Zur Übersicht' }).click();
-    await page.getByRole('button', { name: /Spielstätten & Bühnen/ }).click();
+    await page.getByRole('link', { name: /^Spielstätten$/ }).click();
     await page.getByRole('button', { name: /Studiobühne.*gestalten/ }).click();
     await toggleLighting(page);
     await expect(page.getByLabel('Frontlichtfarbe')).toHaveValue('#ffd19a');
@@ -129,14 +129,14 @@ test('design a venue independently, reuse it in a production, and save scene lig
     await page.getByRole('button', { name: 'Spielstätte speichern', exact: true }).click();
     await expect(page.getByText('Spielstättenfassung gespeichert', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Zur Spielstättenübersicht' }).click();
-    await page.getByRole('button', { name: /Produktionen & Bühnenbilder/ }).click();
+    await page.getByRole('link', { name: /^Produktionen$/ }).click();
     await expect(page.getByRole('button', { name: /Lichtprobe · Bühnenbild 1/ })).toContainText('Aktualisierung verfügbar');
-    await page.getByRole('button', { name: /Spielstätten & Bühnen/ }).click();
+    await page.getByRole('link', { name: /^Spielstätten$/ }).click();
     await page.getByRole('button', { name: 'Neue Spielstätte', exact: true }).click();
     await page.getByLabel('Name der Spielstätte').fill('Gastbühne');
     await page.getByRole('button', { name: 'Spielstätte anlegen', exact: true }).click();
     await page.getByRole('button', { name: 'Zur Spielstättenübersicht' }).click();
-    await page.getByRole('button', { name: /Produktionen & Bühnenbilder/ }).click();
+    await page.getByRole('link', { name: /^Produktionen$/ }).click();
     const lightingCard = page.locator('.scene-card').filter({ has: page.getByRole('button', { name: /Lichtprobe · Bühnenbild 1/ }) });
     await lightingCard.locator('summary', { hasText: 'Weitere Aktionen' }).click();
     await lightingCard.getByRole('button', { name: 'In andere Spielstätte kopieren' }).click();

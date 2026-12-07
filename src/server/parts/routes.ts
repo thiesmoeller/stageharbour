@@ -5,7 +5,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorSchema, okSchema, workspaceParamsSchema } from '../../shared/contracts.js';
 import {
-  createPartSchema, exportLibrarySchema, favouriteSchema, importLibrarySchema, importReportSchema, includesArchived,
+  createPartSchema, duplicatePartQuerySchema, exportLibrarySchema, favouriteSchema, importLibrarySchema, importReportSchema, includesArchived,
   libraryExportSchema, listPartsQuerySchema, materialListSchema, materialParamsSchema, partDetailSchema, partIdParamsSchema,
   partRevisionParamsSchema, partRevisionSchema, partSummarySchema, resolvePartsSchema, resolvedPartsSchema, savePartSchema,
   unprocessableSchema, type ResolvedParts,
@@ -155,7 +155,7 @@ export function registerPartRoutes(
   });
 
   api.post(`${base}/parts/:partId/duplicate`, {
-    schema: { params: partIdParamsSchema, response: { 201: partDetailSchema, ...errors } },
+    schema: { params: partIdParamsSchema, querystring: duplicatePartQuerySchema, response: { 201: partDetailSchema, ...errors } },
   }, async (request, reply) => {
     const { workspaceId, partId } = request.params;
     const { user } = await requireEditor(request, workspaceId);
@@ -164,7 +164,7 @@ export function registerPartRoutes(
       const row = await findPart(tx, workspaceId, partId);
       const { definition: source } = await readRevision(tx, workspaceId, partId, row.latestRevision);
       const names = await tx.select({ name: partDefinition.name }).from(partDefinition).where(eq(partDefinition.workspaceId, workspaceId));
-      const copy = planDuplicatePart(source, randomUUID(), names.map(item => item.name));
+      const copy = planDuplicatePart(source, randomUUID(), names.map(item => item.name), request.query.language);
       await insertNewPart(tx, workspaceId, copy, user.id, now);
       return readDetail(tx, workspaceId, copy.id);
     });

@@ -21,6 +21,12 @@ export function WallTypePreview({ type, cutouts = [], surfaces, label = type.nam
   const bands = face?.splitMm !== undefined
     ? [{ y: 0, height: Math.max(0, type.height - face.splitMm), finish: face.upper }, { y: Math.max(0, type.height - face.splitMm), height: Math.min(type.height, face.splitMm), finish: face.lower }]
     : [{ y: 0, height: type.height, finish: face?.full }];
+  function drawOpening(opening: Opening, isCutout: boolean) {
+    const points = openingOutlinePoints(opening).map(p => `${side === 'back' ? type.width - p.x : p.x},${type.height - p.y}`).join(' ');
+    return <polygon key={opening.id} points={points} fill="#f5f7f8" stroke="#625b50" strokeWidth={10}>
+      <title>{isCutout ? 'Technikausschnitt' : 'Öffnung'} · {opening.width} × {opening.height} mm</title>
+    </polygon>;
+  }
   return <svg className="wall-type-preview" viewBox={`-60 -60 ${type.width + 120} ${type.height + 120}`} role="img" aria-label={`${label} · ${type.width} × ${type.height} mm · ${type.openings.length + cutouts.length} Öffnungen`}>
     {bands.map((band, index) => {
       const material = band.finish?.kind === 'library' ? libraryMaterial(band.finish.ref) : undefined;
@@ -40,6 +46,7 @@ export function WallTypePreview({ type, cutouts = [], surfaces, label = type.nam
       </g>;
     })}
     <rect width={type.width} height={type.height} fill="none" stroke="#625b50" strokeWidth={12} />
-    {[...type.openings, ...cutouts].map(opening => <polygon key={opening.id} points={openingOutlinePoints(opening).map(p => `${side === 'back' ? type.width - p.x : p.x},${type.height - p.y}`).join(' ')} fill="#f5f7f8" stroke="#625b50" strokeWidth={10}><title>{cutouts.includes(opening) ? 'Technikausschnitt' : 'Öffnung'} · {opening.width} × {opening.height} mm</title></polygon>)}
+    {type.openings.map(opening => drawOpening(opening, false))}
+    {cutouts.map(opening => drawOpening(opening, true))}
   </svg>;
 }

@@ -5,7 +5,7 @@
  *     [--skip-build] [--runs 5] [--orbit-seconds 6] [--only bundle,attribution,packages,first-frame,orbit]
  *   node --import tsx scripts/measure-stage.ts compare before.json [after.json …]
  *
- * The browser part starts tests/helpers/browser-server.ts on port 4173 (shared with the e2e suite,
+ * The browser part starts tests/helpers/browser-server.ts on PLAYWRIGHT_PORT (4173 by default, shared with the e2e suite,
  * hence the lock) and instruments WebGL draw calls inside the element marked
  * data-testid="stage-view", so it measures whichever renderer the Raumsicht uses.
  */
@@ -19,13 +19,14 @@ import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { testAdministrator } from '../tests/helpers/database.js';
+import { parseWorkspaceLocation } from '../src/client/workspaceRoutes.js';
 import { layoutSchema, newBrace, newWall, type Layout } from '../src/shared/layout.js';
 import { layoutV1ToV2, type LayoutV1 } from '../src/shared/layoutMigrate.js';
 import { AUDIENCE_FLOOR_ID, newPlatform, newStair } from '../src/shared/levels.js';
 import { newPlaceholder } from '../src/shared/placeholders.js';
 import { STARTER_CONTEXT } from '../src/shared/parts/starter/index.js';
 
-const BASE_URL = 'http://127.0.0.1:4173';
+const BASE_URL = `http://127.0.0.1:${Number(process.env.PLAYWRIGHT_PORT ?? 4173)}`;
 const VIEWPORT = { width: 1280, height: 800 };
 const ALL_SECTIONS = ['bundle', 'attribution', 'packages', 'first-frame', 'orbit'] as const;
 type Section = typeof ALL_SECTIONS[number];
@@ -371,7 +372,7 @@ type ProbeState = { frames: [number, number][]; firstDraw: number | null; mark: 
 declare global { interface Window { __stageProbe: ProbeState } }
 
 async function startServer(): Promise<ChildProcess> {
-  if (await healthy()) throw new Error(`${BASE_URL} already answers. Another server holds port 4173; run under flock /tmp/stageharbour-e2e.lock.`);
+  if (await healthy()) throw new Error(`${BASE_URL} already answers. Set PLAYWRIGHT_PORT to an unused port.`);
   if (!existsSync('dist/web/index.html')) throw new Error('dist/web is missing; run npm run build first or omit --skip-build.');
   const server = spawn('node', ['--import', 'tsx', 'tests/helpers/browser-server.ts'], { stdio: ['ignore', 'inherit', 'inherit'] });
   const started = Date.now();
@@ -397,6 +398,7 @@ async function stopServer(server: ChildProcess) {
 
 async function signIn(page: Page) {
   await page.goto(`${BASE_URL}/`);
+  await page.getByRole('tab', { name: 'Passwort' }).click();
   await page.getByLabel('E-Mail-Adresse').fill(testAdministrator.email);
   await page.getByLabel('Passwort', { exact: true }).fill(testAdministrator.password);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
@@ -405,7 +407,7 @@ async function signIn(page: Page) {
 
 /** Creates a production through the UI and replaces its Bühnenbild layout through the API. */
 async function createScene(page: Page, names: { production: string; venue: string; scene: string }, size: { width: number; depth: number }, layout: Layout) {
-  await page.goto(`${BASE_URL}/#/produktionen`);
+  await page.goto(`${BASE_URL}/#/next/produktionen`);
   await page.getByRole('button', { name: 'Neue Produktion' }).click();
   await page.getByRole('textbox', { name: 'Produktion' }).fill(names.production);
   const venueSelect = page.getByLabel('Vorhandene Spielstätte');
@@ -416,8 +418,10 @@ async function createScene(page: Page, names: { production: string; venue: strin
   await page.getByRole('textbox', { name: 'Bühnenbild' }).fill(names.scene);
   await page.getByRole('button', { name: 'Produktion anlegen' }).click();
   await page.getByRole('heading', { name: names.scene }).waitFor({ timeout: 30_000 });
-  await page.waitForURL(/#\/szenen\//);
-  const sceneId = decodeURIComponent(new URL(page.url()).hash.replace('#/szenen/', ''));
+  const url = new URL(page.url());
+  const location = parseWorkspaceLocation(url.hash);
+  if (location?.section !== 'plans' || !('sceneId' in location) || !location.sceneId) throw new Error('Bühnenbild-ID fehlt im Arbeitsbereich.');
+  const sceneId = location.sceneId;
   const parsed = layoutSchema.parse(layout);
   const status = await page.evaluate(async ({ sceneId, layout }) => {
     const me = await (await fetch('/api/me')).json() as { workspace: { id: string } };
@@ -430,7 +434,7 @@ async function createScene(page: Page, names: { production: string; venue: strin
     return result;
   }, { sceneId, layout: parsed });
   if (status.status !== 200) throw new Error(`saving the measurement layout failed: ${status.status} ${status.body}`);
-  return sceneId;
+  return url.hash;
 }
 
 function emptyLayout(): LayoutV1 {
@@ -468,12 +472,12 @@ function denseLayout() {
   return { layout, objects: { chairs: placeholders.length, stageDeckPlatforms: platforms.length, walls: walls.length } };
 }
 
-async function openScene(context: BrowserContext, sceneId: string, sceneName: string) {
+async function openScene(context: BrowserContext, sceneHash: string, sceneName: string) {
   const page = await context.newPage();
   await page.addInitScript(PROBE_SCRIPT);
-  await page.goto(`${BASE_URL}/#/szenen/${encodeURIComponent(sceneId)}`);
+  await page.goto(`${BASE_URL}/${sceneHash}`);
   await page.getByRole('heading', { name: sceneName }).waitFor({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Raumansicht', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Raumsicht', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Grundriss', exact: true }).click();
   await page.locator('[data-testid="stage-view"]').waitFor({ state: 'detached' });
   return page;
@@ -482,8 +486,8 @@ async function openScene(context: BrowserContext, sceneId: string, sceneName: st
 /** Clicks Raumansicht and waits until the draw-call count per frame has stopped growing. */
 async function openStageAndSettle(page: Page): Promise<FirstFrameRun> {
   await page.evaluate(() => {
-    const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Raumansicht');
-    if (!button) throw new Error('Raumansicht button missing');
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === 'Raumsicht');
+    if (!button) throw new Error('Raumsicht button missing');
     window.__stageProbe.frames.length = 0;
     window.__stageProbe.firstDraw = null;
     window.__stageProbe.mark = performance.now();
@@ -581,11 +585,11 @@ async function measureBrowser(sections: Set<Section>, runs: number, orbitSeconds
     if (sections.has('first-frame')) {
       const layout = smallLayout();
       const names = { production: 'Messprobe', venue: 'Messbühne', scene: 'Erstes Bild' };
-      const sceneId = await createScene(page, names, { width: 8000, depth: 6000 }, layout);
+      const sceneHash = await createScene(page, names, { width: 8000, depth: 6000 }, layout);
       const measured: FirstFrameRun[] = [];
       for (let index = 0; index < runs; index++) {
         const context = await browser.newContext({ viewport: VIEWPORT, storageState });
-        const runPage = await openScene(context, sceneId, names.scene);
+        const runPage = await openScene(context, sceneHash, names.scene);
         measured.push(await openStageAndSettle(runPage));
         console.log(`[measure] first frame run ${index + 1}: ${round(measured.at(-1)!.firstDrawMs)} ms (settled ${round(measured.at(-1)!.settledMs)} ms)`);
         await context.close();
@@ -601,9 +605,9 @@ async function measureBrowser(sections: Set<Section>, runs: number, orbitSeconds
     if (sections.has('orbit')) {
       const { layout, objects } = denseLayout();
       const names = { production: 'Dichteprobe', venue: 'Große Halle', scene: 'Volles Haus' };
-      const sceneId = await createScene(page, names, { width: 20000, depth: 16000 }, layout);
+      const sceneHash = await createScene(page, names, { width: 20000, depth: 16000 }, layout);
       const context = await browser.newContext({ viewport: VIEWPORT, storageState });
-      const runPage = await openScene(context, sceneId, names.scene);
+      const runPage = await openScene(context, sceneHash, names.scene);
       const opened = await openStageAndSettle(runPage);
       const measured = await orbit(runPage, orbitSeconds);
       console.log(`[measure] dense orbit: median ${measured.frameTimeMs.median} ms, p95 ${measured.frameTimeMs.p95} ms over ${measured.frames} frames`);

@@ -1,3 +1,5 @@
+import { ToolIcon } from '../../editor/ToolIcon.js';
+import { useLocale } from '../../i18n.js';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { PIE_INNER_RADIUS, PIE_ITEM_EXTENT, PIE_RING_RADIUS, pieSectorAt, pieWedgeCenter } from './pieMenu.js';
 import {
@@ -28,6 +30,8 @@ export function ToolPieMenu({ hostRef, tool, readOnly, onTool }: {
   readOnly: boolean;
   onTool: (tool: ModelToolId) => void;
 }) {
+  const { language, t } = useLocale();
+  const translation = language === "en" ? 0 : 1;
   const menuId = useId();
   const [open, setOpen] = useState<PieOpen | undefined>();
   const openRef = useRef(open);
@@ -137,7 +141,7 @@ export function ToolPieMenu({ hostRef, tool, readOnly, onTool }: {
     data-testid="designer-tool-pie"
     id={menuId}
     role="menu"
-    aria-label="Werkzeuge"
+    aria-label={t("Tools", "Werkzeuge")}
     style={{ left: open.x, top: open.y, width: size, height: size, marginLeft: -size / 2, marginTop: -size / 2 }}
   >
     <div className="model-tool-pie-hub" aria-hidden="true" style={{ width: PIE_INNER_RADIUS * 2, height: PIE_INNER_RADIUS * 2 }}>
@@ -154,7 +158,7 @@ export function ToolPieMenu({ hostRef, tool, readOnly, onTool }: {
         className={`model-tool-pie-item${active ? ' active' : ''}${hot ? ' hot' : ''}`}
         data-testid={`designer-pie-${item.id}`}
         style={{ transform: `translate(${x}px, ${y}px) translate(-50%, -50%)` }}
-        title={`${item.label} (${item.keyLabel})`}
+        title={`${item.label[translation]} (${item.keyLabel[translation]})`}
         aria-keyshortcuts={item.key === ' ' ? 'Space' : item.key.toUpperCase()}
         onClick={event => {
           event.stopPropagation();
@@ -163,8 +167,8 @@ export function ToolPieMenu({ hostRef, tool, readOnly, onTool }: {
         }}
         onPointerEnter={() => setOpen(current => current && { ...current, highlight: index })}
       >
-        <span className="model-tool-pie-icon" aria-hidden="true">{MODEL_TOOL_ICONS[item.id]}</span>
-        <span className="model-tool-pie-name">{PIE_TOOL_LABELS[item.id] ?? item.label}</span>
+        <span className="model-tool-pie-icon" aria-hidden="true"><ToolIcon name={MODEL_TOOL_ICONS[item.id]} /></span>
+        <span className="model-tool-pie-name">{(PIE_TOOL_LABELS[item.id] ?? item.label)[translation]}</span>
       </button>;
     })}
   </div>;

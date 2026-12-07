@@ -66,10 +66,10 @@ test('placement is exclusive and Escape returns to selection without writing', a
   const wall = page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
   const box = page.getByRole('button', { name: 'Kiste einsetzen', exact: true });
   await wall.click();
-  await expect(page.locator('.plan-placement-hint')).toContainText('Wandelement');
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toContainText('Wandelement');
   await box.click();
-  await expect(page.locator('.plan-placement-hint')).toContainText('Kiste');
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toContainText('Kiste');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.plan-placement-hint')).toHaveCount(0);
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toHaveCount(0);
   await expect(page.locator('[data-testid^="object-"]')).toHaveCount(0);
 });

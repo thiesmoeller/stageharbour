@@ -1,0 +1,129 @@
+{
+  "default-1440x900": {
+    "width": 1440,
+    "height": 900,
+    "drawablePx": 1002542,
+    "share": 0.7735663529384283,
+    "chromePx": 108,
+    "panes": [
+      {
+        "width": 1294,
+        "height": 782
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "normal-1920x1080": {
+    "width": 1920,
+    "height": 1080,
+    "drawablePx": 1388842,
+    "share": 0.6697733378704683,
+    "chromePx": 108,
+    "panes": [
+      {
+        "width": 1454,
+        "height": 962
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "normal-1440x900": {
+    "width": 1440,
+    "height": 900,
+    "drawablePx": 752302,
+    "share": 0.580479933185342,
+    "chromePx": 108,
+    "panes": [
+      {
+        "width": 974,
+        "height": 782
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "normal-1280x800": {
+    "width": 1280,
+    "height": 800,
+    "drawablePx": 546082,
+    "share": 0.5332831966876984,
+    "chromePx": 108,
+    "panes": [
+      {
+        "width": 814,
+        "height": 682
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "normal-1024x768": {
+    "width": 1024,
+    "height": 768,
+    "drawablePx": 361873,
+    "share": 0.46014594193547964,
+    "chromePx": 108,
+    "panes": [
+      {
+        "width": 878,
+        "height": 650
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "split-1440x900": {
+    "width": 1440,
+    "height": 900,
+    "drawablePx": 717308,
+    "share": 0.5534787215244623,
+    "chromePx": 108,
+    "panes": [
+      {
+        "width": 534.25,
+        "height": 782
+      },
+      {
+        "width": 436.75,
+        "height": 782
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "split-1920x1080": {
+    "width": 1920,
+    "height": 1080,
+    "drawablePx": 1357939,
+    "share": 0.6548702707408387,
+    "chromePx": 108,
+    "panes": [
+      {
+        "width": 798.25,
+        "height": 962
+      },
+      {
+        "width": 652.75,
+        "height": 962
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  }
+}

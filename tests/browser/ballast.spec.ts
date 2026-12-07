@@ -10,7 +10,7 @@ test('ballast stock and generic brace choices persist', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1100 });
   await signInToPlans(page);
   const navigation = page.getByRole('navigation', { name: 'Arbeitsbereiche' });
-  await navigation.getByRole('button', { name: /Bestand/ }).click();
+  await navigation.getByRole('link', { name: /^Bestand$/ }).click();
   await page.getByTestId('bestand-tab-ballast').click();
   await page.getByRole('button', { name: 'Bestand bearbeiten', exact: true }).click();
   await page.getByLabel('Gehwegplatten · 400 × 400 × 50 mm').fill('1');
@@ -18,7 +18,7 @@ test('ballast stock and generic brace choices persist', async ({ page }) => {
   const savedStock = page.waitForResponse(response => response.url().endsWith('/inventory/ballast') && response.request().method() === 'PUT');
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   expect((await savedStock).ok()).toBe(true);
-  await navigation.getByRole('button', { name: /Produktionen/ }).click();
+  await navigation.getByRole('link', { name: 'Produktionen', exact: true }).click();
   await createProduction(page, { productionName: 'Beschwerungsprobe', venueName: 'Beschwerungssaal', sceneName: 'Ballastszene' });
   await placeNamedObjectAt(page, 'Stütze hinzufügen');
   await page.getByLabel('Betonplatten', { exact: true }).selectOption('2');

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { hashPassword } from 'better-auth/crypto';
-import { testAdministrator, testDatabase, testEditor } from './database.js';
+import { testAdministrator, testDatabase, testEditor, testViewer } from './database.js';
 import { mailboxPath } from './mailbox.js';
 import { bootstrapAdministrator } from '../../src/server/identity/bootstrap.js';
 import { createAuth } from '../../src/server/identity/auth.js';
@@ -56,13 +56,17 @@ const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 const origin = `http://127.0.0.1:${port}`;
 const fixture = await testDatabase(origin, { FEEDBACK_TO_EMAIL: 'maintainer@example.test' });
 await bootstrapAdministrator(fixture.db, fixture.config, testAdministrator);
-const editorId = randomUUID();
-await fixture.db.insert(user).values({ id: editorId, name: testEditor.name, email: testEditor.email });
-await fixture.db.insert(account).values({ id: randomUUID(), userId: editorId, accountId: editorId, providerId: 'credential', password: await hashPassword(testEditor.password) });
-await fixture.db.insert(membership).values({ workspaceId: fixture.config.WORKSPACE_ID, userId: editorId, role: 'editor' });
+for (const [member, role] of [[testEditor, 'editor'], [testViewer, 'viewer']] as const) {
+  const id = randomUUID();
+  await fixture.db.insert(user).values({ id, name: member.name, email: member.email });
+  await fixture.db.insert(account).values({
+    id: randomUUID(), userId: id, accountId: id, providerId: 'credential', password: await hashPassword(member.password),
+  });
+  await fixture.db.insert(membership).values({ workspaceId: fixture.config.WORKSPACE_ID, userId: id, role });
+}
 const app = await createApp(fixture.db, fixture.config, {
   // Browser journeys share an IP. Rate-limit enforcement has its own integration tests.
-  staticRoot: resolve('dist/web'),
+  staticRoot: resolve(process.env.PLAYWRIGHT_STATIC_ROOT ?? 'dist/web'),
   surfaceCatalog,
   modelCatalog,
   mail: {

@@ -1,18 +1,41 @@
-import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
-import { MOUSE, OrthographicCamera as ThreeOrthographicCamera, PerspectiveCamera as ThreePerspectiveCamera, type Camera, type Mesh, type Scene } from 'three';
+import { getConsoleFunction, MOUSE, OrthographicCamera as ThreeOrthographicCamera, PerspectiveCamera as ThreePerspectiveCamera, setConsoleFunction, type Camera, type Mesh, type Scene } from 'three';
 import {
   DEFAULT_STAGE_BOUNDS, adaptiveClipPlanes, boundsCenter, boundsSize, isUsableBounds, resolveStageCamera, vector,
-  type StageBounds, type StageCameraConfig, type Viewport,
+  type StageBounds, type StageCameraConfig, type Vec3, type Viewport,
 } from './cameraFraming.js';
 import { DEFAULT_LIGHT_THEME_ID, lightTheme, type LightTheme, type LightThemeId } from './lightThemes.js';
 import { applyStageAppearance, applyStageRendererSettings, createStageRenderer, pixelRatioRange, shadowMapConfig, type StageQuality, type StageRenderer } from './renderer.js';
 import { stageTextures } from './stageAssets.js';
 import { StageLights } from './StageLights.js';
 
+if (import.meta.env.DEV) {
+  // React Three Fiber 9 still constructs Clock for each Canvas. Remove this filter
+  // when the renderer migrates to Timer (pmndrs/react-three-fiber#3741).
+  const previous = getConsoleFunction();
+  setConsoleFunction((level, message, ...params) => {
+    if (level === 'warn' && message === 'THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.') return;
+    if (previous) previous(level, message, ...params);
+    else console[level](message, ...params);
+  });
+}
+
 /** A camera, or a function of the canvas size in CSS pixels (re-applied when the size changes). */
 export type StageCameraInput = StageCameraConfig | ((viewport: Viewport) => StageCameraConfig);
+
+export type StageCameraPose = {
+  projection: 'orthographic' | 'perspective';
+  position: Vec3;
+  target: Vec3;
+  zoomFactor: number;
+};
+
+export type StageCameraMemory = {
+  read(): StageCameraPose | undefined;
+  write(pose: StageCameraPose): void;
+};
 
 export type StageControlsConfig = {
   /** `editor`: left button free for selection, middle orbits, right pans. `preview`: left orbits. */
@@ -47,6 +70,7 @@ export type StageCanvasProps = {
   camera?: StageCameraInput;
   /** Change it to put the camera back on `camera` after the user moved it (a "fit" button). */
   cameraRevision?: number;
+  cameraMemory?: StageCameraMemory;
   controls?: StageControlsConfig | false;
   /** Theme lights. Callers that bring their own lighting rig pass false. */
   lights?: boolean;
@@ -78,7 +102,7 @@ export function useStageCanvas() {
 const DEFAULT_CAMERA: StageCameraConfig = { mode: 'frame' };
 
 export function StageCanvas({
-  children, theme = DEFAULT_LIGHT_THEME_ID, quality = 'enhanced', bounds, camera = DEFAULT_CAMERA, cameraRevision = 0, controls = {},
+  children, theme = DEFAULT_LIGHT_THEME_ID, quality = 'enhanced', bounds, camera = DEFAULT_CAMERA, cameraRevision = 0, cameraMemory, controls = {},
   lights = true, ground = 'none', onPointerMissed, frameloop = 'demand', preserveDrawingBuffer = false, ref, ...rest
 }: StageCanvasProps) {
   const spec = lightTheme(theme);
@@ -93,7 +117,7 @@ export function StageCanvas({
       <StageHandle handleRef={ref} />
       <RendererAppearance theme={spec} quality={quality} />
       <TextureArrivals />
-      <StageCameraRig input={camera} revision={cameraRevision} bounds={stableBounds} controls={controls} />
+      <StageCameraRig input={camera} revision={cameraRevision} memory={cameraMemory} bounds={stableBounds} controls={controls} />
       {lights && <StageLights theme={spec} quality={quality} bounds={stableBounds} shadowGroundY={ground !== 'none' ? groundBounds.min[1] : undefined} />}
       {ground !== 'none' && <StageGround mode={ground} theme={spec} bounds={groundBounds} />}
       {children}
@@ -157,7 +181,9 @@ const MOUSE_BUTTONS = {
   preview: { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN },
 } as const;
 
-function StageCameraRig({ input, revision, bounds, controls }: { input: StageCameraInput; revision: number; bounds?: StageBounds; controls: StageControlsConfig | false }) {
+function StageCameraRig({ input, revision, memory, bounds, controls }: {
+  input: StageCameraInput; revision: number; memory?: StageCameraMemory; bounds?: StageBounds; controls: StageControlsConfig | false;
+}) {
   const width = useThree(state => state.size.width);
   const height = useThree(state => state.size.height);
   const camera = useThree(state => state.camera);
@@ -165,43 +191,63 @@ function StageCameraRig({ input, revision, bounds, controls }: { input: StageCam
   const invalidate = useThree(state => state.invalidate);
   const look = resolveStageCamera(typeof input === 'function' ? input({ width, height }) : input, { width, height }, bounds);
   const lookKey = JSON.stringify(look);
+  const retentionReady = !!memory && width > 0 && height > 0;
+  const applied = useRef<{ memory: StageCameraMemory; revision: number }>(undefined);
   const buttons = controls ? controls.buttons ?? 'editor' : undefined;
   useLayoutEffect(() => {
+    const orthographic = camera instanceof ThreeOrthographicCamera;
+    const matchesProjection = look.projection === 'orthographic' ? orthographic : camera instanceof ThreePerspectiveCamera;
+    const canRemember = !!(retentionReady && active && matchesProjection);
+    const previous = applied.current;
+    const reset = previous?.memory === memory && previous?.revision !== revision;
+    const saved = canRemember && !reset ? memory?.read() : undefined;
+    const pose = saved?.projection === look.projection ? saved : undefined;
+    const position = pose?.position ?? look.position;
+    const target = pose?.target ?? look.target;
     camera.up.set(...look.up);
-    camera.position.set(...look.position);
-    camera.lookAt(...look.target);
+    camera.position.set(...position);
+    camera.lookAt(...target);
     if (camera instanceof ThreeOrthographicCamera || camera instanceof ThreePerspectiveCamera) {
       camera.near = look.near;
       camera.far = look.far;
-      if (camera instanceof ThreeOrthographicCamera) camera.zoom = look.zoom;
+      if (camera instanceof ThreeOrthographicCamera) camera.zoom = look.zoom * (pose?.zoomFactor ?? 1);
       else camera.fov = look.fov;
       camera.updateProjectionMatrix();
     }
     if (active) {
-      active.target.set(...look.target);
+      active.target.set(...target);
       active.update();
     }
     invalidate();
-  }, [lookKey, revision, camera, active, invalidate]);
-  useLayoutEffect(() => {
-    if (!active || !buttons) return;
-    Object.assign(active.mouseButtons, MOUSE_BUTTONS[buttons]);
-  }, [active, buttons]);
-  useEffect(() => {
     if (!active) return;
+
     const onChange = () => {
       if (!(camera instanceof ThreeOrthographicCamera || camera instanceof ThreePerspectiveCamera)) return;
-      const distance = camera.position.distanceTo(active.target);
-      const { near, far } = adaptiveClipPlanes(distance);
+      if (memory && canRemember) {
+        memory.write({
+          projection: look.projection, position: camera.position.toArray(),
+          target: [active.target.x, active.target.y, active.target.z],
+          zoomFactor: camera instanceof ThreeOrthographicCamera ? camera.zoom / look.zoom : 1,
+        });
+      }
+      const { near, far } = adaptiveClipPlanes(camera.position.distanceTo(active.target));
       if (camera.near === near && camera.far === far) return;
       camera.near = near;
       camera.far = far;
       camera.updateProjectionMatrix();
       invalidate();
     };
+    if (memory && canRemember) {
+      applied.current = { memory, revision };
+      onChange();
+    }
     active.addEventListener('change', onChange);
     return () => active.removeEventListener('change', onChange);
-  }, [active, camera, invalidate]);
+  }, [lookKey, revision, memory, camera, active, retentionReady, invalidate]);
+  useLayoutEffect(() => {
+    if (!active || !buttons) return;
+    Object.assign(active.mouseButtons, MOUSE_BUTTONS[buttons]);
+  }, [active, buttons]);
   return <>
     {look.projection === 'orthographic'
       ? <OrthographicCamera makeDefault position={vector(look.position)} up={vector(look.up)} zoom={look.zoom} near={look.near} far={look.far} />

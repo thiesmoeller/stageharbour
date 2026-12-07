@@ -4,6 +4,7 @@ import type { Handle } from '../../shared/parts/handles.js';
 import { hasErrors, type PartIssue } from '../../shared/parts/issues.js';
 import type { PartSummary } from '../../shared/parts/catalog.js';
 import type { ResolvedPart } from '../../shared/parts/resolve.js';
+import { useLocale } from '../i18n.js';
 import { AttributesPanel } from './AttributesPanel.js';
 import { BodyList } from './BodyList.js';
 import { CutListPanel, IssueList } from './CutListPanel.js';
@@ -12,12 +13,12 @@ import { PartViewsSvg } from './PartViewsSvg.js';
 import { selectionOfIssue, type DesignerSelection } from './draft.js';
 
 export const INSPECTOR_TABS = [
-  { id: 'options', label: 'Optionen' },
-  { id: 'attributes', label: 'Attribute' },
-  { id: 'outline', label: 'Gliederung' },
-  { id: 'views', label: 'Ansichten' },
-  { id: 'cutlist', label: 'Zuschnitt' },
-  { id: 'issues', label: 'Prüfung' },
+  { id: 'options', english: 'Options', german: 'Optionen' },
+  { id: 'attributes', english: 'Attributes', german: 'Attribute' },
+  { id: 'outline', english: 'Outline', german: 'Gliederung' },
+  { id: 'views', english: 'Views', german: 'Ansichten' },
+  { id: 'cutlist', english: 'Cut list', german: 'Zuschnitt' },
+  { id: 'issues', english: 'Review', german: 'Prüfung' },
 ] as const;
 export type InspectorTab = (typeof INSPECTOR_TABS)[number]['id'];
 
@@ -56,6 +57,7 @@ export type PartEditorProps = {
  */
 export function PartEditor(props: PartEditorProps) {
   const { tab, onTab, definition, onChange, resolved, issues, materials, disabled, selection, onSelect } = props;
+  const { t } = useLocale();
   const id = useId();
   const errorCount = issues.filter(item => item.severity === 'error').length;
   const panel = (name: InspectorTab, children: ReactNode, testId?: string) =>
@@ -63,7 +65,7 @@ export function PartEditor(props: PartEditorProps) {
       {children}
     </div>;
   return <div className="designer-inspector" data-testid="designer-inspector">
-    <div role="tablist" aria-label="Bauteil bearbeiten" className="inspector-tabs">
+    <div role="tablist" aria-label={t("Edit part", "Bauteil bearbeiten")} className="inspector-tabs">
       {INSPECTOR_TABS.map(item => <button key={item.id} type="button" role="tab" id={`${id}-${item.id}-tab`} aria-controls={`${id}-${item.id}`}
         aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} data-testid={`designer-tab-${item.id}`}
         className={tab === item.id ? 'inspector-tab active' : 'inspector-tab'} onClick={() => onTab(item.id)}
@@ -76,7 +78,7 @@ export function PartEditor(props: PartEditorProps) {
           onTab(next);
           document.getElementById(`${id}-${next}-tab`)?.focus();
         }}>
-        {item.label}{item.id === 'issues' && errorCount > 0 && <span className="tab-badge" aria-label={`${errorCount} Fehler`}>{errorCount}</span>}
+        {t(item.english, item.german)}{item.id === 'issues' && errorCount > 0 && <span className="tab-badge" aria-label={t(`${errorCount} ${errorCount === 1 ? "error" : "errors"}`, `${errorCount} Fehler`)}>{errorCount}</span>}
       </button>)}
     </div>
     {panel('options', <OptionsPanel definition={definition} onChange={onChange} issues={issues} disabled={disabled}
@@ -94,7 +96,7 @@ export function PartEditor(props: PartEditorProps) {
     {panel('views', <PartViewsSvg resolved={resolved} materials={materials} selection={selection} onSelect={onSelect} />, 'designer-section-views')}
     {panel('cutlist', <CutListPanel resolved={resolved} materials={materials} />, 'designer-section-cutlist')}
     {panel('issues', <>
-      {!hasErrors(issues) && !issues.length && <p className="muted">Keine Hinweise.</p>}
+      {!hasErrors(issues) && !issues.length && <p className="muted">{t("No warnings.", "Keine Hinweise.")}</p>}
       <IssueList issues={issues} onSelect={index => {
         const target = issues[index] && selectionOfIssue(issues[index], definition);
         if (target) onSelect(target);

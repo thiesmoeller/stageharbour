@@ -73,13 +73,17 @@ export const lightingFixtureSchema = z.strictObject({
 
 export type LightingFixture = z.infer<typeof lightingFixtureSchema>;
 
+export function trussHangKey(trussId: string, hangPointId: string): string {
+  return `${trussId}:${hangPointId}`;
+}
+
 export const hangPlanSchema = z.strictObject({
   fixtures: z.array(lightingFixtureSchema).max(500).default([]),
 }).refine(
   plan => new Set(plan.fixtures.map(item => item.id)).size === plan.fixtures.length,
   'Lighting fixture IDs must be unique',
 ).refine(
-  plan => new Set(plan.fixtures.map(item => item.hangPointId)).size === plan.fixtures.length,
+  plan => new Set(plan.fixtures.map(item => trussHangKey(item.trussId, item.hangPointId))).size === plan.fixtures.length,
   'Each hang point may hold at most one lighting fixture',
 );
 

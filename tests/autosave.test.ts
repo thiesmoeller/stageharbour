@@ -22,6 +22,7 @@ test('a late save response cannot clear lease loss or restart saving', async () 
   await waitFor(saver, 'saving');
   saver.queue(empty);
   saver.markConflict('lease');
+  assert.equal(saver.getSnapshot().dirty, true, 'undo still needs saving if the in-flight write succeeds');
   finish(1);
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(saver.getSnapshot().status, 'conflict');
@@ -39,6 +40,8 @@ function waitFor(saver: Autosave, status: SaveState['status']) {
 test('in-flight saves serialize later edits and undo, with the acknowledged revision', async () => {
   const calls: { layout: Layout; revision: number; resolve: (revision: number) => void }[] = [];
   const saver = new Autosave(empty, 7, (layout, revision) => new Promise(resolve => calls.push({ layout, revision, resolve })), 0);
+  const states: SaveState[] = [];
+  saver.subscribe(() => states.push(saver.getSnapshot()));
   saver.queue(placed);
   await waitFor(saver, 'saving');
   saver.queue(empty); // Undo while the creation is being persisted.
@@ -52,6 +55,7 @@ test('in-flight saves serialize later edits and undo, with the acknowledged revi
   calls[1]!.resolve(9);
   await waitFor(saver, 'saved');
   assert.equal(saver.getSnapshot().dirty, false);
+  assert.ok(states.every(state => state.status !== 'saved' || !state.dirty));
   saver.dispose();
 });
 test('failed saves retain the latest draft and retry; conflicts never automatically overwrite', async () => {
@@ -89,6 +93,26 @@ test('adopting a saved venue apply replaces the draft without queueing another s
   assert.equal(saver.getSnapshot().revision, 6);
   saver.dispose();
 });
+test('a late save cannot change an adopted revision or replace the active save', async () => {
+  const saves: { revision: number; complete: (revision: number) => void }[] = [];
+  const saver = new Autosave(empty, 4, (_layout, revision) => new Promise(complete => saves.push({ revision, complete })), 0);
+  saver.queue(placed);
+  await waitFor(saver, 'saving');
+  saver.adopt(placed, 6);
+  saver.queue(empty);
+  await waitFor(saver, 'saving');
+  assert.deepEqual(saves.map(save => save.revision), [4, 6]);
+  saves[0]!.complete(5);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(saver.getSnapshot().revision, 6);
+  assert.equal(saver.getSnapshot().status, 'saving');
+  saver.saveNow();
+  assert.equal(saves.length, 2);
+  saves[1]!.complete(7);
+  await waitFor(saver, 'saved');
+  assert.equal(saver.getSnapshot().revision, 7);
+  saver.dispose();
+});
 test('acknowledgeRevision bumps revision for the next flush without clearing dirty edits', async () => {
   const calls: { layout: Layout; revision: number; resolve: (revision: number) => void }[] = [];
   const saver = new Autosave(empty, 0, (layout, revision) => new Promise(resolve => calls.push({ layout, revision, resolve })), 50);
@@ -108,5 +132,39 @@ test('acknowledgeRevision bumps revision for the next flush without clearing dir
   await waitFor(saver, 'saved');
   assert.equal(saver.getSnapshot().revision, 2);
   assert.equal(saver.getSnapshot().dirty, false);
+  saver.dispose();
+});
+
+test('closing a document drops queued drafts after an in-flight save', async () => {
+  let complete!: (revision: number) => void;
+  let requests = 0;
+  const saver = new Autosave(empty, 0, () => {
+    requests++;
+    return new Promise(resolve => { complete = resolve; });
+  }, 0);
+  saver.queue(placed);
+  await waitFor(saver, 'saving');
+  saver.queue(empty);
+  saver.dispose();
+  complete(1);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(requests, 1);
+});
+
+test('manual save after a lost response verifies the revision even when undo matches the old snapshot', async () => {
+  let attempts = 0;
+  const saver = new Autosave(empty, 4, async (_layout, revision) => {
+    attempts++;
+    assert.equal(revision, 4);
+    if (attempts === 1) throw new Error('response lost after server commit');
+    throw new SaveConflict();
+  }, 0);
+  saver.queue(placed);
+  await waitFor(saver, 'failed');
+  saver.queue(empty);
+  saver.saveNow();
+  assert.equal(attempts, 2);
+  await waitFor(saver, 'conflict');
+  assert.equal(saver.getSnapshot().dirty, true);
   saver.dispose();
 });

@@ -15,7 +15,7 @@ test('a Poly Haven GLB can be placed on the scene and on the venue', async ({ pa
   await expect(library.getByText('Modell im Arbeitsbereich gespeichert.')).toBeVisible();
   await library.getByRole('button', { name: 'Setzen', exact: true }).last().click();
   await library.getByRole('button', { name: 'Maße übernehmen' }).click();
-  await expect(page.locator('.plan-placement-hint')).toContainText('Kiste');
+  await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toContainText('Kiste');
 
   const screen = await page.locator('.plan-canvas > svg').evaluate(svg => {
     const ctm = (svg as SVGSVGElement).getScreenCTM();
@@ -38,7 +38,7 @@ test('a Poly Haven GLB can be placed on the scene and on the venue', async ({ pa
   await venueLibrary.getByRole('button', { name: 'Maße übernehmen' }).click();
   const venuePlan = page.getByRole('img', { name: 'Umriss der Spielstätte' });
   await venuePlan.click({ position: { x: 180, y: 140 } });
-  await expect(page.locator('[data-testid^="placeholder-"]')).toHaveCount(1);
+  await expect(venuePlan.locator('[data-testid^="placeholder-"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Raumansicht', exact: true }).click();
-  await expect(page.locator('.stage-view canvas')).toBeVisible();
+  await expect(page.locator('.venue-editor .stage-view canvas')).toBeVisible();
 });

@@ -1023,48 +1023,44 @@ export function pushPullRegion(source: GeometryDocument, regionId: GeometryId, d
     return { ok: true, document: doc, kind: 'through' };
   }
 
-  if (intoSolid) {
-    // Blind recess: bottom face + side walls.
-    const regionPoints = loopPositions(doc, region.outer);
-    const bottomPoints = regionPoints.map(p => add(p, scale(host.normal, depth)));
-    const bottomLoop = loopFromPoints(doc, bottomPoints);
-    if (!bottomLoop) return fail('Tasche fehlgeschlagen.');
-    const bottomId = allocId(doc);
+  // The host surrounds the region. Close the translated loop and connect it to the host
+  // with walls, for either a recessed floor or a raised cap.
+  const regionPoints = loopPositions(doc, region.outer);
+  if (dot(polygonNormal(regionPoints), host.normal) < 0) regionPoints.reverse();
+  const capPoints = regionPoints.map(p => add(p, scale(host.normal, depth)));
+  const capLoop = loopFromPoints(doc, capPoints);
+  if (!capLoop) return fail('Der Bereich konnte nicht geformt werden.');
+  const capId = allocId(doc);
+  doc.faces.push({
+    id: capId,
+    outer: capLoop,
+    holes: [],
+    normal: { ...host.normal },
+    origin: { ...capPoints[0]! },
+    role: 'face',
+  });
+  body.faceIds.push(capId);
+  for (let i = 0; i < regionPoints.length; i++) {
+    const next = (i + 1) % regionPoints.length;
+    const points = [regionPoints[i]!, regionPoints[next]!, capPoints[next]!, capPoints[i]!];
+    const wallLoop = loopFromPoints(doc, points);
+    if (!wallLoop) continue;
+    const wallId = allocId(doc);
     doc.faces.push({
-      id: bottomId,
-      outer: bottomLoop,
+      id: wallId,
+      outer: wallLoop,
       holes: [],
-      normal: scale(host.normal, -1),
-      origin: { ...bottomPoints[0]! },
+      normal: polygonNormal(points),
+      origin: { ...points[0]! },
       role: 'face',
     });
-    body.faceIds.push(bottomId);
-    for (let i = 0; i < regionPoints.length; i++) {
-      const a = regionPoints[i]!;
-      const b = regionPoints[(i + 1) % regionPoints.length]!;
-      const c = bottomPoints[(i + 1) % bottomPoints.length]!;
-      const d = bottomPoints[i]!;
-      const wallLoop = loopFromPoints(doc, [a, b, c, d]);
-      if (!wallLoop) continue;
-      const wallId = allocId(doc);
-      doc.faces.push({
-        id: wallId,
-        outer: wallLoop,
-        holes: [],
-        normal: polygonNormal([a, b, c, d]),
-        origin: { ...a },
-        role: 'face',
-      });
-      body.faceIds.push(wallId);
-    }
-    doc.faces = doc.faces.filter(f => f.id !== regionId);
-    syncBodyTopology(doc, body);
-    const check = documentValid(doc);
-    if (!check.ok) return fail(check.message);
-    return { ok: true, document: doc, kind: 'blind' };
+    body.faceIds.push(wallId);
   }
-
-  return fail('Herausziehen einer Region ist in dieser Scheibe noch nicht unterstützt.');
+  doc.faces = doc.faces.filter(f => f.id !== regionId);
+  syncBodyTopology(doc, body);
+  const check = documentValid(doc);
+  if (!check.ok) return fail(check.message);
+  return { ok: true, document: doc, kind: intoSolid ? 'blind' : 'extrude' };
 }
 
 /** Translate every vertex belonging to the given bodies (and refresh face planes). */

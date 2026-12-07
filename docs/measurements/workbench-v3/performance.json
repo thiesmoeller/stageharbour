@@ -1,0 +1,351 @@
+{
+  "label": "workbench-v3",
+  "measuredAt": "2026-12-05T14:25:15.875Z",
+  "git": {
+    "commit": "257facbacbab8d6e89b06a8f59a8e2789a826177",
+    "branch": "dev",
+    "dirty": true
+  },
+  "environment": {
+    "os": "Linux 7.3.6-2-default",
+    "cpuModel": "Intel(R) Core(TM) i7-14700K",
+    "cpuCount": 28,
+    "memoryGiB": 31.1,
+    "node": "v24.22.3",
+    "chromium": "156.0.8078.4",
+    "headless": true,
+    "viewport": "1280x800 @1x",
+    "webgl.webgl2": true,
+    "webgl.renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "webgl.vendor": "Google Inc. (Google)"
+  },
+  "firstFrame": {
+    "scene": "Messprobe: 8 × 6 m venue, 2 walls, 1 brace, 1 table, 1 stage-deck platform, 1 stair (stage-view.spec.ts object kinds)",
+    "objects": 6,
+    "runs": [
+      {
+        "firstDrawMs": 241,
+        "settledMs": 648,
+        "steadyDrawCalls": 20,
+        "chunkFiles": [
+          "RaumsichtCanvas-Bql9yFb2.js",
+          "pushPull-U1yT1Q4F.js",
+          "wallMeshGeometry-CQTTlD0W.js",
+          "geometry-B5RDX0fh.js"
+        ],
+        "chunkTransferBytes": 103882,
+        "chunkDecodedBytes": 103882
+      },
+      {
+        "firstDrawMs": 339.5,
+        "settledMs": 529.4,
+        "steadyDrawCalls": 20,
+        "chunkFiles": [
+          "RaumsichtCanvas-Bql9yFb2.js",
+          "pushPull-U1yT1Q4F.js",
+          "wallMeshGeometry-CQTTlD0W.js",
+          "geometry-B5RDX0fh.js"
+        ],
+        "chunkTransferBytes": 103882,
+        "chunkDecodedBytes": 103882
+      },
+      {
+        "firstDrawMs": 213.5,
+        "settledMs": 411.8,
+        "steadyDrawCalls": 20,
+        "chunkFiles": [
+          "RaumsichtCanvas-Bql9yFb2.js",
+          "pushPull-U1yT1Q4F.js",
+          "wallMeshGeometry-CQTTlD0W.js",
+          "geometry-B5RDX0fh.js"
+        ],
+        "chunkTransferBytes": 103882,
+        "chunkDecodedBytes": 103882
+      }
+    ],
+    "medianFirstDrawMs": 241,
+    "medianSettledMs": 529.4
+  },
+  "orbit": {
+    "scene": "Dichteprobe: 20 × 16 m venue, 250 chairs (schema maximum per Bühnenbild), 40 stage-deck platforms 2 × 1 m at 400 mm with legs, 10 walls",
+    "objects": {
+      "chairs": 250,
+      "stageDeckPlatforms": 40,
+      "walls": 10
+    },
+    "firstDrawMs": 234.5,
+    "settledMs": 331.4,
+    "seconds": 4.02,
+    "frames": 212,
+    "viewChanged": true,
+    "frameTimeMs": {
+      "median": 16.7,
+      "p95": 33.3,
+      "mean": 18.7,
+      "max": 33.5
+    },
+    "drawCallsPerFrame": {
+      "median": 421,
+      "max": 421
+    }
+  },
+  "bundle": {
+    "chunks": [
+      {
+        "file": "assets/pdf.worker.min-CjEcRF4W.mjs",
+        "name": "pdf.worker.min.mjs",
+        "kind": "other",
+        "bytes": 1264342,
+        "gzipBytes": 375247,
+        "initial": false
+      },
+      {
+        "file": "assets/index-DpI7C8t5.js",
+        "name": "index.js",
+        "kind": "js",
+        "bytes": 1066388,
+        "gzipBytes": 309910,
+        "initial": true
+      },
+      {
+        "file": "assets/draco_decoder-fzg4nYZr.js",
+        "name": "draco_decoder.js",
+        "kind": "js",
+        "bytes": 719410,
+        "gzipBytes": 149808,
+        "initial": false
+      },
+      {
+        "file": "assets/StageCanvas-CrEHwMC-.js",
+        "name": "StageCanvas.js",
+        "kind": "js",
+        "bytes": 689012,
+        "gzipBytes": 195080,
+        "initial": true
+      },
+      {
+        "file": "assets/basis_transcoder-VXdx5NbI.wasm",
+        "name": "basis_transcoder.wasm",
+        "kind": "other",
+        "bytes": 527333,
+        "gzipBytes": 244572,
+        "initial": false
+      },
+      {
+        "file": "assets/three.core-B2t1gFU9.js",
+        "name": "three.core.js",
+        "kind": "js",
+        "bytes": 483360,
+        "gzipBytes": 128545,
+        "initial": true
+      },
+      {
+        "file": "assets/SourceSans3-Regular-CgvQnV7E.ttf",
+        "name": "SourceSans3-Regular.ttf",
+        "kind": "other",
+        "bytes": 431196,
+        "gzipBytes": 202133,
+        "initial": false
+      },
+      {
+        "file": "assets/pdf-ULJPBbF3.js",
+        "name": "pdf.js",
+        "kind": "js",
+        "bytes": 430162,
+        "gzipBytes": 127837,
+        "initial": false
+      },
+      {
+        "file": "assets/SourceSans3-Bold-D6_5tO0y.ttf",
+        "name": "SourceSans3-Bold.ttf",
+        "kind": "other",
+        "bytes": 428176,
+        "gzipBytes": 202286,
+        "initial": false
+      },
+      {
+        "file": "assets/draco_decoder-C32yEggz.wasm",
+        "name": "draco_decoder.wasm",
+        "kind": "other",
+        "bytes": 285747,
+        "gzipBytes": 88504,
+        "initial": false
+      },
+      {
+        "file": "assets/Designer-u0WREwzk.js",
+        "name": "Designer.js",
+        "kind": "js",
+        "bytes": 243771,
+        "gzipBytes": 72001,
+        "initial": false
+      },
+      {
+        "file": "assets/draco_decoder-Z1_iN-Ht.wasm",
+        "name": "draco_decoder.wasm",
+        "kind": "other",
+        "bytes": 192420,
+        "gzipBytes": 63407,
+        "initial": false
+      },
+      {
+        "file": "assets/index-DrUz0poj.css",
+        "name": "index.css",
+        "kind": "css",
+        "bytes": 118352,
+        "gzipBytes": 22707,
+        "initial": true
+      },
+      {
+        "file": "assets/resolve-CmvSAxaB.js",
+        "name": "resolve.js",
+        "kind": "js",
+        "bytes": 112253,
+        "gzipBytes": 36889,
+        "initial": true
+      },
+      {
+        "file": "assets/RaumsichtCanvas-B9cFNM3J.js",
+        "name": "RaumsichtCanvas.js",
+        "kind": "js",
+        "bytes": 83905,
+        "gzipBytes": 25008,
+        "initial": false
+      },
+      {
+        "file": "assets/draco_wasm_wrapper-DxJM36Ib.js",
+        "name": "draco_wasm_wrapper.js",
+        "kind": "js",
+        "bytes": 58763,
+        "gzipBytes": 11842,
+        "initial": false
+      },
+      {
+        "file": "assets/draco_wasm_wrapper-fZCQGLGb.js",
+        "name": "draco_wasm_wrapper.js",
+        "kind": "js",
+        "bytes": 58456,
+        "gzipBytes": 11688,
+        "initial": false
+      },
+      {
+        "file": "assets/basis_transcoder-o4Hde_L7.js",
+        "name": "basis_transcoder.js",
+        "kind": "js",
+        "bytes": 57529,
+        "gzipBytes": 15081,
+        "initial": false
+      },
+      {
+        "file": "assets/materialLibrary-D3yDSKpR.js",
+        "name": "materialLibrary.js",
+        "kind": "js",
+        "bytes": 52880,
+        "gzipBytes": 6652,
+        "initial": true
+      },
+      {
+        "file": "assets/exchange-D5uMSUej.js",
+        "name": "exchange.js",
+        "kind": "js",
+        "bytes": 49587,
+        "gzipBytes": 15698,
+        "initial": false
+      },
+      {
+        "file": "assets/placeholders-BWwjqkPo.js",
+        "name": "placeholders.js",
+        "kind": "js",
+        "bytes": 33773,
+        "gzipBytes": 8325,
+        "initial": true
+      },
+      {
+        "file": "assets/Designer-b3AydRHZ.css",
+        "name": "Designer.css",
+        "kind": "css",
+        "bytes": 27005,
+        "gzipBytes": 5428,
+        "initial": false
+      },
+      {
+        "file": "assets/geometry-fd6dMlAt.js",
+        "name": "geometry.js",
+        "kind": "js",
+        "bytes": 6990,
+        "gzipBytes": 2950,
+        "initial": false
+      },
+      {
+        "file": "assets/pushPull-B23IK7VV.js",
+        "name": "pushPull.js",
+        "kind": "js",
+        "bytes": 6567,
+        "gzipBytes": 2115,
+        "initial": false
+      },
+      {
+        "file": "assets/wallMeshGeometry-CQTTlD0W.js",
+        "name": "wallMeshGeometry.js",
+        "kind": "js",
+        "bytes": 6420,
+        "gzipBytes": 2634,
+        "initial": false
+      },
+      {
+        "file": "assets/StageCanvasHarness-B4sBfY4j.js",
+        "name": "StageCanvasHarness.js",
+        "kind": "js",
+        "bytes": 3740,
+        "gzipBytes": 1654,
+        "initial": false
+      },
+      {
+        "file": "assets/catalogueThumbnail-BG1eROcN.js",
+        "name": "catalogueThumbnail.js",
+        "kind": "js",
+        "bytes": 1533,
+        "gzipBytes": 892,
+        "initial": false
+      },
+      {
+        "file": "assets/MaterialPicker-CzaeqAfj.js",
+        "name": "MaterialPicker.js",
+        "kind": "js",
+        "bytes": 750,
+        "gzipBytes": 461,
+        "initial": false
+      },
+      {
+        "file": "assets/pdf.worker.min--Ao2iAXA.js",
+        "name": "pdf.worker.min.js",
+        "kind": "js",
+        "bytes": 65,
+        "gzipBytes": 85,
+        "initial": false
+      }
+    ],
+    "totals": {
+      "files": 29,
+      "bytes": 7439885,
+      "gzipBytes": 2329439,
+      "jsBytes": 4165314,
+      "jsGzipBytes": 1125155,
+      "cssBytes": 145357,
+      "cssGzipBytes": 28135
+    },
+    "initial": {
+      "files": [
+        "assets/index-DpI7C8t5.js",
+        "assets/StageCanvas-CrEHwMC-.js",
+        "assets/three.core-B2t1gFU9.js",
+        "assets/index-DrUz0poj.css",
+        "assets/resolve-CmvSAxaB.js",
+        "assets/materialLibrary-D3yDSKpR.js",
+        "assets/placeholders-BWwjqkPo.js"
+      ],
+      "bytes": 2556018,
+      "gzipBytes": 708108
+    }
+  },
+  "bundleMeasuredAt": "2026-12-05T19:17:41.376Z"
+}

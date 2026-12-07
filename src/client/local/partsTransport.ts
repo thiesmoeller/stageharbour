@@ -3,7 +3,7 @@ import { ApiError } from '../api.js';
 import { workspaceParamsSchema } from '../../shared/contracts.js';
 import { can, type Capability } from '../../shared/permissions.js';
 import {
-  createPartSchema, createStockItemSchema, exportLibrarySchema, favouriteSchema, importLibrarySchema, includesArchived,
+  createPartSchema, createStockItemSchema, duplicatePartQuerySchema, exportLibrarySchema, favouriteSchema, importLibrarySchema, includesArchived,
   listPartsQuerySchema, materialParamsSchema, partIdParamsSchema, partRevisionParamsSchema, resolvePartsSchema, savePartSchema,
   setStockCountSchema, stockItemParamsSchema, updateStockItemSchema,
   type CatalogIssue, type PartDetail, type PartSummary, type ResolvedParts, type StockCount, type StockItem,
@@ -244,11 +244,12 @@ route('PUT', `${base}/parts/:partId/favourite`, async (context, params, request)
   }));
 });
 
-route('POST', `${base}/parts/:partId/duplicate`, async (context, params) => {
+route('POST', `${base}/parts/:partId/duplicate`, async (context, params, request) => {
   const { workspaceId, partId } = parse(partIdParamsSchema, params);
+  const { language } = parse(duplicatePartQuerySchema, Object.fromEntries(request.query));
   return created(await write(context, workspaceId, 'parts', (draft, now) => {
     const source = latestDefinition(draft.catalog, findPart(draft.catalog, partId));
-    const copy = planDuplicatePart(source, context.newId(), draft.catalog.parts.map(part => part.name));
+    const copy = planDuplicatePart(source, context.newId(), draft.catalog.parts.map(part => part.name), language);
     insertNewPart(draft, copy, now);
     return detailOf(draft.catalog, copy.id);
   }));

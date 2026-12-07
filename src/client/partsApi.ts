@@ -50,8 +50,8 @@ export async function setPartFavourite(workspaceId: string, partId: string, favo
   return partSummarySchema.parse(await request(`${parts(workspaceId)}/${partId}/favourite`, { favourite }, 'PUT'));
 }
 
-export async function duplicatePart(workspaceId: string, partId: string): Promise<PartDetail> {
-  return partDetailSchema.parse(await request(`${parts(workspaceId)}/${partId}/duplicate`, undefined, 'POST'));
+export async function duplicatePart(workspaceId: string, partId: string, language: 'en' | 'de'): Promise<PartDetail> {
+  return partDetailSchema.parse(await request(`${parts(workspaceId)}/${partId}/duplicate?language=${language}`, undefined, 'POST'));
 }
 
 /** Exact revisions in one call; refs the workspace does not hold come back as `missing`. */

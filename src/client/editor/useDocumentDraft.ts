@@ -1,16 +1,23 @@
 import { recordFeedbackActivity } from '../feedback/activity.js';
-import { useRef, useState, type SetStateAction } from 'react';
-import { execute, history, redo, undo } from '../../shared/history.js';
+import { useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
+import { canonicalJson } from '../../shared/parts/catalogPlans.js';
+import { execute, history, redo, undo, type History } from '../../shared/history.js';
 
 /** One draft/history per document; previews never enter undo or persistence. */
-export function useDocumentDraft<T>(initial: T) {
-  const [state, setState] = useState(() => history(initial));
+export function useDocumentDraft<T>(initial: T, retention?: { read: () => History<T> | undefined; write: (state: History<T>) => void }) {
+  const [state, setState] = useState(() => {
+    const remembered = retention?.read();
+    return remembered && canonicalJson(remembered.present) === canonicalJson(initial) ? { ...remembered, present: structuredClone(initial) } : history(initial);
+  });
   const current = useRef(state); current.current = state;
   const [preview, setPreview] = useState<T>();
   const previewRef = useRef<T | undefined>(undefined);
   const base = useRef<T | undefined>(undefined);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
   const savedValue = useRef(initial);
+  useLayoutEffect(() => {
+    if (retention && saved === JSON.stringify(state.present)) retention.write(state);
+  }, [retention, saved, state]);
   function commit(value: T) {
     if (base.current !== undefined) return;
     if (JSON.stringify(value) === JSON.stringify(current.current.present)) return;
