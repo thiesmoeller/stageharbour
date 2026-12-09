@@ -1,6 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { PDFDocument } from 'pdf-lib';
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { STARTER_PART_IDS } from '../../src/shared/parts/starter/index.js';
 import { LOCAL_SEED_IDS as seed } from '../../src/client/local/seed.js';
 import { expectInstallManifest } from '../helpers/installManifest.js';
@@ -413,7 +415,7 @@ test('scopes the production URL and saves a wall placement through the local ada
   await expect(page.getByTestId('plan-canvas')).toHaveCount(0);
 });
 
-test('provides local crew review and exposes no hosted PDF operation', async ({ page }) => {
+test('downloads a vector construction PDF from the static production workspace', async ({ page }) => {
   test.skip(baseline, 'Experimental workflow.');
   await page.setViewportSize({ width: 390, height: 740 });
   await page.goto(`${localUrl}#${v3}/pruefung`);
@@ -421,12 +423,58 @@ test('provides local crew review and exposes no hosted PDF operation', async ({ 
   await expect(page.getByRole('img', { name: 'Grundriss Bühnenbild 1 · Beispielsaal' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Bestandsbedarf' })).toBeVisible();
   await page.getByRole('link', { name: 'Dokumente', exact: true }).click();
-  await expect(page.getByText('Dokumentstudio und herausgegebene PDFs sind im lokalen Demo-Modus nicht verfügbar.')).toBeVisible();
+  await page.getByLabel('Papierformat').selectOption('A4');
+  await page.getByLabel('Maßstab').selectOption('25');
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 10_000 }),
+    page.getByRole('button', { name: 'PDF herunterladen' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+  const bytes = await readFile((await download.path())!);
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getPageCount()).toBeGreaterThan(1);
+  expect(pdf.getTitle()).toContain('Bühnenbild 1');
+  const { width, height } = pdf.getPage(0).getSize();
+  expect(Math.min(width, height)).toBeCloseTo(210 * 72 / 25.4);
+  expect(Math.max(width, height)).toBeCloseTo(297 * 72 / 25.4);
+  const parsing = getDocument({ data: new Uint8Array(bytes) });
+  try {
+    const parsed = await parsing.promise;
+    const plan = await parsed.getPage(1);
+    const content = await plan.getTextContent();
+    expect(content.items.map(item => 'str' in item ? item.str : '').join(' ')).toContain('1:25');
+    expect((await plan.getOperatorList()).fnArray).toContain(OPS.constructPath);
+  } finally {
+    await parsing.destroy();
+  }
   await expect(page.getByRole('button', { name: 'Konstruktionspaket gestalten' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Spielstättenanpassungen', exact: true }).click();
   await expect(page.getByText(/Für den Vergleich sind zwei Bühnenbilder erforderlich/)).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('link', { name: 'Dokumente', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+test('previews and downloads a custom construction PDF from the local document studio', async ({ page }) => {
+  test.skip(baseline, 'Requires the v3 build.');
+  const apiRequests: string[] = [];
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/')) apiRequests.push(pathname);
+  });
+  await page.goto(`${localUrl}#${scene}`);
+  await editorMenu(page, 'Datei').click();
+  await page.getByRole('button', { name: 'Ausgabe erstellen', exact: true }).click();
+  const studio = page.getByRole('dialog', { name: 'Dokument erstellen' });
+  await studio.getByLabel('Bezeichnung der Fassung').fill('Browserprobe');
+  await studio.getByRole('button', { name: 'Druckvorschau', exact: true }).click();
+  await expect(studio.getByTitle('PDF-Vorschau')).toHaveAttribute('src', /^blob:/);
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 10_000 }),
+    studio.getByRole('button', { name: 'PDF herunterladen', exact: true }).click(),
+  ]);
+  const pdf = await PDFDocument.load(await readFile((await download.path())!));
+  expect(pdf.getTitle()).toBe('Browserprobe');
+  expect(apiRequests).toEqual([]);
 });
 
 test.describe('crew review with touch input', () => {
@@ -464,7 +512,7 @@ test.describe('crew review with touch input', () => {
     await crew.getByRole('button', { name: /^Prüfung/ }).tap();
     await expect(crew.getByRole('heading', { name: 'Prüfung', exact: true })).toBeVisible();
     await crew.getByRole('button', { name: 'Dokumente', exact: true }).tap();
-    await expect(crew.getByText('Herausgegebene PDFs sind im lokalen Demo-Modus nicht verfügbar.')).toBeVisible();
+    await expect(crew.getByRole('button', { name: 'PDF herunterladen' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await crew.getByRole('link', { name: 'Bühnenbild bearbeiten' }).tap();
     await expect(page).toHaveURL(new RegExp(`#${scene}$`));

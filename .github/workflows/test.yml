@@ -68,6 +68,15 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run check:ci
+      - name: Browser-only workbench under a static preview path
+        env:
+          VITE_LOCAL_MODE: '1'
+          VITE_BASE: /preview/
+          WORKBENCH_LOCAL_BUILD: dist/web
+          WORKBENCH_STATIC_PREFIX: /preview
+        run: |
+          npm run build:local
+          npx playwright test tests/browser/workbench-v3.spec.ts
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:

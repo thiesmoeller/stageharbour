@@ -114,7 +114,7 @@ function LoadedReview({ workspaceId, data }: { workspaceId: string; data: readon
         <dl className="review-metadata">
           <dt>{t('Venue revision', 'Spielstättenfassung')}</dt><dd><code>{scene.venueVersionId}</code>{scene.venueUpdateAvailable && t(' · Update available', ' · Aktualisierung verfügbar')}</dd>
           <dt>{t('Stage layout revision', 'Bühnenbildrevision')}</dt><dd>{scene.revision}</dd>
-          {localCapabilities.pdf && <><dt>{t('Latest construction drawing', 'Letzter Konstruktionsplan')}</dt><dd>{issued
+          {localCapabilities.issuedDocuments && <><dt>{t('Latest construction drawing', 'Letzter Konstruktionsplan')}</dt><dd>{issued
             ? <a href={`/api/workspaces/${workspaceId}/scenes/${scene.id}/exports/${issued.id}/file`}>{issued.name}</a>
             : view.exports ? t('No issued revision', 'Keine herausgegebene Fassung') : t('Could not load revisions', 'Fassungen konnten nicht geladen werden')}</dd></>}
         </dl>

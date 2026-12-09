@@ -13,7 +13,7 @@ export async function loadSceneReview(workspaceId: string, summary: ProductionSc
   if (scene.productionId !== summary.productionId) throw new Error('Das Bühnenbild gehört zu einer anderen Produktion.');
   const [lists, exports] = await Promise.allSettled([
     request(`${base}/stock-demand`).then(value => buildListsSchema.parse(value)),
-    localCapabilities.pdf ? request(`${base}/exports`).then(value => exportListSchema.parse(value)) : Promise.resolve([]),
+    localCapabilities.issuedDocuments ? request(`${base}/exports`).then(value => exportListSchema.parse(value)) : Promise.resolve([]),
   ]);
   return { scene, lists: lists.status === 'fulfilled' ? lists.value : undefined,
     exports: exports.status === 'fulfilled' ? exports.value : undefined };

@@ -17,6 +17,7 @@ import { listStockCounts, listStockItems } from '../partsApi.js';
 import { useLayoutParts } from './useLayoutParts.js';
 import type { PaperSize } from '../../shared/tiling.js';
 import { request } from '../api.js';
+import { localCapabilities } from '../local/mode.js';
 import { askConfirm } from '../ConfirmDialog.js';
 import { DocumentSheet, DocumentSheetArtwork } from './DocumentSheet.js';
 import { useDocumentDraft } from './useDocumentDraft.js';
@@ -311,7 +312,12 @@ function DocumentStudio({ loaded, partIndex, workspaceId, productionId, seedScen
   }
   async function showProof() {
     setMode('proof'); setMobilePane('sheet');
-    if (!proofCurrent && valid && !freezeDisabled && !preview.busy) await preview.prepare(value, proofKey);
+    if (!proofCurrent && valid && !freezeDisabled && !preview.busy) {
+      await preview.prepare(value, proofKey, localCapabilities.local ? async () => {
+        const { renderLocalDocument } = await import('../local/constructionPdf.js');
+        return renderLocalDocument(value, scenes, { index: partIndex, stock: loaded.stock });
+      } : undefined);
+    }
   }
   async function exportPdf() {
     if (mode !== 'proof' || !proofCurrent) await showProof();
