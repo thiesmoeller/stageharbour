@@ -3,6 +3,7 @@ import {
   variantValues, type PartBody, type PartChild, type PartDefinition, type PartParameter,
 } from './definition.js';
 import { roundMm, uniqueElementKey } from './directEdit.js';
+import { extractGeometryBodies } from './modelGeometry/edit.js';
 import type { ResolvedPart } from './resolve.js';
 import { definitionFormulaSites } from './sites.js';
 
@@ -138,9 +139,39 @@ export function makeGroup(
   definition: PartDefinition, resolved: Pick<ResolvedPart, 'derived'>, keys: readonly string[], part: { id: string; name: string },
 ): GroupResult {
   const wanted = new Set(keys);
+  const movedGeomBodies = (definition.geometry?.bodies ?? []).filter(body => wanted.has(body.id));
   const movedBodies = definition.bodies.filter(body => wanted.has(body.key));
   const movedChildren = (definition.children ?? []).filter(child => wanted.has(child.key));
-  if (!movedBodies.length && !movedChildren.length) return { ok: false, message: 'Erst Körper oder Gruppen auswählen.' };
+  if (!movedGeomBodies.length && !movedBodies.length && !movedChildren.length) {
+    return { ok: false, message: 'Erst Körper oder Gruppen auswählen.' };
+  }
+  if (movedGeomBodies.length && !movedBodies.length && !movedChildren.length && definition.geometry) {
+    const split = extractGeometryBodies(definition.geometry, movedGeomBodies.map(b => b.id));
+    if (!split.ok) return { ok: false, message: split.message };
+    const childDefinition: PartDefinition = {
+      id: part.id,
+      revision: 1,
+      name: part.name,
+      category: definition.category,
+      parameters: [],
+      bodies: [],
+      geometry: split.extracted,
+      traits: { stock: 'none' },
+    };
+    const childKey = uniqueElementKey(definition, slug(part.name));
+    const placed: PartChild = {
+      key: childKey,
+      label: part.name,
+      group: childDefinition,
+      at: [roundMm(split.origin.x), roundMm(split.origin.y), roundMm(split.origin.z)],
+    };
+    const parent: PartDefinition = {
+      ...definition,
+      geometry: split.remaining,
+      children: [...(definition.children ?? []), placed],
+    };
+    return { ok: true, parent, child: childDefinition, childKey };
+  }
   if (movedBodies.length + movedChildren.length !== wanted.size) {
     return { ok: false, message: 'Nur Körper und Gruppen dieses Bauteils lassen sich zusammenfassen.' };
   }

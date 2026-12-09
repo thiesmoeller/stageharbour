@@ -23,6 +23,8 @@ import {
   geometryPickSolids, moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection,
   splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
 } from '../../../shared/parts/modelGeometry/designerBridge.js';
+import { pushPullGeometryFaceWithKernel, splitGeometryBodyAtWithKernel } from '../../../shared/parts/modelGeometry/solidcoreBridge.js';
+import { getSolidcoreWorkerKernel } from '../../kernel/solidcoreClient.js';
 import {
   AXIS_COLORS, AXIS_LABELS, AXIS_VECTORS, SNAP_LABELS, angleAbout, axisOf, closeToLoopStart, inferenceCandidates,
   pointOnAxis, rayPlane, sketchCornerPoints, sketchLoopCandidates, snapAlongAxis, snapAngle, snapPoint,
@@ -310,7 +312,7 @@ function asPlateOutline(definition: PartDefinition, key: string, host: string | 
   };
 }
 
-const PLATE_OUTLINE = ['Profile on the panel. Push the profile through the panel to cut a hole.', 'Umriss auf der Platte. Drücken/Ziehen nach hinten durch die Birke schneidet das Loch.'] as const;
+const PLATE_OUTLINE = ['Profile on the face. Push the profile through to cut an opening.', 'Umriss auf der Fläche. Drücken/Ziehen nach hinten schneidet die Öffnung.'] as const;
 
 /** How far a push/pull has travelled into the plate under an outline sheet. */
 function plateTravel(resolved: ResolvedPart, handle: Handle, delta: number): { placed: boolean; ready: boolean; into: boolean; remain: number } {
@@ -966,9 +968,10 @@ function ModelScene(props: ModelCanvasProps & {
           const distance = running.copy || !running.handle.measure || usesEditableGeometry(running.startDefinition)
             ? first
             : first - running.handle.measure.value;
+          running.delta = distance;
           const outcome = pushPullEdit(running.startDefinition, running.startResolved, running.handle, distance, running.copy);
           endDrag(false, outcome);
-          return outcome.ok ? undefined : outcome.message;
+          return outcome.ok ? undefined : undefined;
         }
         if (running?.kind === 'move') {
           const direction = length(running.delta) > 0 ? normalize(running.delta) : { x: 1, y: 0, z: 0 };
@@ -989,7 +992,24 @@ function ModelScene(props: ModelCanvasProps & {
             ? first
             : first - handle.measure.value;
           const outcome = pushPullEdit(startDefinition, startResolved, handle, distance, copy);
-          if (!outcome.ok) return outcome.message;
+          if (!outcome.ok) {
+            if (!copy && usesEditableGeometry(startDefinition) && handle.name.startsWith('face:') && Math.abs(distance) >= 1e-3) {
+              current.onStatus(['Computing B-rep edit with Solidcore…', 'Berechne Geometrie mit Solidcore…']);
+              void pushPullGeometryFaceWithKernel(startDefinition, handle, distance, getSolidcoreWorkerKernel())
+                .then(kOut => {
+                  if (!kOut.ok) { latest.current.onStatus(kOut.message); return; }
+                  latest.current.onCommit({
+                    definition: kOut.definition,
+                    label: kOut.commitLabel ?? 'Drücken/Ziehen (Solidcore)',
+                  }, true);
+                  lastPushPull.current = distance;
+                  latest.current.onStatus('');
+                })
+                .catch(err => latest.current.onStatus(err instanceof Error ? err.message : String(err)));
+              return undefined;
+            }
+            return outcome.message;
+          }
           current.onCommit({
             definition: outcome.definition,
             label: outcome.commitLabel ?? (copy ? 'Drücken/Ziehen (neu)' : 'Drücken/Ziehen'),
@@ -1157,7 +1177,24 @@ function ModelScene(props: ModelCanvasProps & {
     const point = add(sketch.center, scale(sketch.axis, sketch.cut));
     if (usesEditableGeometry(current.definition)) {
       const outcome = splitGeometryBodyAt(current.definition, sketch.body, sketch.axis, point);
-      if (!outcome.ok) return outcome.message;
+      if (!outcome.ok) {
+        draw.current = undefined;
+        setOverlay({});
+        current.onReadout(undefined);
+        current.onStatus(['Splitting body with Solidcore…', 'Teile Körper mit Solidcore…']);
+        void splitGeometryBodyAtWithKernel(current.definition, sketch.body, sketch.axis, point, getSolidcoreWorkerKernel())
+          .then(kOut => {
+            if (!kOut.ok) { latest.current.onStatus(kOut.message); return; }
+            latest.current.onCommit({
+              definition: kOut.definition,
+              select: { kind: 'body', key: kOut.keys[0]! },
+              label: 'Teilen (Solidcore)',
+            }, false);
+            latest.current.onStatus(['Body split.', 'Körper geteilt.']);
+          })
+          .catch(err => latest.current.onStatus(err instanceof Error ? err.message : String(err)));
+        return undefined;
+      }
       current.onCommit({
         definition: outcome.definition,
         select: { kind: 'body', key: outcome.keys[0]! },
@@ -1244,6 +1281,46 @@ function ModelScene(props: ModelCanvasProps & {
       state.kind === 'move' ? moveEdit(state, state.delta) : rotateEdit(state as Drag & { kind: 'rotate' }, (state as Drag & { kind: 'rotate' }).angle)
     );
     if (!finalOutcome.ok) {
+      // When the fast planar-edit path refuses a region cut (edge-touching notch, second cut from
+      // opposite side, blind recess into complex topology), delegate to Solidcore B-rep in a worker.
+      if (
+        state.kind === 'pushpull'
+        && !state.copy
+        && usesEditableGeometry(state.startDefinition)
+        && state.handle.name.startsWith('face:')
+        && Math.abs(state.delta) >= 1e-3
+      ) {
+        const faceId = state.handle.name.slice('face:'.length);
+        const hasFace = state.startDefinition.geometry?.faces.some(f => f.id === faceId);
+        if (hasFace) {
+          clearMeshPreview();
+          current.onStatus(['Computing B-rep edit with Solidcore…', 'Berechne Geometrie mit Solidcore…']);
+          setOverlay({});
+          void pushPullGeometryFaceWithKernel(
+            state.startDefinition,
+            state.handle,
+            state.delta,
+            getSolidcoreWorkerKernel(),
+          ).then(kernelOutcome => {
+            if (!kernelOutcome.ok) {
+              latest.current.onStatus(kernelOutcome.message);
+              latest.current.onCancel();
+              return;
+            }
+            latest.current.onCommit({
+              definition: kernelOutcome.definition,
+              label: kernelOutcome.commitLabel ?? 'Drücken/Ziehen (Solidcore)',
+            }, false);
+            last.current = { kind: 'pushpull', target: state };
+            lastPushPull.current = state.delta;
+            latest.current.onStatus('');
+          }).catch(err => {
+            latest.current.onStatus(err instanceof Error ? err.message : String(err));
+            latest.current.onCancel();
+          });
+          return;
+        }
+      }
       clearMeshPreview();
       current.onStatus(finalOutcome.message);
       current.onCancel();
@@ -1862,6 +1939,27 @@ function ModelScene(props: ModelCanvasProps & {
                     label: copy ? 'Neu' : (handle.measure?.label ?? 'Abstand'),
                     value: formatMm(copy || !handle.measure ? distance : handle.measure.value + distance),
                   });
+                } else if (
+                  !copy
+                  && usesEditableGeometry(current.definition)
+                  && handle.name.startsWith('face:')
+                  && Math.abs(distance) >= 1e-3
+                ) {
+                  current.onStatus(['Computing B-rep edit with Solidcore…', 'Berechne Geometrie mit Solidcore…']);
+                  void pushPullGeometryFaceWithKernel(current.definition, handle, distance, getSolidcoreWorkerKernel())
+                    .then(res => {
+                      const latestNow = latest.current;
+                      if (!res.ok) { latestNow.onStatus(res.message); return; }
+                      latestNow.onCommit({
+                        definition: res.definition,
+                        label: res.commitLabel ?? 'Drücken/Ziehen',
+                      }, false);
+                      lastPushPull.current = distance;
+                      latestNow.onReadout({
+                        label: handle.measure?.label ?? 'Abstand',
+                        value: formatMm(!handle.measure ? distance : handle.measure.value + distance),
+                      });
+                    });
                 } else current.onStatus(outcome.message);
                 return;
               }

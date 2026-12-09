@@ -1,0 +1,15 @@
+{
+  "name": "stageharbour-solidcore-wasm",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "stageharbour_solidcore_wasm_bg.wasm",
+    "stageharbour_solidcore_wasm.js",
+    "stageharbour_solidcore_wasm.d.ts"
+  ],
+  "main": "stageharbour_solidcore_wasm.js",
+  "types": "stageharbour_solidcore_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

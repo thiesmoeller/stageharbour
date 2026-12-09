@@ -239,6 +239,8 @@ type Node = {
   sheets: RawSheet[];
   hardware: RawHardware[];
   parts: PartInstance[];
+  ownPlacementMesh?: PlacementMesh;
+  childPlacementMeshes: PlacementMesh[];
   issues: PartIssue[];
   /** Levels of child parts below this node. */
   levels: number;
@@ -959,6 +961,30 @@ function hasRoom(node: NodeBuilder, added: number): boolean {
   return false;
 }
 
+function transformPlacementMesh(mesh: PlacementMesh, transform: RigidTransform): PlacementMesh {
+  const positions: number[] = [];
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    const p = add(rotate(transform.rotation, {
+      x: mesh.positions[i]!,
+      y: mesh.positions[i + 1]!,
+      z: mesh.positions[i + 2]!,
+    }), transform.translation);
+    positions.push(p.x, p.y, p.z);
+  }
+  return { positions, indices: [...mesh.indices] };
+}
+
+function mergePlacementMeshes(meshes: readonly PlacementMesh[]): PlacementMesh {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (const mesh of meshes) {
+    const base = positions.length / 3;
+    for (let i = 0; i < mesh.positions.length; i++) positions.push(mesh.positions[i]!);
+    for (let i = 0; i < mesh.indices.length; i++) indices.push(mesh.indices[i]! + base);
+  }
+  return { positions, indices };
+}
+
 function lift(node: Node, prefix: string, key: string, index: number[], transform: RigidTransform, into: NodeBuilder) {
   if (!hasRoom(into, node.solids.length)) return;
   const qualify = (id: string) => `${prefix}/${id}`;
@@ -969,6 +995,12 @@ function lift(node: Node, prefix: string, key: string, index: number[], transfor
   for (const solid of node.surfaces) into.surfaces.push(qualify(solid));
   for (const connector of node.connectors) {
     into.connectors.push({ ...transformConnector(connector, transform), id: qualify(connector.id), path: [prefix, ...connector.path] });
+  }
+  if (node.solids.length === 0 && node.ownPlacementMesh && node.ownPlacementMesh.indices.length > 0) {
+    into.childPlacementMeshes.push(transformPlacementMesh(node.ownPlacementMesh, transform));
+  }
+  for (const mesh of node.childPlacementMeshes) {
+    if (mesh.indices.length > 0) into.childPlacementMeshes.push(transformPlacementMesh(mesh, transform));
   }
   into.beams.push(...node.beams);
   into.sheets.push(...node.sheets);
@@ -1047,9 +1079,16 @@ function resolveNode(definition: PartDefinition, configuration: PartConfiguratio
     derived[item.key] = value;
     scope.set(item.key, value);
   }
+  const ownGeometryDoc = (variant !== undefined
+    ? definition.variants?.find(item => item.key === variant)?.geometry
+    : undefined) ?? definition.geometry;
+  const ownPlacement = ownGeometryDoc ? placementOf(ownGeometryDoc) : undefined;
   const node: NodeBuilder = {
     definition, values, derived, ...(variant !== undefined ? { variant } : {}),
-    solids: [], faces: [], surfaces: [], connectors: [], beams: [], sheets: [], hardware: [], parts: [], issues, levels: 0,
+    solids: [], faces: [], surfaces: [], connectors: [], beams: [], sheets: [], hardware: [], parts: [],
+    ...(ownPlacement && ownPlacement.triangleCount > 0 ? { ownPlacementMesh: ownPlacement.mesh } : {}),
+    childPlacementMeshes: [],
+    issues, levels: 0,
   };
 
   const room = () => hasRoom(node, 1);
@@ -1253,10 +1292,33 @@ function finish(node: Node, context: PartContext): ResolvedPart {
   const authored = authoredDoc ? placementOf(authoredDoc) : undefined;
 
   let placementMesh: PlacementMesh | undefined = authored && authored.triangleCount > 0 ? authored.mesh : undefined;
+  if (node.childPlacementMeshes.length > 0) {
+    const meshes = [...(placementMesh ? [placementMesh] : []), ...node.childPlacementMeshes];
+    placementMesh = mergePlacementMeshes(meshes);
+  }
   let authoredBounds = authored && authored.triangleCount > 0 ? authored.bounds : undefined;
-  let footprint = authored && authored.planOutline.length >= 3
+  if (node.childPlacementMeshes.length > 0 && placementMesh && placementMesh.positions.length >= 3) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < placementMesh.positions.length; i += 3) {
+      const x = placementMesh.positions[i]!, y = placementMesh.positions[i + 1]!, z = placementMesh.positions[i + 2]!;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    authoredBounds = { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
+  }
+  let footprint = authored && authored.planOutline.length >= 3 && !node.childPlacementMeshes.length
     ? authored.planOutline
-    : convexHull(vertices.map(point => ({ x: point.x, y: point.z })));
+    : (() => {
+        const pts: Vec2[] = vertices.map(point => ({ x: point.x, y: point.z }));
+        if (placementMesh) {
+          for (let i = 0; i < placementMesh.positions.length; i += 3) {
+            pts.push({ x: placementMesh.positions[i]!, y: placementMesh.positions[i + 2]! });
+          }
+        }
+        return convexHull(pts);
+      })();
 
   if (isStageDeckDefinition(definition)) {
     const width = Number(node.derived.W);

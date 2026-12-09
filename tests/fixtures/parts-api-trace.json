@@ -89,6 +89,17 @@
         "updatedAt": "<time>"
       },
       {
+        "id": "5a17e9a0-0000-4000-8000-000000000016",
+        "name": "Schiebefenster",
+        "category": "Wände",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [],
+        "stock": "none",
+        "updatedAt": "<time>"
+      },
+      {
         "id": "5a17e9a0-0000-4000-8000-000000000012",
         "name": "Schwebendes Podest",
         "category": "Podeste",
@@ -352,6 +363,17 @@
         "favourite": false,
         "variants": [],
         "stock": "item",
+        "updatedAt": "<time>"
+      },
+      {
+        "id": "5a17e9a0-0000-4000-8000-000000000016",
+        "name": "Schiebefenster",
+        "category": "Wände",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [],
+        "stock": "none",
         "updatedAt": "<time>"
       },
       {
@@ -17188,6 +17210,17 @@
         "updatedAt": "<time>"
       },
       {
+        "id": "5a17e9a0-0000-4000-8000-000000000016",
+        "name": "Schiebefenster",
+        "category": "Wände",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [],
+        "stock": "none",
+        "updatedAt": "<time>"
+      },
+      {
         "id": "5a17e9a0-0000-4000-8000-000000000012",
         "name": "Schwebendes Podest",
         "category": "Podeste",
@@ -17471,6 +17504,17 @@
         "favourite": false,
         "variants": [],
         "stock": "item",
+        "updatedAt": "<time>"
+      },
+      {
+        "id": "5a17e9a0-0000-4000-8000-000000000016",
+        "name": "Schiebefenster",
+        "category": "Wände",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [],
+        "stock": "none",
         "updatedAt": "<time>"
       },
       {
@@ -27009,6 +27053,183 @@
             }
           },
           {
+            "id": "5a17e9a0-0000-4000-8000-000000000016",
+            "revision": 1,
+            "name": "Schiebefenster",
+            "category": "Wände",
+            "description": "Fensterrahmen mit Schiebeflügel; der Zustand „Öffnung“ schiebt den Flügel stufenlos zur Seite.",
+            "parameters": [
+              {
+                "key": "B",
+                "label": "Breite",
+                "type": "length",
+                "default": 1200,
+                "scope": "placement",
+                "range": {
+                  "min": 500,
+                  "max": 3000,
+                  "step": 10
+                }
+              },
+              {
+                "key": "H",
+                "label": "Höhe",
+                "type": "length",
+                "default": 1000,
+                "scope": "placement",
+                "range": {
+                  "min": 400,
+                  "max": 2400,
+                  "step": 10
+                }
+              },
+              {
+                "key": "open",
+                "label": "Öffnung",
+                "type": "percent",
+                "default": 0,
+                "scope": "state",
+                "range": {
+                  "min": 0,
+                  "max": 100,
+                  "step": 1
+                }
+              }
+            ],
+            "derived": [
+              {
+                "key": "frame",
+                "label": "Rahmenbreite",
+                "formula": 40
+              },
+              {
+                "key": "depth",
+                "label": "Rahmentiefe",
+                "formula": 60
+              },
+              {
+                "key": "sashB",
+                "label": "Flügelbreite",
+                "formula": "(B - 2 * frame) / 2"
+              },
+              {
+                "key": "sashH",
+                "label": "Flügelhöhe",
+                "formula": "H - 2 * frame"
+              },
+              {
+                "key": "slideX",
+                "label": "Schiebeweg",
+                "formula": "open / 100 * sashB"
+              }
+            ],
+            "bodies": [
+              {
+                "key": "rahmen-unten",
+                "material": "tuerrahmen-25x50",
+                "kind": "beam",
+                "from": [
+                  "-B / 2",
+                  "frame / 2",
+                  0
+                ],
+                "to": [
+                  "B / 2",
+                  "frame / 2",
+                  0
+                ],
+                "section": [
+                  "frame",
+                  "depth"
+                ]
+              },
+              {
+                "key": "rahmen-oben",
+                "material": "tuerrahmen-25x50",
+                "kind": "beam",
+                "from": [
+                  "-B / 2",
+                  "H - frame / 2",
+                  0
+                ],
+                "to": [
+                  "B / 2",
+                  "H - frame / 2",
+                  0
+                ],
+                "section": [
+                  "frame",
+                  "depth"
+                ]
+              },
+              {
+                "key": "rahmen-links",
+                "material": "tuerrahmen-25x50",
+                "kind": "beam",
+                "from": [
+                  "-B / 2 + frame / 2",
+                  "frame",
+                  0
+                ],
+                "to": [
+                  "-B / 2 + frame / 2",
+                  "H - frame",
+                  0
+                ],
+                "section": [
+                  "frame",
+                  "depth"
+                ]
+              },
+              {
+                "key": "rahmen-rechts",
+                "material": "tuerrahmen-25x50",
+                "kind": "beam",
+                "from": [
+                  "B / 2 - frame / 2",
+                  "frame",
+                  0
+                ],
+                "to": [
+                  "B / 2 - frame / 2",
+                  "H - frame",
+                  0
+                ],
+                "section": [
+                  "frame",
+                  "depth"
+                ]
+              },
+              {
+                "key": "fluegel",
+                "label": "Schiebeflügel",
+                "material": "stoff-koerper",
+                "kind": "box",
+                "size": [
+                  "sashB",
+                  "sashH",
+                  24
+                ],
+                "at": [
+                  "-B / 2 + frame + sashB / 2 + slideX",
+                  "H / 2",
+                  0
+                ]
+              }
+            ],
+            "traits": {
+              "faces": [
+                {
+                  "key": "fluegel",
+                  "label": "Schiebeflügel",
+                  "body": "fluegel",
+                  "side": "front"
+                }
+              ],
+              "stock": "none"
+            }
+          },
+          {
             "id": "5a17e9a0-0000-4000-8000-000000000012",
             "revision": 1,
             "name": "Schwebendes Podest",
@@ -35511,6 +35732,17 @@
         "favourite": false,
         "variants": [],
         "stock": "item",
+        "updatedAt": "<time>"
+      },
+      {
+        "id": "5a17e9a0-0000-4000-8000-000000000016",
+        "name": "Schiebefenster",
+        "category": "Wände",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [],
+        "stock": "none",
         "updatedAt": "<time>"
       },
       {

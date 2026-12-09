@@ -20,6 +20,7 @@ const englishNames: Record<StarterKey, PartNames> = {
   solidPlatform: { name: 'Solid platform', category: 'Platforms' },
   pipeClothFlat: { name: 'Fabric-covered pipe frame', category: 'Walls' },
   braceBallast: { name: 'Ballasted triangular brace', category: 'Braces' },
+  slidingWindow: { name: 'Sliding window', category: 'Walls' },
 };
 
 const namesById = new Map(

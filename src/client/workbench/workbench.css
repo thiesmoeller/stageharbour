@@ -99,9 +99,9 @@
   padding: 2px;
 }
 :is(.scene-editor[data-v3], .venue-editor[data-spatial]) > .tool-rail button { padding-inline: 1px; min-block-size: 42px; }
-.scene-editor[data-v3] > .tool-rail .wall-tool-primary { padding-inline-end: 9px; }
+:is(.scene-editor[data-v3], .venue-editor[data-spatial]) > .tool-rail .wall-tool-primary { padding-inline-end: 9px; }
 :is(.scene-editor[data-v3], .venue-editor[data-spatial]) > .tool-rail button span { font-size: 9px; overflow-wrap: anywhere; }
-.scene-editor[data-v3] > .tool-rail .wall-tool-menu { min-block-size: 0; min-inline-size: 10px; inline-size: 10px; }
+:is(.scene-editor[data-v3], .venue-editor[data-spatial]) > .tool-rail .wall-tool-menu { min-block-size: 0; min-inline-size: 10px; inline-size: 10px; }
 :is(.scene-editor[data-v3], .venue-editor[data-spatial]) .dock-grid { grid-template-columns: minmax(0, 1fr) var(--workbench-dock) var(--workbench-rail); }
 :is(.scene-editor[data-v3], .venue-editor[data-spatial]) .dock-grid[data-dock-open="false"] { grid-template-columns: minmax(0, 1fr) var(--workbench-rail); }
 :is(.scene-editor[data-v3], .venue-editor[data-spatial]) .panel-rail button { min-block-size: 44px; }
@@ -420,8 +420,9 @@
 .editor.designer-shell[data-spatial] :is(.designer-left, .designer-right) { overflow: auto; overscroll-behavior: contain; }
 .editor.designer-shell[data-spatial] .designer-right[hidden] { display: none; }
 .editor.designer-shell[data-spatial] .designer-model { border-radius: 0; }
-.editor.designer-shell[data-spatial] .model-tool { inline-size: 44px; }
-.editor.designer-shell[data-spatial] .model-tool-label { white-space: normal; overflow-wrap: anywhere; }
+.editor.designer-shell[data-spatial] .model-tool-rail { inline-size: var(--workbench-rail); padding: 2px; }
+.editor.designer-shell[data-spatial] .model-tool { inline-size: 100%; padding-inline: 1px; min-block-size: 42px; }
+.editor.designer-shell[data-spatial] .model-tool-label { font-size: 9px; white-space: normal; overflow-wrap: anywhere; }
 .editor.designer-shell[data-spatial] .designer-model-footer { padding-block: 4px; }
 .editor.designer-shell[data-spatial] .model-status:not(.error-text) { white-space: nowrap; }
 .editor.designer-shell[data-spatial][data-focus] .designer-layout { --part-library: 0px; --part-inspector: 0px; }

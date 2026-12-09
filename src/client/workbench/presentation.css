@@ -338,7 +338,7 @@
 .workspace[data-workbench="v3"] .designer-empty h3 { font-size: 1.15rem; }
 .workspace[data-workbench="v3"] .designer-empty p { font-size: 0.875rem; }
 
-.workspace[data-workbench="v3"] .editor :is(.compact-editor-heading, .designer-commandbar, .workspace-statusbar, .model-value-box) {
+.workspace[data-workbench="v3"] .editor :is(.compact-editor-heading, .designer-commandbar, .workspace-statusbar, .designer-model-footer, .model-value-box) {
   background: #f3f6f4;
   color: var(--ui-ink);
 }

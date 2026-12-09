@@ -55,6 +55,8 @@ function PartFaceEditor({ id, label, value, height, onChange }: {
 function ParameterField({ parameter, value }: { parameter: PartParameter; value: number }) {
   const { t } = useLocale();
   const id = `part-parameter-${parameter.key}`;
+  const [sliderValue, setSliderValue] = useState(value);
+  useEffect(() => { setSliderValue(value); }, [value]);
   if (parameter.type === 'toggle') {
     return <div><label htmlFor={id}>{parameter.label}</label><select id={id} name={`parameter:${parameter.key}`} defaultValue={value}>
       <option value={0}>{t("Off", "Aus")}</option><option value={1}>{t("On", "Ein")}</option>
@@ -64,6 +66,15 @@ function ParameterField({ parameter, value }: { parameter: PartParameter; value:
     return <div><label htmlFor={id}>{parameter.label}</label><select id={id} name={`parameter:${parameter.key}`} defaultValue={value}>
       {parameter.values.map(option => <option key={option} value={option}>{option}</option>)}
     </select></div>;
+  }
+  if ((parameter.scope === 'state' || parameter.type === 'percent') && parameter.range) {
+    const unit = parameter.type === 'percent' ? ' %' : parameter.type === 'angle' ? ' °' : parameter.type === 'length' ? ' mm' : '';
+    return <div>
+      <label htmlFor={id}>{parameter.label} <span className="muted-inline">({sliderValue}{unit})</span></label>
+      <input id={id} name={`parameter:${parameter.key}`} type="range"
+        min={parameter.range.min} max={parameter.range.max} step={parameter.range.step ?? 1}
+        value={sliderValue} onChange={event => setSliderValue(Number(event.target.value))} />
+    </div>;
   }
   return <div><label htmlFor={id}>{parameter.label}</label><input id={id} name={`parameter:${parameter.key}`}
     type="number" step={parameter.range?.step ?? 'any'} min={parameter.range?.min} max={parameter.range?.max}

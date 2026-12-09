@@ -25,6 +25,7 @@ import { ApiError } from '../api.js';
 import { askConfirm } from '../ConfirmDialog.js';
 import { catalogIssues, createPart, duplicatePart, getPart, listMaterials, listParts, resolveParts, savePart, setPartFavourite } from '../partsApi.js';
 import { EditorMenu } from '../editor/EditorMenu.js';
+import { ToolIcon } from '../editor/ToolIcon.js';
 import { workbenchEditShortcut } from '../editor/interactionKeys.js';
 import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
 import { useStageCameraMemory } from '../workbench/stageCameraMemory.js';
@@ -866,7 +867,7 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
   };
   const grouping = !readOnly && model && <div className="designer-grouping" data-testid="designer-grouping">
     <button type="button" className="quiet" disabled={workbench ? !!groupCommand.unavailable?.() : !!inPlace || !groupKeys.length || !!busy} data-testid="designer-make-group"
-      title="Die Auswahl wird eine Gruppe (G oder Strg+G). Alles darin bewegt und dreht sich mit, auch ein Griff an einer Tür."
+      title="Die Auswahl wird eine Gruppe (G oder Strg+G). Alles darin bewegt und dreht sich gemeinsam."
       aria-keyshortcuts="G Control+G" onClick={() => workbench ? dispatchCommand(groupCommand) : groupSelection()}>
       Gruppe{groupKeys.length > 1 ? ` (${groupKeys.length})` : ''}
     </button>
@@ -978,11 +979,17 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
         commands={[saveCommand, ...modelCommands, propertiesCommand, fitCommand, presentation.focusCommand]} />
     </EditorMenuBar>}
     {modelling && draft && <header className="designer-commandbar" data-testid="designer-savebar">
-      <button type="button" className="quiet back-button" data-testid="designer-back" onClick={() => void backToLibrary()} title={fromStock ? t("Back to inventory", "Zurück zum Bestand") : t("Back to parts library", "Zur Bauteilbibliothek")}>← {fromStock ? t("Inventory", "Bestand") : t("Library", "Bibliothek")}</button>
+      <button type="button" className="quiet back-button" data-testid="designer-back" onClick={() => void backToLibrary()} title={fromStock ? t("Back to inventory", "Zurück zum Bestand") : t("Back to parts library", "Zur Bauteilbibliothek")}><ToolIcon name="back" /><span>{fromStock ? t("Inventory", "Bestand") : t("Library", "Bibliothek")}</span></button>
       <div className="designer-title">
         <strong data-testid="designer-title">{starterPartNames(draft, language).name || t("Untitled", "Ohne Namen")}</strong>
         <span className="muted-inline">{isNew ? t("New", "Neu") : `Revision ${saved?.latestRevision ?? draft.revision}`}{dirty ? t(" · edited", " · geändert") : ''}</span>
       </div>
+      {!readOnly && <div className="document-history">
+        <button type="button" className="quiet" disabled={workbench ? !!editCommands.undo.unavailable() : !history.past.length}
+          onClick={() => workbench ? dispatchCommand(editCommands.undo) : stepHistory('undo')} title={t("Undo (Ctrl+Z)", "Rückgängig (Strg+Z)")} aria-label={t("Undo", "Rückgängig")}><ToolIcon name="undo" /></button>
+        <button type="button" className="quiet" disabled={workbench ? !!editCommands.redo.unavailable() : !history.future.length}
+          onClick={() => workbench ? dispatchCommand(editCommands.redo) : stepHistory('redo')} title={t("Redo (Ctrl+Shift+Z)", "Wiederholen (Strg+Umschalt+Z)")} aria-label={t("Redo", "Wiederholen")}><ToolIcon name="redo" /></button>
+      </div>}
       <p className={saveState.kind === 'failed' || saveState.kind === 'conflict' || saveState.kind === 'invalid' ? 'designer-status error-text' : 'designer-status'}
         role="status" data-testid="designer-status">{statusText}{stale ? t(" · Updating preview…", " · Vorschau wird berechnet …") : ''}</p>
       {hierarchyToggle}
@@ -1065,7 +1072,7 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
               <div className="designer-model-footer">
                 <ValueBox ref={valueBox} readout={readout} status={modelStatus} disabled={readOnly}
                   onApply={values => controller.current ? controller.current.applyValue(values) : 'Kein Werkzeug nimmt Maße an.'} />
-                <button type="button" className="quiet" data-testid="designer-fit" onClick={() => dispatchCommand(fitCommand)} title="Ansicht auf das ganze Bauteil einpassen">Einpassen</button>
+                <button type="button" className="quiet" data-testid="designer-fit" onClick={() => dispatchCommand(fitCommand)} title={t("Fit the whole part in view", "Ansicht auf das ganze Bauteil einpassen")}>{t("Fit view", "Einpassen")}</button>
               </div>
             </div>
           </div>

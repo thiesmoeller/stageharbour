@@ -20,7 +20,9 @@ import type { Asset } from '../../shared/assets.js';
 import { wallFromDrawnSegment, applyVenueResultSchema, saveVenueResultSchema, venueGeometrySchema, type Layout, type VenueGeometry, type Wall } from '../../shared/layout.js';
 import { emptyGeometryDocument, type GeometryDocument } from '../../shared/parts/modelGeometry/document.js';
 import { placementOf } from '../../shared/parts/modelGeometry/placement.js';
+import { addCurvedWallWithKernel } from '../../shared/parts/modelGeometry/solidcoreBridge.js';
 import { addCurvedWall } from '../../shared/venueShell.js';
+import { getSolidcoreWorkerKernel } from '../kernel/solidcoreClient.js';
 import { renameVenueSchema, venueRecordSchema } from '../../shared/venueLibrary.js';
 import {
   newCableRoutingCorridor, newConnectionPoint, type CableRoutingCorridor, type ConnectionKind, type ConnectionPoint,
@@ -1259,9 +1261,9 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       <div className="venue-document-name"><h2>{venueName ?? t("Venue", "Spielstätte")}</h2><span className="document-kind">{readOnly && workbench ? t("Read only", "Nur Ansicht") : t("Venue", "Spielstätte")}</span></div>
       <div className="document-history">{!readOnly && <>
         <button type="button" className="quiet" disabled={workbench ? !!editCommands.undo.unavailable() : !draft.canUndo || busy || busyGesture()}
-          onClick={() => workbench ? dispatchCommand(editCommands.undo) : draft.undo()} title="Rückgängig (Strg+Z)" aria-label="Spielstätte rückgängig"><ToolIcon name="undo" /></button>
+          onClick={() => workbench ? dispatchCommand(editCommands.undo) : draft.undo()} title={t("Undo (Ctrl+Z)", "Rückgängig (Strg+Z)")} aria-label={t("Undo venue", "Spielstätte rückgängig")}><ToolIcon name="undo" /></button>
         <button type="button" className="quiet" disabled={workbench ? !!editCommands.redo.unavailable() : !draft.canRedo || busy || busyGesture()}
-          onClick={() => workbench ? dispatchCommand(editCommands.redo) : draft.redo()} title="Wiederholen (Strg+Umschalt+Z)" aria-label="Spielstätte wiederholen"><ToolIcon name="redo" /></button>
+          onClick={() => workbench ? dispatchCommand(editCommands.redo) : draft.redo()} title={t("Redo (Ctrl+Shift+Z)", "Wiederholen (Strg+Umschalt+Z)")} aria-label={t("Redo venue", "Spielstätte wiederholen")}><ToolIcon name="redo" /></button>
       </>}</div>
       {!readOnly && <SnapToggle enabled={snapEnabled} onChange={setSnapEnabled} />}
       <span className={`save-status ${dirty ? 'pending' : ''}`} role="status">{namePending ? t("Unsaved venue name", "Nicht gespeicherter Spielstättenname") : numberPending ? t("Unapplied input", "Nicht übernommene Eingaben") : draft.dirty ? t("Unpublished venue draft", "Unveröffentlichter Spielstättenentwurf") : t("Venue version saved", "Spielstättenfassung gespeichert")}</span>
@@ -1276,17 +1278,17 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       </div>}
     </div>
     {!sheetEditorOpen && !readOnly && <div className="tool-rail" role="toolbar" aria-label={t("Venue tools", "Spielstättenwerkzeuge")} inert={busyGesture()}>
-      <button type="button" className="quiet" aria-pressed={click === 'select'} onClick={() => { setClick('select'); setPendingModel(undefined); setDrawingZone([]); setTrussDrawStart(undefined); setCurtainDrawStart(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setPlaceTypeId(undefined); setOpeningCutAlong(undefined); setHoverEdgeIndex(undefined); setHangHover(undefined); }} title={t("Select", "Auswählen")} aria-label={t("Select", "Auswählen")}><ToolIcon name="settings" /><span>{t("Select", "Auswahl")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'select'} onClick={() => { setClick('select'); setPendingModel(undefined); setDrawingZone([]); setTrussDrawStart(undefined); setCurtainDrawStart(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setPlaceTypeId(undefined); setOpeningCutAlong(undefined); setHoverEdgeIndex(undefined); setHangHover(undefined); }} title={t("Select", "Auswählen")} aria-label={t("Select", "Auswählen")}><ToolIcon name="select" /><span>{t("Select", "Auswahl")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'vertex'} onClick={() => setClick('vertex')} title={t("Add a vertex along the outline", "Eckpunkt auf eine Umrisskante setzen")} aria-label={t("Add vertex", "Eckpunkt hinzufügen")}><ToolIcon name="plus" /><span>{t("Vertex", "Eckpunkt")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'edge-parallel'} onClick={() => { setHoverEdgeIndex(undefined); setClick('edge-parallel'); }} title={t("Offset an outline edge", "Umrisskante parallel verschieben")} aria-label={t("Offset edge", "Kante parallel")}><ToolIcon name="edge" /><span>{t("Edge", "Kante")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-opening'} disabled={!selectedWall || !!selectedWall.typeId} onClick={() => beginDrawOpening()} title={t("Draw a cutout in a fixed wall", "Ausschnitt in feste Wand zeichnen")} aria-label={t("Draw cutout", "Ausschnitt zeichnen")}><ToolIcon name="expand" /><span>{t("Cutout", "Ausschnitt")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-opening'} disabled={!selectedWall || !!selectedWall.typeId} onClick={() => beginDrawOpening()} title={t("Draw a cutout in a fixed wall", "Ausschnitt in feste Wand zeichnen")} aria-label={t("Draw cutout", "Ausschnitt zeichnen")}><ToolIcon name="pushPull" /><span>{t("Cutout", "Ausschnitt")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'draw-wall'} disabled={walls.length >= 250} onClick={() => { setPlaceTypeId(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setClick('draw-wall'); setSnapStatus(t("Draw wall. Choose a start point. Snaps to 15°. Press Escape to cancel.", "Wand zeichnen: Startpunkt · 15°-Winkel · Escape abbricht")); }} title={t("Draw a fixed wall", "Feste Wand zeichnen")} aria-label={t("Add fixed wall", "Feste Wand setzen")}><ToolIcon name="wall" /><span>{t("Wall", "Wand")}</span></button>
       <button type="button" className="quiet" disabled={readOnly || shell.bodies.length >= 200} data-testid="venue-add-curved-wall"
         title={t("Add a 120° curved wall with a doorway upstage", "Bogenwand in die Hallenschale (Vorschau ADR 0016): 120°-Bogen mit Türöffnung hinten auf der Bühne")}
         aria-label={t("Add curved wall", "Bogenwand setzen")}
         onClick={() => {
           setError('');
-          const built = addCurvedWall(shell.bodies.length ? shell : emptyGeometryDocument(), {
+          const spec = {
             center: { x: venue.width / 2, y: venue.depth * 0.72 },
             radius: Math.min(venue.width, venue.depth) * 0.35,
             startDeg: -60,
@@ -1294,38 +1296,54 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
             thickness: 200,
             height: 4000,
             segments: 24,
-            opening: { startDeg: -8, endDeg: 8 },
-          });
-          if (!built.ok) { setError(built.message); return; }
-          const check = venueGeometrySchema.safeParse({
-            ...venue, lighting, outline: vertices, walls, wallTypes, platforms, stairs, placeholders,
-            overheadBoxes, trusses, curtains, hangPlan, shell: built.document,
-            ceilingHeight: ceilingHeight === '' ? undefined : ceilingHeight,
-            keepClearZones: zones, connectionPoints: pins, cableRoutingCorridors: corridors,
-            stageCentreline: centreline, audienceViewpoint,
-            ...(floorFinish ? { floorFinish } : {}), reportTemplates,
-          });
-          if (!check.success) {
-            setError(t("The curved wall could not be added. Report the issue.", "Bogenwand passt nicht ins Spielstätten-Schema. Bitte melden."));
-            return;
-          }
-          setShell(built.document);
-          setClick('select');
-          setViewMode(activeView === 'plan' ? 'stage' : activeView);
-          setSnapStatus(t("Check the curved wall in the 3D view, then save.", "Bogenwand in der Hallenschale — in der Raumansicht sichtbar, dann Speichern"));
+            opening: { startDeg: -8, endDeg: 8, height: 2200 },
+          };
+          const baseShell = shell.bodies.length ? shell : emptyGeometryDocument();
+          const applyCurvedWall = (built: ReturnType<typeof addCurvedWall>) => {
+            if (!built.ok) { setError(built.message); return; }
+            const check = venueGeometrySchema.safeParse({
+              ...venue, lighting, outline: vertices, walls, wallTypes, platforms, stairs, placeholders,
+              overheadBoxes, trusses, curtains, hangPlan, shell: built.document,
+              ceilingHeight: ceilingHeight === '' ? undefined : ceilingHeight,
+              keepClearZones: zones, connectionPoints: pins, cableRoutingCorridors: corridors,
+              stageCentreline: centreline, audienceViewpoint,
+              ...(floorFinish ? { floorFinish } : {}), reportTemplates,
+            });
+            if (!check.success) {
+              setError(t("The curved wall could not be added. Report the issue.", "Bogenwand passt nicht ins Spielstätten-Schema. Bitte melden."));
+              return;
+            }
+            setShell(built.document);
+            setClick('select');
+            setViewMode(activeView === 'plan' ? 'stage' : activeView);
+            setSnapStatus(t("Check the curved wall in the 3D view, then save.", "Bogenwand in der Hallenschale — in der Raumansicht sichtbar, dann Speichern"));
+          };
+          setSnapStatus(t("Building curved wall with Solidcore…", "Erzeuge Bogenwand mit Solidcore…"));
+          void addCurvedWallWithKernel(baseShell, {
+            center: spec.center,
+            radius: spec.radius,
+            startDeg: spec.startDeg,
+            endDeg: spec.endDeg,
+            thickness: spec.thickness,
+            height: spec.height,
+            openings: [{ start_deg: spec.opening.startDeg, end_deg: spec.opening.endDeg, sill: 0, head: 2200 }],
+          }, getSolidcoreWorkerKernel()).then(
+            res => applyCurvedWall(res.ok ? res : addCurvedWall(baseShell, spec)),
+            () => applyCurvedWall(addCurvedWall(baseShell, spec)),
+          );
         }}><ToolIcon name="wall" /><span>{t("Curved wall", "Bogenwand")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'platform'} disabled={platforms.length >= 250} onClick={() => { setPlaceKind('platform'); setClick('place'); }} title={t("Place platform", "Podest setzen")} aria-label={t("Place platform", "Podest setzen")}><ToolIcon name="platform" /><span>{t("Platform", "Podest")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'stair'} disabled={!platforms[0] || stairs.length >= 250} onClick={() => { setPlaceKind('stair'); setClick('place'); }} title={t("Place stairs", "Treppe setzen")} aria-label={t("Place stairs", "Treppe setzen")}><ToolIcon name="stairs" /><span>{t("Stairs", "Treppe")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'chair'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('chair'); setClick('place'); }} title={t("Place chair", "Stuhl setzen")} aria-label={t("Place chair", "Stuhl setzen")}><ToolIcon name="library" /><span>{t("Chair", "Stuhl")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'table'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('table'); setClick('place'); }} title={t("Place table", "Tisch setzen")} aria-label={t("Place table", "Tisch setzen")}><ToolIcon name="library" /><span>{t("Table", "Tisch")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'person'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('person'); setClick('place'); }} title={t("Place person", "Person setzen")} aria-label={t("Place person", "Person setzen")}><ToolIcon name="library" /><span>Person</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'speaker'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('speaker'); setClick('place'); }} title={t("Place speaker", "Lautsprecher setzen")} aria-label={t("Place speaker", "Lautsprecher setzen")}><ToolIcon name="library" /><span>{t("Speaker", "Box")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'chair'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('chair'); setClick('place'); }} title={t("Place chair", "Stuhl setzen")} aria-label={t("Place chair", "Stuhl setzen")}><ToolIcon name="box" /><span>{t("Chair", "Stuhl")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'table'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('table'); setClick('place'); }} title={t("Place table", "Tisch setzen")} aria-label={t("Place table", "Tisch setzen")}><ToolIcon name="table" /><span>{t("Table", "Tisch")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'person'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('person'); setClick('place'); }} title={t("Place person", "Person setzen")} aria-label={t("Place person", "Person setzen")}><ToolIcon name="person" /><span>Person</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'speaker'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('speaker'); setClick('place'); }} title={t("Place speaker", "Lautsprecher setzen")} aria-label={t("Place speaker", "Lautsprecher setzen")}><ToolIcon name="speaker" /><span>{t("Speaker", "Box")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'power'} disabled={pins.length >= 250} onClick={() => { setPlaceKind('power'); setPinKind('power'); setClick('place'); }} title={t("Place power point", "Strom setzen")} aria-label={t("Place power point", "Strom setzen")}><ToolIcon name="plus" /><span>{t("Power", "Strom")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'audio'} disabled={pins.length >= 250} onClick={() => { setPlaceKind('audio'); setPinKind('audio'); setClick('place'); }} title={t("Place audio point", "Audio setzen")} aria-label={t("Place audio point", "Audio setzen")}><ToolIcon name="plus" /><span>Audio</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'corridor'} disabled={corridors.length >= 250} onClick={() => setClick('corridor')} title={t("Draw cable route", "Kabelweg zeichnen")} aria-label={t("Draw cable route", "Kabelweg zeichnen")}><ToolIcon name="expand" /><span>{t("Cable", "Kabel")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-zone'} disabled={zones.length >= 250} onClick={() => { setDrawingZone([]); setClick('draw-zone'); }} title={t("Draw keep-clear zone", "Freihaltezone zeichnen")} aria-label={t("Draw keep-clear zone", "Freihaltezone zeichnen")}><ToolIcon name="expand" /><span>{t("Exit", "Notausgang")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'overhead'} disabled={overheadBoxes.length >= 250} onClick={() => { setPlaceKind('overhead'); setClick('place'); }} title={t("Place ventilation duct", "Lüftungskanal setzen")} aria-label={t("Place ventilation duct", "Lüftungskanal setzen")}><ToolIcon name="expand" /><span>{t("Ventilation", "Lüftung")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-truss'} disabled={trusses.length >= 250} onClick={() => { setTrussDrawStart(undefined); setTrussDrawHover(undefined); setCurtainDrawStart(undefined); setClick('draw-truss'); }} title={t("Draw truss (start and end)", "Traverse zeichnen (Start und Ende)")} aria-label="Traverse zeichnen"><ToolIcon name="expand" /><span>{t("Truss", "Traverse")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'corridor'} disabled={corridors.length >= 250} onClick={() => setClick('corridor')} title={t("Draw cable route", "Kabelweg zeichnen")} aria-label={t("Draw cable route", "Kabelweg zeichnen")}><ToolIcon name="line" /><span>{t("Cable", "Kabel")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-zone'} disabled={zones.length >= 250} onClick={() => { setDrawingZone([]); setClick('draw-zone'); }} title={t("Draw keep-clear zone", "Freihaltezone zeichnen")} aria-label={t("Draw keep-clear zone", "Freihaltezone zeichnen")}><ToolIcon name="polygon" /><span>{t("Exit", "Notausgang")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'overhead'} disabled={overheadBoxes.length >= 250} onClick={() => { setPlaceKind('overhead'); setClick('place'); }} title={t("Place ventilation duct", "Lüftungskanal setzen")} aria-label={t("Place ventilation duct", "Lüftungskanal setzen")}><ToolIcon name="box" /><span>{t("Ventilation", "Lüftung")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-truss'} disabled={trusses.length >= 250} onClick={() => { setTrussDrawStart(undefined); setTrussDrawHover(undefined); setCurtainDrawStart(undefined); setClick('draw-truss'); }} title={t("Draw truss (start and end)", "Traverse zeichnen (Start und Ende)")} aria-label={t("Draw truss", "Traverse zeichnen")}><ToolIcon name="edge" /><span>{t("Truss", "Traverse")}</span></button>
       <HangToolButton disabled={!trusses.length || readOnly} active={click === 'place-hang'} typeId={hangFixtureTypeId}
         onPlace={() => { setClick('place-hang'); setHangHover(undefined); setSnapStatus(`Scheinwerfer (${builtInFixtureTypes[hangFixtureTypeId].label}): Zeiger folgt, rastet an nächster Traverse`); }}
         onChooseType={typeId => {
@@ -1334,8 +1352,8 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
           setHangHover(undefined);
           setSnapStatus(`Scheinwerfer (${builtInFixtureTypes[typeId].label}): Zeiger folgt, rastet an nächster Traverse`);
         }} />
-      <button type="button" className="quiet" aria-pressed={click === 'draw-curtain'} disabled={curtains.length >= 250} onClick={() => { setCurtainDrawStart(undefined); setCurtainDrawHover(undefined); setTrussDrawStart(undefined); setClick('draw-curtain'); }} title={t("Draw masking drape (start and end)", "Molton zeichnen (Start und Ende)")} aria-label="Molton zeichnen"><ToolIcon name="wall" /><span>{t("Drape", "Molton")}</span></button>
-      <button type="button" className="quiet" aria-pressed={selectedIds.includes(CENTRELINE_SELECTION)} onClick={() => { setSelectedIds([CENTRELINE_SELECTION]); dock.setActive('properties'); }} title={t("Select centreline", "Mittellinie wählen")} aria-label={t("Select centreline", "Mittellinie wählen")}><ToolIcon name="settings" /><span>{t("Centre", "Mitte")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-curtain'} disabled={curtains.length >= 250} onClick={() => { setCurtainDrawStart(undefined); setCurtainDrawHover(undefined); setTrussDrawStart(undefined); setClick('draw-curtain'); }} title={t("Draw masking drape (start and end)", "Molton zeichnen (Start und Ende)")} aria-label={t("Draw drape", "Molton zeichnen")}><ToolIcon name="wall" /><span>{t("Drape", "Molton")}</span></button>
+      <button type="button" className="quiet" aria-pressed={selectedIds.includes(CENTRELINE_SELECTION)} onClick={() => { setSelectedIds([CENTRELINE_SELECTION]); dock.setActive('properties'); }} title={t("Select centreline", "Mittellinie wählen")} aria-label={t("Select centreline", "Mittellinie wählen")}><ToolIcon name="measure" /><span>{t("Centre", "Mitte")}</span></button>
       <button type="button" className="quiet" aria-pressed={selectedIds.includes(AUDIENCE_VIEWPOINT_SELECTION)} onClick={() => { setSelectedIds([AUDIENCE_VIEWPOINT_SELECTION]); dock.setActive('properties'); }} title={t("Select audience viewpoint", "Zuschauer-Blickpunkt wählen")} aria-label={t("Select audience viewpoint", "Zuschauer-Blickpunkt wählen")}><ToolIcon name="audience" /><span>{t("Viewpoint", "Blick")}</span></button>
     </div>}
     {(workbench || !sheetEditorOpen) && <div className="editor-grid dock-grid" hidden={sheetEditorOpen} data-dock-open={!!dock.active} data-narrow={narrowEditor}>

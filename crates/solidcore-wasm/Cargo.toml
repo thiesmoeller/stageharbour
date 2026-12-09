@@ -1,0 +1,28 @@
+[package]
+name = "stageharbour-solidcore-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Pinned upstream tangency-labs/solidcore (2026-12-09).
+# Bump `rev` here and run `npm run build:kernel` to update.
+solidcore = { git = "https://github.com/tangency-labs/solidcore.git", rev = "2672f47adae568fcfa22ab9efd653f849ac5dd37" }
+solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "2672f47adae568fcfa22ab9efd653f849ac5dd37" }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore.git", rev = "2672f47adae568fcfa22ab9efd653f849ac5dd37" }
+solidcore-tess = { git = "https://github.com/tangency-labs/solidcore.git", rev = "2672f47adae568fcfa22ab9efd653f849ac5dd37" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--strip-debug", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]

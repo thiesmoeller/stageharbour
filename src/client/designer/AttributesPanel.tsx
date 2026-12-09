@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { BODY_MATERIAL_KINDS, type PartBody, type PartChild, type PartDefinition, type PartMaterial } from '../../shared/parts/definition.js';
+import { applyDynamicMotion, type MotionAxis, type PivotPreset } from '../../shared/parts/dynamicMotion.js';
 import { calculateFormula, type Formula } from '../../shared/parts/formula.js';
 import type { Handle } from '../../shared/parts/handles.js';
 import { formatNumber, type PartIssue } from '../../shared/parts/issues.js';
@@ -23,9 +24,9 @@ const PLAN_SYMBOL_LABELS: Record<(typeof PLAN_SYMBOLS)[number], string> = {
   footprint: 'Grundfläche', solids: 'Körper von oben', stair: 'Treppe',
 };
 
-export type AttributeKind = 'position' | 'size' | 'rotation' | 'material' | 'hidden' | 'repeat';
+export type AttributeKind = 'position' | 'size' | 'rotation' | 'pivot' | 'material' | 'hidden' | 'repeat';
 const ATTRIBUTE_LABELS: Record<AttributeKind, string> = {
-  position: 'Position', size: 'Größe', rotation: 'Drehung', material: 'Material', hidden: 'Verborgen', repeat: 'Kopien',
+  position: 'Position', size: 'Größe', rotation: 'Drehung', pivot: 'Drehpunkt', material: 'Material', hidden: 'Verborgen', repeat: 'Kopien',
 };
 
 const AXES = ['X', 'Y', 'Z'];
@@ -134,7 +135,12 @@ function addAttribute(definition: PartDefinition, selection: DesignerSelection, 
     case 'rotation':
       if (kindOf === 'beam') { ensure('roll', 0); return { definition: next, fields: ['roll'] }; }
       ensure('rotation', [0, 0, 0]);
-      return { definition: next, fields: ['rotation[0]', 'rotation[1]', 'rotation[2]'] };
+      ensure('pivot', [0, 0, 0]);
+      return { definition: next, fields: ['rotation[0]', 'rotation[1]', 'rotation[2]', 'pivot[0]', 'pivot[1]', 'pivot[2]'] };
+    case 'pivot':
+      if (kindOf === 'beam') return { definition, fields: [] };
+      ensure('pivot', [0, 0, 0]);
+      return { definition: next, fields: ['pivot[0]', 'pivot[1]', 'pivot[2]'] };
     case 'material':
       return { definition, fields: ['material'] };
     case 'hidden':
@@ -182,6 +188,12 @@ export function AttributesPanel(props: AttributesPanelProps) {
   const { definition, onChange, resolved, issues, disabled, selection, promote } = props;
   const [mode, setMode] = useState<'values' | 'formulas'>('values');
   const [pinned, setPinned] = useState<Record<string, string[]>>({});
+  const [motionKind, setMotionKind] = useState<'swing' | 'slide' | 'toggle'>('swing');
+  const [motionAxis, setMotionAxis] = useState<MotionAxis>('y');
+  const [motionAngle, setMotionAngle] = useState(90);
+  const [motionPivot, setMotionPivot] = useState<PivotPreset>('left');
+  const [motionDistance, setMotionDistance] = useState(600);
+  const [motionError, setMotionError] = useState<string | undefined>(undefined);
   const editorIssues = issues as readonly EditorIssue[];
   const found = elementOf(definition, selection);
   const geometryBody = usesEditableGeometry(definition) && selection?.kind === 'body'
@@ -273,6 +285,64 @@ export function AttributesPanel(props: AttributesPanelProps) {
           .map(kind => <option key={kind} value={kind}>{ATTRIBUTE_LABELS[kind]}</option>)}
       </select>
     </label>}
+
+    {(found || geometryBody) && selection && (selection.kind === 'body' || selection.kind === 'child') && <Section title="Bewegung / Dynamik" open={false} testId="designer-section-motion">
+      <p className="muted">Macht das ausgewählte Teil beweglich (z. B. Tür, Schiebefenster, Klappe) und legt einen Zustands-Parameter an.</p>
+      <div className="designer-grid-2">
+        <label className="designer-field">Art
+          <select value={motionKind} disabled={disabled} data-testid="motion-kind" onChange={event => {
+            const next = event.target.value as 'swing' | 'slide' | 'toggle';
+            setMotionKind(next);
+            if (next === 'slide' && motionAxis === 'y') setMotionAxis('x');
+            setMotionError(undefined);
+          }}>
+            <option value="swing">Schwenken (Tür / Klappe)</option>
+            <option value="slide">Schieben (Schiebefenster / -tür)</option>
+            <option value="toggle">Ein-/Ausblenden</option>
+          </select>
+        </label>
+        {motionKind !== 'toggle' && <label className="designer-field">Achse
+          <select value={motionAxis} disabled={disabled} data-testid="motion-axis" onChange={event => setMotionAxis(event.target.value as MotionAxis)}>
+            <option value="x">X (Breite)</option>
+            <option value="y">Y (Höhe)</option>
+            <option value="z">Z (Tiefe)</option>
+          </select>
+        </label>}
+      </div>
+      {motionKind === 'swing' && <div className="designer-grid-2">
+        <label className="designer-field">Winkel (°)
+          <input type="number" value={motionAngle} disabled={disabled} data-testid="motion-angle" onChange={event => setMotionAngle(Number(event.target.value) || 0)} />
+        </label>
+        <label className="designer-field">Drehpunkt
+          <select value={motionPivot} disabled={disabled} data-testid="motion-pivot" onChange={event => setMotionPivot(event.target.value as PivotPreset)}>
+            <option value="left">Linke Kante</option>
+            <option value="right">Rechte Kante</option>
+            <option value="bottom">Unterkante</option>
+            <option value="top">Oberkante</option>
+            <option value="center">Mitte</option>
+          </select>
+        </label>
+      </div>}
+      {motionKind === 'slide' && <label className="designer-field">Schiebeweg (mm)
+        <input type="number" value={motionDistance} disabled={disabled} data-testid="motion-distance" onChange={event => setMotionDistance(Number(event.target.value) || 0)} />
+      </label>}
+      {motionError && <p className="error-text" role="alert">{motionError}</p>}
+      <button type="button" className="quiet" disabled={disabled} data-testid="motion-apply" onClick={() => {
+        const res = applyDynamicMotion(
+          definition,
+          resolved,
+          { kind: selection.kind, key: selection.key },
+          motionKind === 'swing'
+            ? { kind: 'swing', axis: motionAxis, angleDeg: motionAngle, pivot: motionPivot }
+            : motionKind === 'slide'
+              ? { kind: 'slide', axis: motionAxis, distanceMm: motionDistance }
+              : { kind: 'toggle' },
+        );
+        if (!res.ok) { setMotionError(res.message); return; }
+        setMotionError(undefined);
+        onChange(res.definition, res.target);
+      }}>Bewegung anwenden</button>
+    </Section>}
 
     <Section title="Alle Felder der Auswahl" open={false} testId="designer-section-selection">
       <ElementEditor definition={definition} onChange={onChange} resolved={resolved} issues={editorIssues} materials={props.materials} disabled={disabled}

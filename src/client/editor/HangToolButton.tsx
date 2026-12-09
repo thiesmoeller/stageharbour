@@ -118,13 +118,13 @@ export function HangToolButton({ disabled, active = false, typeId, onPlace, onCh
         onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
         onClick={onPrimaryClick}
         onContextMenu={event => { event.preventDefault(); if (!disabled) openTypes(); }}>
-        <ToolIcon name="plus" /><span>{t("Fixture", "Scheinwerfer")}</span>
+        <ToolIcon name="light" /><span>{t("Fixture", "Scheinwerfer")}</span>
       </button>
       <button type="button" className="quiet wall-tool-menu" disabled={disabled}
         aria-haspopup="dialog" aria-expanded={open}
         title={t("Choose fixture type", "Gerätetyp wählen")} aria-label={t("Choose lighting fixture type", "Scheinwerfer Gerätetyp wählen")}
         onClick={() => { if (disabled) return; if (open) setOpen(false); else openTypes(); }}>
-        <span aria-hidden="true">▾</span>
+        <span aria-hidden="true">▸</span>
       </button>
     </div>
     {open && createPortal(

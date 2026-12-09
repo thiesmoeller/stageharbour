@@ -1299,3 +1299,85 @@ export function splitGeometryBody(
   if (!check.ok) return fail(check.message);
   return { ok: true, document: doc, bodyIds: [idA, idB] };
 }
+
+/**
+ * Extract one or more geometry bodies into their own standalone `GeometryDocument`,
+ * leaving the remaining bodies intact in `remaining`. Preserves body-local coordinates
+ * (shifted by `-origin`, where `origin` is the extracted bodies' bounding-box centre).
+ */
+export function extractGeometryBodies(
+  source: GeometryDocument,
+  bodyIds: readonly GeometryId[],
+): { ok: true; extracted: GeometryDocument; remaining: GeometryDocument; origin: Vec3; bounds: { min: Vec3; max: Vec3 } } | EditFailure {
+  const wanted = new Set(bodyIds);
+  const chosen = source.bodies.filter(b => wanted.has(b.id));
+  if (!chosen.length) return fail('Kein Geometrie-Körper ausgewählt.');
+
+  const faceSet = new Set<GeometryId>();
+  const edgeSet = new Set<GeometryId>();
+  const vertSet = new Set<GeometryId>();
+  for (const body of chosen) {
+    for (const id of body.faceIds) faceSet.add(id);
+    for (const id of body.edgeIds) edgeSet.add(id);
+    for (const id of body.vertexIds) vertSet.add(id);
+  }
+  for (const face of source.faces) {
+    if (face.role === 'region' && face.parentFaceId && faceSet.has(face.parentFaceId)) {
+      faceSet.add(face.id);
+      for (const eId of face.outer.edgeIds) edgeSet.add(eId);
+      for (const hole of face.holes) for (const eId of hole.edgeIds) edgeSet.add(eId);
+    }
+  }
+  for (const edge of source.edges) {
+    if (edgeSet.has(edge.id)) {
+      vertSet.add(edge.vertexIds[0]);
+      vertSet.add(edge.vertexIds[1]);
+    }
+  }
+
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (const v of source.vertices) {
+    if (!vertSet.has(v.id)) continue;
+    const p = v.position;
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+  }
+  if (!Number.isFinite(minX)) return fail('Ausgewählte Körper haben keine Eckpunkte.');
+  const origin: Vec3 = { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
+
+  const extracted: GeometryDocument = {
+    schemaVersion: source.schemaVersion,
+    nextId: source.nextId,
+    vertices: source.vertices
+      .filter(v => vertSet.has(v.id))
+      .map(v => ({
+        id: v.id,
+        position: { x: v.position.x - origin.x, y: v.position.y - origin.y, z: v.position.z - origin.z },
+      })),
+    edges: source.edges.filter(e => edgeSet.has(e.id)).map(e => ({ ...e, vertexIds: [e.vertexIds[0], e.vertexIds[1]] })),
+    faces: source.faces.filter(f => faceSet.has(f.id)).map(f => ({
+      ...f,
+      origin: { x: f.origin.x - origin.x, y: f.origin.y - origin.y, z: f.origin.z - origin.z },
+      normal: { ...f.normal },
+      outer: { edgeIds: [...f.outer.edgeIds], reversed: [...f.outer.reversed] },
+      holes: f.holes.map(h => ({ edgeIds: [...h.edgeIds], reversed: [...h.reversed] })),
+    })),
+    bodies: chosen.map(b => ({
+      ...b,
+      faceIds: [...b.faceIds],
+      edgeIds: [...b.edgeIds],
+      vertexIds: [...b.vertexIds],
+    })),
+    groups: [],
+    openContours: [],
+  };
+
+  const remaining = removeGeometryBodies(source, bodyIds);
+  const localBounds = {
+    min: { x: minX - origin.x, y: minY - origin.y, z: minZ - origin.z },
+    max: { x: maxX - origin.x, y: maxY - origin.y, z: maxZ - origin.z },
+  };
+  return { ok: true, extracted, remaining, origin, bounds: localBounds };
+}

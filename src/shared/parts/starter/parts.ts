@@ -642,10 +642,44 @@ export const STARTER_BRACE_BALLAST: PartDefinition = {
   hardware: STARTER_BRACE.hardware,
 };
 
+/** Generic sliding window: outer frame plus a sliding sash driven by the state parameter `open`. */
+export const STARTER_SLIDING_WINDOW: PartDefinition = {
+  id: id(16), revision: 1, name: 'Schiebefenster', category: 'Wände',
+  description: 'Fensterrahmen mit Schiebeflügel; der Zustand „Öffnung“ schiebt den Flügel stufenlos zur Seite.',
+  parameters: [
+    { key: 'B', label: 'Breite', type: 'length', default: 1200, scope: 'placement', range: { min: 500, max: 3000, step: 10 } },
+    { key: 'H', label: 'Höhe', type: 'length', default: 1000, scope: 'placement', range: { min: 400, max: 2400, step: 10 } },
+    { key: 'open', label: 'Öffnung', type: 'percent', default: 0, scope: 'state', range: { min: 0, max: 100, step: 1 } },
+  ],
+  derived: [
+    { key: 'frame', label: 'Rahmenbreite', formula: 40 },
+    { key: 'depth', label: 'Rahmentiefe', formula: 60 },
+    { key: 'sashB', label: 'Flügelbreite', formula: '(B - 2 * frame) / 2' },
+    { key: 'sashH', label: 'Flügelhöhe', formula: 'H - 2 * frame' },
+    { key: 'slideX', label: 'Schiebeweg', formula: 'open / 100 * sashB' },
+  ],
+  bodies: [
+    { kind: 'beam', key: 'rahmen-unten', material: 'tuerrahmen-25x50', section: ['frame', 'depth'], from: ['-B / 2', 'frame / 2', 0], to: ['B / 2', 'frame / 2', 0] },
+    { kind: 'beam', key: 'rahmen-oben', material: 'tuerrahmen-25x50', section: ['frame', 'depth'], from: ['-B / 2', 'H - frame / 2', 0], to: ['B / 2', 'H - frame / 2', 0] },
+    { kind: 'beam', key: 'rahmen-links', material: 'tuerrahmen-25x50', section: ['frame', 'depth'], from: ['-B / 2 + frame / 2', 'frame', 0], to: ['-B / 2 + frame / 2', 'H - frame', 0] },
+    { kind: 'beam', key: 'rahmen-rechts', material: 'tuerrahmen-25x50', section: ['frame', 'depth'], from: ['B / 2 - frame / 2', 'frame', 0], to: ['B / 2 - frame / 2', 'H - frame', 0] },
+    {
+      kind: 'box', key: 'fluegel', label: 'Schiebeflügel', material: 'stoff-koerper',
+      size: ['sashB', 'sashH', 24],
+      at: ['-B / 2 + frame + sashB / 2 + slideX', 'H / 2', 0],
+    },
+  ],
+  traits: {
+    stock: 'none',
+    faces: [{ key: 'fluegel', label: 'Schiebeflügel', body: 'fluegel', side: 'front' }],
+  },
+};
+
 export const STARTER_PARTS: PartDefinition[] = [
   STARTER_BRACE, STARTER_DECK_LEG, STARTER_DECK, STARTER_WALL, STARTER_TABLE, STARTER_DOOR,
   STARTER_CHAIR, STARTER_PERSON, STARTER_SPEAKER, STARTER_BOX, STARTER_STAIR,
   STARTER_FLOATING_PLATFORM, STARTER_SOLID_PLATFORM, STARTER_PIPE_CLOTH_FLAT, STARTER_BRACE_BALLAST,
+  STARTER_SLIDING_WINDOW,
 ];
 
 export const STARTER_PART_IDS = {
@@ -664,4 +698,5 @@ export const STARTER_PART_IDS = {
   solidPlatform: STARTER_SOLID_PLATFORM.id,
   pipeClothFlat: STARTER_PIPE_CLOTH_FLAT.id,
   braceBallast: STARTER_BRACE_BALLAST.id,
+  slidingWindow: STARTER_SLIDING_WINDOW.id,
 } as const;

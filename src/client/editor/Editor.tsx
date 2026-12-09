@@ -1648,9 +1648,9 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
             onClick={() => workbench ? dispatchCommand(editCommands.renameScene) : void renameScene()}>{t("Rename", "Umbenennen")}</button>}
           {!readOnly && <div className="document-history">
             <button type="button" className="quiet" disabled={workbench ? !!editCommands.undo.unavailable() : !!preview || !state.past.length}
-              onClick={() => workbench ? dispatchCommand(editCommands.undo) : runStageCommand('undo')} title="Rückgängig (Strg+Z)" aria-label={t("Undo", "Rückgängig")}><ToolIcon name="undo" /></button>
+              onClick={() => workbench ? dispatchCommand(editCommands.undo) : runStageCommand('undo')} title={t("Undo (Ctrl+Z)", "Rückgängig (Strg+Z)")} aria-label={t("Undo", "Rückgängig")}><ToolIcon name="undo" /></button>
             <button type="button" className="quiet" disabled={workbench ? !!editCommands.redo.unavailable() : !!preview || !state.future.length}
-              onClick={() => workbench ? dispatchCommand(editCommands.redo) : runStageCommand('redo')} title="Wiederholen (Strg+Umschalt+Z)" aria-label={t("Redo", "Wiederholen")}><ToolIcon name="redo" /></button>
+              onClick={() => workbench ? dispatchCommand(editCommands.redo) : runStageCommand('redo')} title={t("Redo (Ctrl+Shift+Z)", "Wiederholen (Strg+Umschalt+Z)")} aria-label={t("Redo", "Wiederholen")}><ToolIcon name="redo" /></button>
           </div>}
           {!readOnly && <SnapToggle enabled={snapEnabled} onChange={setSnapEnabled} />}
           <span className={`save-state save-status save-${saveState.status}`} role="status">
@@ -1686,7 +1686,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
               cancelInsertion(); setToolMenu(undefined); setDimensioning(null); setCableDrawing(null);
               setSelectedDimension(undefined); setSelectedCableRunId(undefined); setSelectedCableVertex(undefined);
               cancelPlacement(); setSnapStatus(undefined);
-            }} title="Auswählen, verschieben, drehen (Esc)" aria-label={t("Select", "Auswahl")}>
+            }} title={t("Select, move, rotate (Esc)", "Auswählen, verschieben, drehen (Esc)")} aria-label={t("Select", "Auswahl")}>
             <ToolIcon name="select" /><span>{t("Select", "Auswahl")}</span>
           </button>
           <button type="button" aria-pressed={dimensioning !== null} disabled={readOnly || !!preview || (state.present.dimensions ?? []).length >= 200}
@@ -1697,8 +1697,8 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
                 setDimensioning({});
                 setSnapStatus('Ersten Punkt wählen. Der rote Punkt zeigt Ecke oder Kantenmitte. Escape bricht ab.');
               }
-            }} title="Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen" aria-label={t("Add measurement", "Maß hinzufügen")}>
-            <ToolIcon name="expand" /><span>Maß</span>
+            }} title={t("Measure between two points, then drag the dimension line", "Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen")} aria-label={t("Add measurement", "Maß hinzufügen")}>
+            <ToolIcon name="measure" /><span>{t("Measure", "Maß")}</span>
           </button>
           <button type="button" aria-pressed={cableDrawing !== null} disabled={readOnly || !!preview || (state.present.cableRuns ?? []).length >= 250}
             onClick={() => {
@@ -1709,8 +1709,8 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
                 setCableDrawing({ points: [] });
                 setSnapStatus('Kabel-Polylinie: Punkte im Grundriss setzen · Enter oder Doppelklick beendet · Escape bricht ab.');
               }
-            }} title="Tatsächlichen Kabelweg als Polylinie zeichnen" aria-label={t("Draw cable", "Kabel zeichnen")}>
-            <ToolIcon name="expand" /><span>Kabel</span>
+            }} title={t("Draw actual cable route as a polyline", "Tatsächlichen Kabelweg als Polylinie zeichnen")} aria-label={t("Draw cable", "Kabel zeichnen")}>
+            <ToolIcon name="line" /><span>{t("Cable", "Kabel")}</span>
           </button>
           {toolGroups.map(group => {
             const primary = group.choices.find(choice => choiceKey(choice) === lastUsed[group.category]) ?? group.choices[0]!;
@@ -1733,10 +1733,10 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
           })}
           {workbench && <button type="button" className="quiet" ref={objectListToggle} aria-expanded={objectListOpen}
             aria-controls={objectListOpen ? 'workbench-object-list' : undefined} onClick={() => setObjectListOpen(value => !value)}>
-            <ToolIcon name="tray" /><span>Objekte</span>
+            <ToolIcon name="tray" /><span>{t("Objects", "Objekte")}</span>
           </button>}
-          <button type="button" onClick={() => { setToolMenu(undefined); if (!sideLibraryOpen) dock.setActive('library'); }} title="Alle Bauteile in der Bibliothek" aria-label={t("Open library", "Bibliothek öffnen")}>
-            <ToolIcon name="library" /><span>Mehr …</span>
+          <button type="button" onClick={() => { setToolMenu(undefined); if (!sideLibraryOpen) dock.setActive('library'); }} title={t("All parts in the library", "Alle Bauteile in der Bibliothek")} aria-label={t("Open library", "Bibliothek öffnen")}>
+            <ToolIcon name="library" /><span>{t("More…", "Mehr …")}</span>
           </button>
         </div>
         {cablesOpen && <CableRunsPanel runs={state.present.cableRuns ?? []} selectedId={selectedCableRunId}

@@ -27,6 +27,7 @@ export { bakeResolvedSolidsToGeometry } from './bake.js';
 export {
   drawClosedOutline,
   drawOnFace,
+  extractGeometryBodies,
   extrudeFace,
   extrudeNewBodyFromFace,
   moveEdge,
@@ -66,11 +67,35 @@ export {
 } from './session.js';
 export {
   planarEditKernelName,
+  solidcoreKernelName,
+  type AsyncBrepKernel,
+  type CurvedWallOpeningSpec,
   type GeometryKernel,
   type KernelBooleanResult,
+  type KernelBrepRecord,
   type KernelCutKind,
   type KernelFaceRef,
+  type KernelInfo,
+  type KernelLoopInput,
+  type KernelMesh,
+  type KernelPlanarFace,
+  type KernelPlanarFaceInput,
+  type KernelPlane,
+  type KernelRegionInput,
+  type KernelSeg2,
+  type KernelSolidResponse,
 } from './kernel.js';
+export {
+  addCurvedWallWithKernel,
+  appendKernelMeshAsBody,
+  extractBodyPlanarFaces,
+  pushPullFaceWithKernel,
+  pushPullGeometryFaceWithKernel,
+  pushPullRegionWithKernel,
+  replaceBodyWithPlanarFaces,
+  splitGeometryBodyAtWithKernel,
+  splitGeometryBodyWithKernel,
+} from './solidcoreBridge.js';
 export {
   addGeometryOutline,
   addGeometryRect,

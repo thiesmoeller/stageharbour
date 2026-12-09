@@ -13,6 +13,8 @@
     "dev:local": "VITE_LOCAL_MODE=1 vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build && tsc -p tsconfig.server.json",
     "build:local": "VITE_LOCAL_MODE=1 tsc --noEmit && VITE_LOCAL_MODE=1 vite build",
+    "build:kernel": "wasm-pack build --target web --release --out-dir ../../src/client/kernel/solidcore-pkg crates/solidcore-wasm && rm -f src/client/kernel/solidcore-pkg/.gitignore",
+    "test:kernel": "cargo test --manifest-path crates/solidcore-wasm/Cargo.toml",
     "start": "HOST=127.0.0.1 node --env-file=.env dist/server/main.js",
     "typecheck": "tsc --noEmit",
     "check:ci": "npm test && npm run test:integration && npm run test:e2e",

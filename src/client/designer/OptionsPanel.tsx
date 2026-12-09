@@ -71,6 +71,13 @@ function OptionControl({ parameter, value, onChange, disabled }: {
       <NumberInput label={name} value={value} disabled={disabled} testId={testId} onChange={onChange} />
     </output>;
   }
+  if ((parameter.type === 'percent' || parameter.scope === 'state') && parameter.range) {
+    return <span className="option-slider-control">
+      <input type="range" aria-label={`${name} Regler`} min={parameter.range.min} max={parameter.range.max} step={parameter.range.step ?? 1}
+        value={value} disabled={disabled} onChange={event => onChange(Number(event.target.value))} />
+      <NumberInput label={name} value={value} disabled={disabled} testId={testId} onChange={onChange} />
+    </span>;
+  }
   return <NumberInput label={name} value={value} disabled={disabled} testId={testId} onChange={onChange} />;
 }
 
@@ -134,7 +141,7 @@ export function OptionsPanel({ definition, onChange, issues, disabled, previewVa
     </section>
 
     <section className="options-block">
-      {!options.length && <p className="muted">Noch keine Optionen. Ein Maß im 3D-Fenster anklicken und „Als Option freigeben“ – oder ein Vieleck auf die Birke-Platte zeichnen und nach hinten durchdrücken.</p>}
+      {!options.length && <p className="muted">Noch keine Optionen. Ein Maß im 3D-Fenster anklicken und „Als Option freigeben“ — oder eine Bewegung unter „Attribute“ anlegen.</p>}
       <ul className="option-list" data-testid="designer-core-measures">
         {options.map(({ parameter, index }) => {
           const display = parameterDisplay(parameter);
