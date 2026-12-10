@@ -55,7 +55,7 @@ jobs:
           cp -a main/dist/web/. site/
           cp -a dev/dist/web/. site/preview/
           ls -la site site/preview | head -40
-      - uses: actions/upload-pages-artifact@v4.0.0
+      - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: site
   deploy:
@@ -70,4 +70,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4.0.5
+        uses: actions/deploy-pages@v5.0.1
