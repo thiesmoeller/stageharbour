@@ -1,6 +1,6 @@
 import {
   BODY_MATERIAL_KINDS, DEFAULT_FABRIC_THICKNESS_MM, MATERIAL_KIND_LABELS, MAX_PART_COORDINATE_MM, MIN_BODY_DIMENSION_MM, PART_LIMITS,
-  inlineGroup, matchVariant, normalizeParameterValue, partRefKey, variantValues,
+  inlineGroup, isHingeConnectable, matchVariant, normalizeParameterValue, partRefKey, variantValues,
   type BeamBody, type MeshBody, type BoxBody, type FormulaVec2, type FormulaVec3, type PartBody, type PartChild, type PartContext,
   type PartDefinition, type PartFaceSide, type PartMaterial, type PartRef, type PartRepeat, type PartTraits,
   type ProfileShape, type SheetBody, type SheetHole, type StockMode,
@@ -194,6 +194,7 @@ export type ResolvedPart = {
   derived: Record<string, number>;
   stock: StockMode;
   planSymbol: NonNullable<PartTraits['planSymbol']>;
+  hingeConnectable: boolean;
   /** All bodies of the part and its children, in part-local millimetres. */
   solids: ResolvedSolid[];
   /**
@@ -1372,6 +1373,7 @@ function finish(node: Node, context: PartContext): ResolvedPart {
     ...(node.variant !== undefined ? { variant: node.variant } : {}),
     values: node.values, derived: node.derived,
     stock: definition.traits.stock, planSymbol: definition.traits.planSymbol ?? 'footprint',
+    hingeConnectable: isHingeConnectable(definition),
     solids,
     ...(placementMesh && placementMesh.indices.length > 0 ? { placementMesh } : {}),
     footprint,

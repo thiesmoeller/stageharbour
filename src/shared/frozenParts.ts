@@ -81,6 +81,7 @@ export function frozenLists(frozen: FrozenParts, scene?: SceneRef): BuildLists {
   const resolved = resolveFrozen(frozen);
   return sceneLists({
     objects: resolved.objects, context: resolved.index.context, stock: frozen.stock, assemblyNumbers: resolved.assembly.numbers,
+    joints: frozen.layout.joints,
     ...(scene ? { scene } : {}),
   });
 }

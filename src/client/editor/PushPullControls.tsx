@@ -19,7 +19,12 @@ type DragState = {
   bypass: boolean;
   latest: VenueGeometry;
   lastDeltaMm?: number;
+  startClient: { x: number; y: number };
+  dragged: boolean;
+  clickActive: boolean;
 };
+
+const CLICK_PIXELS = 6;
 
 type NodeHit = { id: string; kind: PushPullKind; openingId?: string; edge?: OpeningEdge };
 
@@ -91,6 +96,8 @@ export function PushPullControls({
   const [hover, setHover] = useState<{ handle: PushPullHandle; point: Vector3; normal: Vector3; inferred?: boolean }>();
   const drag = useRef<DragState | undefined>(undefined);
   const publisher = useRef(onPushPull); publisher.current = onPushPull;
+  const venueRef = useRef(venue); venueRef.current = venue;
+  const snapRef = useRef(snapEnabled); snapRef.current = snapEnabled;
   const currentControls = useRef(controls); currentControls.current = controls;
   useEffect(() => () => {
     const active = drag.current;
@@ -106,8 +113,10 @@ export function PushPullControls({
   const camDir = useMemo(() => new Vector3(), []);
   const snapPoint = useMemo(() => new Vector3(), []);
 
+  const hasPublisher = !!onPushPull;
+
   useEffect(() => {
-    if (!enabled || !onPushPull) {
+    if (!enabled || !hasPublisher) {
       setHover(undefined);
       const active = drag.current; drag.current = undefined;
       if (active) publisher.current?.('cancel', active.start, active.bypass);
@@ -116,7 +125,6 @@ export function PushPullControls({
     }
     const target = gl.domElement;
     if (!target) return;
-    const publish = onPushPull;
     function setOrbit(enabledOrbit: boolean) {
       if (controls) controls.enabled = enabledOrbit;
     }
@@ -151,18 +159,19 @@ export function PushPullControls({
       }
     }
     function handleFor(hit: Hit & { face: { normal: Vector3 }; point: Vector3 }) {
+      const currentVenue = venueRef.current;
       const meta = kindFromHit(hit, scope);
       if (!meta) return;
       if (meta.kind === 'wallOpening' && meta.openingId && meta.edge) {
         const handle: PushPullHandle = {
           kind: 'wallOpening', id: meta.id, openingId: meta.openingId, edge: meta.edge,
         };
-        const rotation = planRotationFor(venue, handle);
+        const rotation = planRotationFor(currentVenue, handle);
         const normal = openingGrowNormal(meta.edge, rotation, true, new Vector3());
         return { handle, point: hit.point.clone(), normal };
       }
       const worldNormal = hitWorldNormal(hit, new Vector3())!;
-      const rotation = planRotationFor(venue, { kind: meta.kind as Exclude<PushPullKind, 'wallOpening'>, id: meta.id, face: 'py' });
+      const rotation = planRotationFor(currentVenue, { kind: meta.kind as Exclude<PushPullKind, 'wallOpening'>, id: meta.id, face: 'py' });
       const local = localNormalFromWorld({ x: worldNormal.x, y: worldNormal.y, z: worldNormal.z }, rotation, true);
       const resolved = resolvePushPullFace({ kind: meta.kind as Exclude<PushPullKind, 'wallOpening'>, id: meta.id, face: classifyLocalFace(local) });
       if (!resolved) return;
@@ -175,12 +184,16 @@ export function PushPullControls({
         setHover(hit?.face ? handleFor({ object: hit.object, instanceId: hit.instanceId, face: hit.face, point: hit.point }) : undefined);
         return;
       }
+      if (!active.dragged && Math.hypot(event.clientX - active.startClient.x, event.clientY - active.startClient.y) > CLICK_PIXELS) {
+        active.dragged = true;
+      }
       const rect = target.getBoundingClientRect();
       ndc.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
       if (!raycaster.ray.intersectPlane(active.plane, hitPoint)) return;
       const freeDeltaMm = hitPoint.clone().sub(active.origin).dot(active.normal) * 1000;
-      active.bypass = event.altKey || !snapEnabled;
+      const snapOn = snapRef.current;
+      active.bypass = event.altKey || !snapOn;
       const pointed = !active.bypass
         ? inferencePoint(event.clientX, event.clientY, active.handle, active.normal)
         : undefined;
@@ -192,7 +205,7 @@ export function PushPullControls({
         )
         : undefined;
       const { deltaMm, inferred } = resolveDragDeltaMm(freeDeltaMm, inferenceMm, {
-        snapEnabled, bypass: active.bypass,
+        snapEnabled: snapOn, bypass: active.bypass,
         stageDeckCurrentMm: stageDeckDragAxisMm(active.start, active.handle),
       });
       snapPoint.copy(active.origin).addScaledVector(active.normal, deltaMm / 1000);
@@ -202,10 +215,33 @@ export function PushPullControls({
       const next = applyPushPull(active.start, active.handle, deltaMm);
       active.lastDeltaMm = deltaMm;
       active.latest = next;
-      publish('preview', next, active.bypass);
+      publisher.current?.('preview', next, active.bypass);
+    }
+    function endDrag(event: PointerEvent | undefined, cancel: boolean) {
+      const active = drag.current;
+      if (!active) return;
+      const bypass = active.bypass || !!event?.altKey || !snapRef.current;
+      const latest = cancel ? active.start : active.latest;
+      drag.current = undefined;
+      setOrbit(true);
+      publisher.current?.(cancel ? 'cancel' : 'commit', latest, bypass);
+      if (event && target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
     }
     function onDown(event: PointerEvent) {
+      if (event.button === 2 && drag.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        endDrag(event, true);
+        return;
+      }
       if (event.button !== 0) return;
+      // Second click in click-move-click mode commits the active push/pull.
+      if (drag.current?.clickActive) {
+        event.preventDefault();
+        event.stopPropagation();
+        endDrag(event, false);
+        return;
+      }
       const hit = pick(event.clientX, event.clientY);
       if (!hit?.face) return;
       const picked = handleFor({ object: hit.object, instanceId: hit.instanceId, face: hit.face, point: hit.point });
@@ -220,32 +256,40 @@ export function PushPullControls({
       side.normalize();
       planeNormal.crossVectors(axis, side).normalize();
       const plane = new Plane().setFromNormalAndCoplanarPoint(planeNormal, picked.point);
+      const currentVenue = venueRef.current;
+      const bypass = event.altKey || !snapRef.current;
       drag.current = {
-        handle: picked.handle, start: structuredClone(venue), origin: picked.point.clone(),
-        normal: picked.normal.clone(), plane, bypass: event.altKey || !snapEnabled, latest: venue,
+        handle: picked.handle, start: structuredClone(currentVenue), origin: picked.point.clone(),
+        normal: picked.normal.clone(), plane, bypass, latest: currentVenue,
+        startClient: { x: event.clientX, y: event.clientY }, dragged: false, clickActive: false,
       };
       setHover(picked);
-      publish('begin', venue, drag.current.bypass);
+      publisher.current?.('begin', currentVenue, bypass);
       target.setPointerCapture(event.pointerId);
     }
-    function endDrag(event: PointerEvent, cancel: boolean) {
+    function onUp(event: PointerEvent) {
       const active = drag.current;
       if (!active) return;
-      const bypass = active.bypass || event.altKey || !snapEnabled;
-      const latest = active.latest;
-      drag.current = undefined;
-      setOrbit(true);
-      publish(cancel ? 'cancel' : 'commit', latest, bypass);
       if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
+      // Press-drag-release commits immediately; a quick click latches click-move-click mode
+      // to match Bauteil-Designer push/pull muscle memory.
+      if (active.dragged) {
+        endDrag(event, false);
+      } else {
+        active.clickActive = true;
+      }
     }
-    function onUp(event: PointerEvent) { endDrag(event, false); }
     function onCancel(event: PointerEvent) { endDrag(event, true); }
     function onKey(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || !drag.current) return;
-      event.preventDefault(); event.stopImmediatePropagation();
-      drag.current = undefined;
-      setOrbit(true);
-      publish('cancel', venue, false);
+      const active = drag.current;
+      if (!active) return;
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopImmediatePropagation();
+        endDrag(undefined, true);
+      } else if (event.key === 'Enter' && active.clickActive) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        endDrag(undefined, false);
+      }
     }
     target.addEventListener('pointermove', onMove);
     target.addEventListener('pointerdown', onDown);
@@ -260,7 +304,7 @@ export function PushPullControls({
       target.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('keydown', onKey);
     };
-  }, [axis, camera, camDir, controls, enabled, gl, hitPoint, ndc, onPushPull, planeNormal, raycaster, scene, side, snapEnabled, snapPoint, venue, scope]);
+  }, [axis, camera, camDir, controls, enabled, gl, hasPublisher, hitPoint, ndc, planeNormal, raycaster, scene, side, snapPoint, scope]);
 
   if (!enabled || !hover) return null;
   return <FaceHighlight point={hover.point} normal={hover.normal} inferred={!!hover.inferred} />;

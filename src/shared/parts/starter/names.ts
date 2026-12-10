@@ -21,6 +21,7 @@ const englishNames: Record<StarterKey, PartNames> = {
   pipeClothFlat: { name: 'Fabric-covered pipe frame', category: 'Walls' },
   braceBallast: { name: 'Ballasted triangular brace', category: 'Braces' },
   slidingWindow: { name: 'Sliding window', category: 'Walls' },
+  sceneryHinge: { name: 'Theatre loose-pin hinge (DIN 56923)', category: 'Technical equipment' },
 };
 
 const namesById = new Map(

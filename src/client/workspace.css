@@ -799,3 +799,8 @@ body:has(.workspace) { background: var(--ui-bg); color: var(--ui-ink); }
   border: 1px solid var(--line, #d4d9d2); border-radius: 6px;
 }
 .surface-catalog-item img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }
+.part-joint-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.part-joint-row { display: grid; gap: 4px; padding: 6px; border: 1px solid var(--ui-line); border-radius: 6px; background: #f8faf9; }
+.part-joint-controls { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.part-joint-controls select { flex: 1 1 120px; min-width: 0; }
+.part-joint-add { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ui-line); }

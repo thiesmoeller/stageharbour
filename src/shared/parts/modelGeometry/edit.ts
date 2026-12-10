@@ -968,8 +968,45 @@ export function pushPullRegion(source: GeometryDocument, regionId: GeometryId, d
   if (through && regionTouchesOuterBoundary(doc, host, region)) {
     return fail('Durchdrücken bis zur Außenkante ist ohne CSG noch nicht unterstützt. Öffnung etwas nach innen versetzen.');
   }
-  if (through && ((host.holes.length > 0) || (opposite?.holes.length ?? 0) > 0)) {
+  if (through && bodyFaces(doc, body).some(f => f.holes.length > 0)) {
     return fail('Mehrere Durchdrücke auf demselben Körper sind ohne CSG noch nicht unterstützt.');
+  }
+  if (intoSolid && !through && bodyFaces(doc, body).some(f => f.holes.length > 0)) {
+    // Check if the swept prism of the blind recess overlaps any inner tunnel/pocket wall.
+    const holeEdgeIds = new Set(
+      bodyFaces(doc, body).flatMap(f => f.holes.flatMap(h => h.edgeIds)),
+    );
+    const rPts = loopPositions(doc, region.outer);
+    const sweptPts = [
+      ...rPts.map(p => add(p, scale(host.normal, -0.5))),
+      ...rPts.map(p => add(p, scale(host.normal, depth))),
+    ];
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const p of sweptPts) {
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+      if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+    }
+    const hitsInnerWall = bodyFaces(doc, body).some(other => {
+      if (other.id === host.id) return false;
+      if (!other.outer.edgeIds.some(eid => holeEdgeIds.has(eid))) return false;
+      const oPts = loopPositions(doc, other.outer);
+      if (!oPts.length) return false;
+      let oMinX = Infinity, oMinY = Infinity, oMinZ = Infinity;
+      let oMaxX = -Infinity, oMaxY = -Infinity, oMaxZ = -Infinity;
+      for (const p of oPts) {
+        if (p.x < oMinX) oMinX = p.x; if (p.x > oMaxX) oMaxX = p.x;
+        if (p.y < oMinY) oMinY = p.y; if (p.y > oMaxY) oMaxY = p.y;
+        if (p.z < oMinZ) oMinZ = p.z; if (p.z > oMaxZ) oMaxZ = p.z;
+      }
+      return minX <= oMaxX + 1e-3 && maxX >= oMinX - 1e-3
+        && minY <= oMaxY + 1e-3 && maxY >= oMinY - 1e-3
+        && minZ <= oMaxZ + 1e-3 && maxZ >= oMinZ - 1e-3;
+    });
+    if (hitsInnerWall) {
+      return fail('Vertiefung trifft auf eine bestehende Öffnung und erfordert CSG.');
+    }
   }
 
   const holeLoop: GeometryFace['outer'] = {

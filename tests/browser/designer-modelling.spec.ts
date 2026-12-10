@@ -18,7 +18,11 @@ async function point(page: Page, match: (id: string) => boolean): Promise<Point>
   let found: Point | undefined;
   await expect.poll(async () => {
     const points = JSON.parse(await preview(page).getAttribute('data-handles') ?? '[]') as Point[];
-    found = points.find(item => match(item.id));
+    found = points.find(item =>
+      match(item.id)
+      && item.x >= 0 && item.x <= box.width
+      && item.y >= 0 && item.y <= box.height,
+    );
     return !!found;
   }).toBe(true);
   return { id: found!.id, x: box.x + found!.x, y: box.y + found!.y };

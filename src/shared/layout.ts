@@ -143,6 +143,18 @@ export const layoutObjectSchema = z.strictObject({
 });
 export type LayoutObject = z.infer<typeof layoutObjectSchema>;
 
+/** Default hardware connecting stage elements: DIN 56923 loose-pin scenery hinge (Würth 0688 400 000). */
+export const DEFAULT_JOINT_HARDWARE = 'kulissenscharnier-din56923';
+export const DEFAULT_JOINT_HINGE_VARIANT = '70x55-2';
+export const DEFAULT_HINGES_PER_JOINT = 2;
+
+export const SCENERY_HINGE_VARIANTS = [
+  { key: '70x55-2', label: '70 × 55 mm · 2 mm Spiel (Würth 0688 400 000)' },
+  { key: '60x90-2', label: '60 × 90 mm · 2 mm Spiel (Würth 0688 400 004)' },
+  { key: '70x55-10', label: '70 × 55 mm · 10 mm Spiel (Würth 0688 400 007)' },
+  { key: '60x90-10', label: '60 × 90 mm · 10 mm Spiel (Würth 0688 400 009)' },
+] as const;
+
 export const jointEndpointSchema = z.strictObject({
   object: z.uuid(),
   connector: resolvedPartElementKeySchema,
@@ -151,6 +163,12 @@ export const jointSchema = z.strictObject({
   id: z.uuid().optional(),
   a: jointEndpointSchema,
   b: jointEndpointSchema,
+  /** Hardware material key used for this connection (defaults to `kulissenscharnier-din56923`). */
+  hardware: z.string().min(1).max(80).optional(),
+  /** Hinge variant key (e.g. `70x55-2`, `60x90-2`, `70x55-10`, `60x90-10`). */
+  variant: z.string().min(1).max(40).optional(),
+  /** Number of hinges/fasteners at this joint (defaults to 2; 0 omits hardware from BOM). */
+  count: z.number().int().min(0).max(20).optional(),
 }).refine(joint => joint.a.object !== joint.b.object || joint.a.connector !== joint.b.connector,
   'A joint connects two different connector endpoints');
 export type Joint = z.infer<typeof jointSchema>;

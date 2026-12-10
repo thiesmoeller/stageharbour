@@ -343,9 +343,24 @@ export const traitsSchema = z.strictObject({
   stock: z.enum(STOCK_MODES),
   /** Hint for the plan painter; the kernel does not interpret it. Defaults to the footprint. */
   planSymbol: z.enum(PLAN_SYMBOLS).optional(),
+  /**
+   * Whether this part can be connected to other elements with loose-pin scenery hinges (DIN 56923).
+   * When omitted, defaults to `true` iff the part declares at least one `hinge-edge` connector.
+   */
+  hingeConnectable: z.boolean().optional(),
 });
 export type PartTraits = z.infer<typeof traitsSchema>;
 export type StockMode = PartTraits['stock'];
+
+/**
+ * Whether a part can be joined with theatre loose-pin hinges (Kulissenscharnier DIN 56923).
+ * Explicit `traits.hingeConnectable` always wins; otherwise defaults to `true` iff the part
+ * declares at least one `hinge-edge` connector.
+ */
+export function isHingeConnectable(definition: Pick<PartDefinition, 'traits' | 'connectors'>): boolean {
+  if (definition.traits.hingeConnectable !== undefined) return definition.traits.hingeConnectable;
+  return (definition.connectors ?? []).some(connector => connector.kind === 'hinge-edge');
+}
 
 export const hardwareSchema = z.strictObject({
   material: partKeySchema,

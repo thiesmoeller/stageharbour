@@ -45,6 +45,34 @@
         "updatedAt": "<time>"
       },
       {
+        "id": "5a17e9a0-0000-4000-8000-000000000017",
+        "name": "Kulissenscharnier DIN 56923",
+        "category": "Technik",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [
+          {
+            "key": "70x55-2",
+            "label": "70 × 55 mm · 2 mm Spiel (Würth 0688 400 000)"
+          },
+          {
+            "key": "60x90-2",
+            "label": "60 × 90 mm · 2 mm Spiel (Würth 0688 400 004)"
+          },
+          {
+            "key": "70x55-10",
+            "label": "70 × 55 mm · 10 mm Spiel (Würth 0688 400 007)"
+          },
+          {
+            "key": "60x90-10",
+            "label": "60 × 90 mm · 10 mm Spiel (Würth 0688 400 009)"
+          }
+        ],
+        "stock": "count",
+        "updatedAt": "<time>"
+      },
+      {
         "id": "5a17e9a0-0000-4000-8000-000000000009",
         "name": "Lautsprecher",
         "category": "Technik",
@@ -319,6 +347,34 @@
         "favourite": false,
         "variants": [],
         "stock": "none",
+        "updatedAt": "<time>"
+      },
+      {
+        "id": "5a17e9a0-0000-4000-8000-000000000017",
+        "name": "Kulissenscharnier DIN 56923",
+        "category": "Technik",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [
+          {
+            "key": "70x55-2",
+            "label": "70 × 55 mm · 2 mm Spiel (Würth 0688 400 000)"
+          },
+          {
+            "key": "60x90-2",
+            "label": "60 × 90 mm · 2 mm Spiel (Würth 0688 400 004)"
+          },
+          {
+            "key": "70x55-10",
+            "label": "70 × 55 mm · 10 mm Spiel (Würth 0688 400 007)"
+          },
+          {
+            "key": "60x90-10",
+            "label": "60 × 90 mm · 10 mm Spiel (Würth 0688 400 009)"
+          }
+        ],
+        "stock": "count",
         "updatedAt": "<time>"
       },
       {
@@ -17166,6 +17222,34 @@
         "updatedAt": "<time>"
       },
       {
+        "id": "5a17e9a0-0000-4000-8000-000000000017",
+        "name": "Kulissenscharnier DIN 56923",
+        "category": "Technik",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [
+          {
+            "key": "70x55-2",
+            "label": "70 × 55 mm · 2 mm Spiel (Würth 0688 400 000)"
+          },
+          {
+            "key": "60x90-2",
+            "label": "60 × 90 mm · 2 mm Spiel (Würth 0688 400 004)"
+          },
+          {
+            "key": "70x55-10",
+            "label": "70 × 55 mm · 10 mm Spiel (Würth 0688 400 007)"
+          },
+          {
+            "key": "60x90-10",
+            "label": "60 × 90 mm · 10 mm Spiel (Würth 0688 400 009)"
+          }
+        ],
+        "stock": "count",
+        "updatedAt": "<time>"
+      },
+      {
         "id": "5a17e9a0-0000-4000-8000-000000000009",
         "name": "Lautsprecher",
         "category": "Technik",
@@ -17460,6 +17544,34 @@
           }
         ],
         "stock": "item",
+        "updatedAt": "<time>"
+      },
+      {
+        "id": "5a17e9a0-0000-4000-8000-000000000017",
+        "name": "Kulissenscharnier DIN 56923",
+        "category": "Technik",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [
+          {
+            "key": "70x55-2",
+            "label": "70 × 55 mm · 2 mm Spiel (Würth 0688 400 000)"
+          },
+          {
+            "key": "60x90-2",
+            "label": "60 × 90 mm · 2 mm Spiel (Würth 0688 400 004)"
+          },
+          {
+            "key": "70x55-10",
+            "label": "70 × 55 mm · 10 mm Spiel (Würth 0688 400 007)"
+          },
+          {
+            "key": "60x90-10",
+            "label": "60 × 90 mm · 10 mm Spiel (Würth 0688 400 009)"
+          }
+        ],
+        "stock": "count",
         "updatedAt": "<time>"
       },
       {
@@ -18108,6 +18220,13 @@
       },
       {
         "kind": "hardware",
+        "key": "kulissenscharnier-din56923",
+        "name": "Kulissenscharnier DIN 56923 (aushängbar, Stahl)",
+        "color": "#8a9096",
+        "weightKgPerPiece": 0.12
+      },
+      {
+        "kind": "hardware",
         "key": "phenol-koerper",
         "name": "Phenolharz-Körper",
         "color": "#4a3426",
@@ -18383,6 +18502,13 @@
             "name": "Holzkörper",
             "color": "#9a7959",
             "weightKgPerPiece": 0
+          },
+          {
+            "kind": "hardware",
+            "key": "kulissenscharnier-din56923",
+            "name": "Kulissenscharnier DIN 56923 (aushängbar, Stahl)",
+            "color": "#8a9096",
+            "weightKgPerPiece": 0.12
           },
           {
             "kind": "profile",
@@ -26572,6 +26698,246 @@
             "traits": {
               "stock": "item"
             }
+          },
+          {
+            "id": "5a17e9a0-0000-4000-8000-000000000017",
+            "revision": 1,
+            "name": "Kulissenscharnier DIN 56923",
+            "category": "Technik",
+            "description": "Aushängbares Kulissenscharnier mit Axialspiel und Ringstift nach DIN 56923 (Stahl blank, 3 mm, Rolle Ø 9 mm, Stift Ø 6 mm). Standard-Verbinder für Bühnenelemente.",
+            "parameters": [
+              {
+                "key": "A",
+                "label": "Länge A (mm)",
+                "type": "length",
+                "default": 70,
+                "scope": "variant",
+                "range": {
+                  "min": 40,
+                  "max": 140,
+                  "step": 5
+                }
+              },
+              {
+                "key": "B",
+                "label": "Gesamtbreite B (mm)",
+                "type": "length",
+                "default": 55,
+                "scope": "variant",
+                "range": {
+                  "min": 40,
+                  "max": 120,
+                  "step": 5
+                }
+              },
+              {
+                "key": "spiel",
+                "label": "Axialspiel (mm)",
+                "type": "length",
+                "default": 2,
+                "scope": "variant",
+                "values": [
+                  2,
+                  10
+                ]
+              },
+              {
+                "key": "open",
+                "label": "Winkel (°)",
+                "type": "angle",
+                "default": 0,
+                "scope": "state",
+                "range": {
+                  "min": -180,
+                  "max": 180,
+                  "step": 5
+                }
+              }
+            ],
+            "variants": [
+              {
+                "key": "70x55-2",
+                "label": "70 × 55 mm · 2 mm Spiel (Würth 0688 400 000)",
+                "values": {
+                  "A": 70,
+                  "B": 55,
+                  "spiel": 2
+                }
+              },
+              {
+                "key": "60x90-2",
+                "label": "60 × 90 mm · 2 mm Spiel (Würth 0688 400 004)",
+                "values": {
+                  "A": 60,
+                  "B": 90,
+                  "spiel": 2
+                }
+              },
+              {
+                "key": "70x55-10",
+                "label": "70 × 55 mm · 10 mm Spiel (Würth 0688 400 007)",
+                "values": {
+                  "A": 70,
+                  "B": 55,
+                  "spiel": 10
+                }
+              },
+              {
+                "key": "60x90-10",
+                "label": "60 × 90 mm · 10 mm Spiel (Würth 0688 400 009)",
+                "values": {
+                  "A": 60,
+                  "B": 90,
+                  "spiel": 10
+                }
+              }
+            ],
+            "derived": [
+              {
+                "key": "blatt",
+                "formula": "(B - 9) / 2"
+              }
+            ],
+            "bodies": [
+              {
+                "key": "fluegel-links",
+                "label": "Flügel links",
+                "material": "kulissenscharnier-din56923",
+                "displayOnly": true,
+                "kind": "box",
+                "size": [
+                  "blatt",
+                  "A",
+                  3
+                ],
+                "at": [
+                  "-4.5 - blatt / 2",
+                  "A / 2",
+                  0
+                ]
+              },
+              {
+                "key": "fluegel-rechts",
+                "label": "Flügel rechts",
+                "material": "kulissenscharnier-din56923",
+                "displayOnly": true,
+                "kind": "box",
+                "size": [
+                  "blatt",
+                  "A",
+                  3
+                ],
+                "at": [
+                  "4.5 + blatt / 2",
+                  "A / 2",
+                  0
+                ],
+                "rotation": [
+                  0,
+                  "open",
+                  0
+                ],
+                "pivot": [
+                  0,
+                  "A / 2",
+                  0
+                ]
+              },
+              {
+                "key": "rolle",
+                "label": "Rolle Ø 9 mm",
+                "material": "kulissenscharnier-din56923",
+                "displayOnly": true,
+                "kind": "box",
+                "size": [
+                  9,
+                  "A",
+                  9
+                ],
+                "at": [
+                  0,
+                  "A / 2",
+                  0
+                ]
+              },
+              {
+                "key": "ringstift",
+                "label": "Ringstift Ø 6 mm",
+                "material": "kulissenscharnier-din56923",
+                "displayOnly": true,
+                "kind": "box",
+                "size": [
+                  6,
+                  "A + 18",
+                  6
+                ],
+                "at": [
+                  0,
+                  "A / 2 + 7",
+                  0
+                ]
+              },
+              {
+                "key": "ring",
+                "label": "Aushebering",
+                "material": "kulissenscharnier-din56923",
+                "displayOnly": true,
+                "kind": "box",
+                "size": [
+                  14,
+                  14,
+                  4
+                ],
+                "at": [
+                  0,
+                  "A + 18",
+                  0
+                ]
+              }
+            ],
+            "connectors": [
+              {
+                "key": "fluegel-a",
+                "label": "Flügel A",
+                "kind": "hinge-edge",
+                "at": [
+                  "-B / 2",
+                  0,
+                  0
+                ],
+                "axis": [
+                  0,
+                  1,
+                  0
+                ],
+                "length": "A"
+              },
+              {
+                "key": "fluegel-b",
+                "label": "Flügel B",
+                "kind": "hinge-edge",
+                "at": [
+                  "B / 2",
+                  0,
+                  0
+                ],
+                "axis": [
+                  0,
+                  1,
+                  0
+                ],
+                "length": "A"
+              }
+            ],
+            "traits": {
+              "stock": "count"
+            },
+            "hardware": [
+              {
+                "material": "kulissenscharnier-din56923",
+                "quantity": 1
+              }
+            ]
           },
           {
             "id": "5a17e9a0-0000-4000-8000-000000000009",
@@ -35562,7 +35928,7 @@
     "request": "GET /api/schemas/part-library.schema.json",
     "status": 200,
     "body": {
-      "sha256": "6d6010194c7e35bf034c1357f49e3d6140a60dada4e25aeeda9099bb590cd2ae"
+      "sha256": "341a97173f37bc2faa4d9af33ee63d1c24c4de4659be914cfda847195188fc2d"
     }
   },
   {
@@ -35688,6 +36054,34 @@
           }
         ],
         "stock": "item",
+        "updatedAt": "<time>"
+      },
+      {
+        "id": "5a17e9a0-0000-4000-8000-000000000017",
+        "name": "Kulissenscharnier DIN 56923",
+        "category": "Technik",
+        "latestRevision": 1,
+        "archived": false,
+        "favourite": false,
+        "variants": [
+          {
+            "key": "70x55-2",
+            "label": "70 × 55 mm · 2 mm Spiel (Würth 0688 400 000)"
+          },
+          {
+            "key": "60x90-2",
+            "label": "60 × 90 mm · 2 mm Spiel (Würth 0688 400 004)"
+          },
+          {
+            "key": "70x55-10",
+            "label": "70 × 55 mm · 10 mm Spiel (Würth 0688 400 007)"
+          },
+          {
+            "key": "60x90-10",
+            "label": "60 × 90 mm · 10 mm Spiel (Würth 0688 400 009)"
+          }
+        ],
+        "stock": "count",
         "updatedAt": "<time>"
       },
       {

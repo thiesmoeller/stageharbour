@@ -366,7 +366,7 @@
 .workspace[data-workbench="v3"] .designer-shell .model-tool-icon .tool-icon { display: block; }
 .workspace[data-workbench="v3"] .designer-shell .inspector-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
   background: #edf2ef;
 }
 .workspace[data-workbench="v3"] .designer-shell .inspector-tab {

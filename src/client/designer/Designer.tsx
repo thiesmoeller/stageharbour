@@ -1,7 +1,7 @@
 import type { ModelMessage } from './modelling/tools.js';
 import { useLocale } from '../i18n.js';
 import { RequisitenPanel, useWorkspaceAssets } from '../editor/RequisitenPanel.js';
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Me } from '../../shared/contracts.js';
 import { can } from '../../shared/permissions.js';
@@ -123,6 +123,26 @@ function liveCheck(definition: PartDefinition, context: ReturnType<typeof create
   }
 }
 
+const DESIGNER_LEFT_MIN = 180;
+const DESIGNER_LEFT_MAX = 480;
+const DESIGNER_LEFT_DEFAULT = 200;
+const DESIGNER_RIGHT_MIN = 260;
+const DESIGNER_RIGHT_MAX = 600;
+const DESIGNER_RIGHT_DEFAULT = 280;
+
+function readStoredPanelWidth(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw ? Number(raw) : NaN;
+    if (Number.isFinite(parsed)) return Math.min(max, Math.max(min, Math.round(parsed)));
+  } catch { /* ignore storage restrictions */ }
+  return fallback;
+}
+
+function writeStoredPanelWidth(key: string, value: number): void {
+  try { window.localStorage.setItem(key, String(Math.round(value))); } catch { /* ignore */ }
+}
+
 /** Parameters whose default or variant values differ, so that preview overrides of them stop hiding the edit. */
 function changedParameters(before: PartDefinition, after: PartDefinition): string[] {
   const changed: string[] = [];
@@ -180,6 +200,10 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
   const presentation = useSpatialPresentation(workbench, 'part');
   const [hierarchyOpen, setHierarchyOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [leftWidth, setLeftWidth] = useState(() => readStoredPanelWidth('stageharbour.designer.leftWidth', DESIGNER_LEFT_DEFAULT, DESIGNER_LEFT_MIN, DESIGNER_LEFT_MAX));
+  const [rightWidth, setRightWidth] = useState(() => readStoredPanelWidth('stageharbour.designer.rightWidth', DESIGNER_RIGHT_DEFAULT, DESIGNER_RIGHT_MIN, DESIGNER_RIGHT_MAX));
+  const leftPanelRef = useRef<HTMLDivElement>(null);
+  const rightPanelRef = useRef<HTMLDivElement>(null);
   const editorRoot = useRef<HTMLElement>(null);
   const renameFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(renameFrame.current), []);
@@ -896,7 +920,7 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
     Bibliothek / Gliederung
   </button>;
 
-  const leftColumn = <div className="designer-left" id="designer-hierarchy" hidden={modelling && !hierarchyOpen}>
+  const leftColumn = <div ref={leftPanelRef} className="designer-left" id="designer-hierarchy" hidden={modelling && !hierarchyOpen}>
     <LibrarySidebar workspaceId={workspaceId} parts={parts} currentId={isNew ? undefined : saved?.id} readOnly={readOnly}
       onOpen={id => void open(id)} onNew={() => void createNew()} onDuplicate={id => void duplicate(id)}
       onChanged={() => void refreshLibrary()} onImported={imported} />
@@ -930,11 +954,65 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
   const openingInstructions = 'Loch schneiden: Vieleck oder Rechteck auf die Platte zeichnen, dann mit Drücken/Ziehen nach hinten durch die Platte ziehen. Der Umriss allein ist noch kein Loch.';
   useDocumentTab(workbench && partId && saved?.id === partId && phase.kind === 'idle' ? starterPartNames(saved.definition, language).name : undefined,
     t("Part", "Bauteil"), readOnly, saveState.kind === 'saving' || !!busy);
+  function updatePanelWidth(side: 'left' | 'right', next: number) {
+    if (side === 'left') {
+      const clamped = Math.min(DESIGNER_LEFT_MAX, Math.max(DESIGNER_LEFT_MIN, Math.round(next)));
+      setLeftWidth(clamped);
+      writeStoredPanelWidth('stageharbour.designer.leftWidth', clamped);
+    } else {
+      const clamped = Math.min(DESIGNER_RIGHT_MAX, Math.max(DESIGNER_RIGHT_MIN, Math.round(next)));
+      setRightWidth(clamped);
+      writeStoredPanelWidth('stageharbour.designer.rightWidth', clamped);
+    }
+  }
+
+  function startPanelResize(side: 'left' | 'right', event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const startX = event.clientX;
+    const startWidth = side === 'left' ? leftWidth : rightWidth;
+    let latestWidth = startWidth;
+    const onMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const raw = side === 'left' ? startWidth + dx : startWidth - dx;
+      const clamped = side === 'left'
+        ? Math.min(DESIGNER_LEFT_MAX, Math.max(DESIGNER_LEFT_MIN, Math.round(raw)))
+        : Math.min(DESIGNER_RIGHT_MAX, Math.max(DESIGNER_RIGHT_MIN, Math.round(raw)));
+      latestWidth = clamped;
+      if (side === 'left') setLeftWidth(clamped);
+      else setRightWidth(clamped);
+    };
+    const onEnd = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
+      writeStoredPanelWidth(side === 'left' ? 'stageharbour.designer.leftWidth' : 'stageharbour.designer.rightWidth', latestWidth);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  }
+
+  function autoFitPanel(side: 'left' | 'right') {
+    const el = side === 'left' ? leftPanelRef.current : rightPanelRef.current;
+    const fallback = side === 'left' ? DESIGNER_LEFT_DEFAULT : DESIGNER_RIGHT_DEFAULT;
+    if (!el) { updatePanelWidth(side, fallback); return; }
+    const needed = el.scrollWidth + 16;
+    const current = side === 'left' ? leftWidth : rightWidth;
+    if (needed > current + 4) updatePanelWidth(side, needed);
+    else updatePanelWidth(side, fallback);
+  }
+
   function resetWorkspace() {
     controller.current?.cancel();
     setTool('select');
     setHierarchyOpen(true);
     setInspectorOpen(true);
+    updatePanelWidth('left', DESIGNER_LEFT_DEFAULT);
+    updatePanelWidth('right', DESIGNER_RIGHT_DEFAULT);
     presentation.reset();
     fit();
   }
@@ -1011,8 +1089,33 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
     {menu.anchor && <CommandContextMenu id={menu.id} label={t("Part actions", "Bauteil-Aktionen")} anchor={menu.anchor} onClose={menu.close}
       commands={[propertiesCommand, fitCommand, renameCommand, ...(selection || multi.length
         ? [groupCommand, explodeCommand, deleteCommand] : [editCommands.undo, editCommands.redo])]} />}
-    <div className={`designer-layout ${hierarchyOpen ? '' : 'hierarchy-collapsed'}`}>
+    <div
+      className={`designer-layout ${hierarchyOpen ? '' : 'hierarchy-collapsed'}`}
+      style={modelling ? {
+        '--designer-left-width': `${leftWidth}px`,
+        '--designer-right-width': `${rightWidth}px`,
+      } as CSSProperties : undefined}
+    >
       {leftColumn}
+      {modelling && <div
+        className="designer-splitter designer-splitter-left"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("Resize hierarchy panel", "Struktur-Leiste skalieren")}
+        aria-valuemin={DESIGNER_LEFT_MIN}
+        aria-valuemax={DESIGNER_LEFT_MAX}
+        aria-valuenow={leftWidth}
+        tabIndex={hierarchyOpen ? 0 : -1}
+        hidden={!hierarchyOpen}
+        title={t("Drag to resize · Double-click to fit content", "Ziehen zum Skalieren · Doppelklick passt Breite an Inhalt an")}
+        onPointerDown={event => startPanelResize('left', event)}
+        onDoubleClick={() => autoFitPanel('left')}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft') { event.preventDefault(); updatePanelWidth('left', leftWidth - 16); }
+          else if (event.key === 'ArrowRight') { event.preventDefault(); updatePanelWidth('left', leftWidth + 16); }
+          else if (event.key === 'Home') { event.preventDefault(); updatePanelWidth('left', DESIGNER_LEFT_DEFAULT); }
+        }}
+      />}
       <div className="designer-centre">
         {phase.kind === 'loading' && <p className="muted" role="status">{t("Loading part…", "Bauteil wird geladen …")}</p>}
         {phase.kind === 'missing' && <div className="designer-missing" role="alert" data-testid="designer-missing">
@@ -1080,7 +1183,26 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
           {!workbench && openingHint && <p className="muted" data-testid="designer-opening-hint">{openingInstructions}</p>}
         </>}
       </div>
-      <div id={workbench ? "designer-properties" : undefined} className="designer-right" hidden={workbench && !inspectorOpen}>{inspector}</div>
+      {modelling && <div
+        className="designer-splitter designer-splitter-right"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("Resize inspector panel", "Eigenschaften-Leiste skalieren")}
+        aria-valuemin={DESIGNER_RIGHT_MIN}
+        aria-valuemax={DESIGNER_RIGHT_MAX}
+        aria-valuenow={rightWidth}
+        tabIndex={(!workbench || inspectorOpen) ? 0 : -1}
+        hidden={workbench && !inspectorOpen}
+        title={t("Drag to resize · Double-click to fit content", "Ziehen zum Skalieren · Doppelklick passt Breite an Inhalt an")}
+        onPointerDown={event => startPanelResize('right', event)}
+        onDoubleClick={() => autoFitPanel('right')}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft') { event.preventDefault(); updatePanelWidth('right', rightWidth + 16); }
+          else if (event.key === 'ArrowRight') { event.preventDefault(); updatePanelWidth('right', rightWidth - 16); }
+          else if (event.key === 'Home') { event.preventDefault(); updatePanelWidth('right', DESIGNER_RIGHT_DEFAULT); }
+        }}
+      />}
+      <div ref={rightPanelRef} id={workbench ? "designer-properties" : undefined} className="designer-right" hidden={workbench && !inspectorOpen}>{inspector}</div>
     </div>
   </section>;
 }

@@ -244,7 +244,13 @@ export async function pushPullRegionWithKernel(
   const pts2 = projectLoop2(pts3, origin, u, v);
 
   const isSubtract = signedDepth < 0;
-  const start = isSubtract ? signedDepth : -0.5;
+  const bodyVerts = hostBody.vertexIds
+    .map(id => source.vertices.find(item => item.id === id)?.position)
+    .filter((p): p is Vec3 => !!p);
+  const along = bodyVerts.map(p => dot(p, normal));
+  const thickness = along.length ? Math.max(...along) - Math.min(...along) : Infinity;
+  const isThrough = isSubtract && Math.abs(signedDepth) >= thickness - 0.5;
+  const start = isSubtract ? (isThrough ? signedDepth - 0.5 : signedDepth) : -0.5;
   const end = isSubtract ? 0.5 : signedDepth;
 
   const res = await kernel.booleanPlanarBody({
@@ -269,15 +275,9 @@ export async function pushPullRegionWithKernel(
   const valid = documentValid(nextDoc);
   if (!valid.ok) return { ok: false, message: valid.message };
 
-  let kind: 'through' | 'blind' | 'extrude' = 'extrude';
-  if (isSubtract) {
-    const bodyVerts = hostBody.vertexIds
-      .map(id => source.vertices.find(item => item.id === id)?.position)
-      .filter((p): p is Vec3 => !!p);
-    const along = bodyVerts.map(p => dot(p, normal));
-    const thickness = along.length ? Math.max(...along) - Math.min(...along) : Infinity;
-    kind = Math.abs(signedDepth) >= thickness - 1e-2 ? 'through' : 'blind';
-  }
+  const kind: 'through' | 'blind' | 'extrude' = isSubtract
+    ? (isThrough ? 'through' : 'blind')
+    : 'extrude';
   return { ok: true, document: nextDoc, kind };
 }
 

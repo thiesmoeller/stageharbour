@@ -64,6 +64,11 @@ export const STARTER_MATERIALS: PartMaterial[] = [
   },
   { kind: 'hardware', key: 'spanngurt-25', name: 'Spanngurt 25 mm', weightKgPerPiece: 0.3, color: '#c0392b' },
   {
+    kind: 'hardware', key: 'kulissenscharnier-din56923',
+    name: 'Kulissenscharnier DIN 56923 (aushängbar, Stahl)',
+    weightKgPerPiece: 0.12, color: '#8a9096',
+  },
+  {
     kind: 'profile', key: 'alurohr-30', name: 'Aluminiumrohr 30 × 2 mm',
     section: { width: 30, height: 30, shape: 'tube', wall: 2 }, weightKgPerM: 0.48, color: '#c4c8cd',
   },

@@ -1,10 +1,13 @@
 import { useLocale } from '../i18n.js';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { LayoutObject, PartFaceFinish } from '../../shared/layout.js';
+import {
+  DEFAULT_HINGES_PER_JOINT, DEFAULT_JOINT_HINGE_VARIANT, SCENERY_HINGE_VARIANTS,
+  type Joint, type LayoutObject, type PartFaceFinish,
+} from '../../shared/layout.js';
 import type { ResolvedLayoutObject } from '../../shared/layoutObjects.js';
 import { fittingStockItems, stockItemFits } from '../../shared/partLists.js';
 import type { PartSummary, StockItem } from '../../shared/parts/catalog.js';
-import type { PartParameter } from '../../shared/parts/definition.js';
+import { isHingeConnectable, type PartParameter } from '../../shared/parts/definition.js';
 import { visibleParameters } from '../../shared/parts/visibleParameters.js';
 import type { FaceSurfacing, SurfaceFinish } from '../../shared/surfaces.js';
 import { confirmDiscardPending, usePendingApplyForm } from './usePendingApplyForm.js';
@@ -81,7 +84,7 @@ function ParameterField({ parameter, value }: { parameter: PartParameter; value:
     defaultValue={value} required /></div>;
 }
 
-export function PartInspector({ item, summary, latestRevision, stockItems, assignedElsewhere = new Map(), supports, readOnly, onApply, onRemove, onUpdateRevision, onPendingChange }: {
+export function PartInspector({ item, summary, latestRevision, stockItems, assignedElsewhere = new Map(), supports, readOnly, onApply, onRemove, onUpdateRevision, onPendingChange, joints = [], otherObjects = [], onConnect, onUpdateJoint, onDisconnect }: {
   item: ResolvedLayoutObject;
   summary?: PartSummary;
   latestRevision?: number;
@@ -94,6 +97,11 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
   onRemove: () => void;
   onUpdateRevision: () => void;
   onPendingChange?: (pending: boolean) => void;
+  joints?: readonly Joint[];
+  otherObjects?: readonly { id: string; label: string; hingeConnectable?: boolean }[];
+  onConnect?: (targetObjectId: string, variant: string, count: number) => void;
+  onUpdateJoint?: (joint: Joint, patch: { variant?: string; count?: number }) => void;
+  onDisconnect?: (joint: Joint) => void;
 }) {
   const { object, definition, resolved } = item;
   const { t } = useLocale();
@@ -103,6 +111,13 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
   const parameters = visibleParameters(definition, variantKey || undefined);
   const faces = [...new Map(resolved.faces.map(face => [face.key, face])).values()];
   const [finishes, setFinishes] = useState<NonNullable<LayoutObject['finishes']>>(() => object.finishes ?? {});
+  const [connectTarget, setConnectTarget] = useState('');
+  const [connectVariant, setConnectVariant] = useState<string>(DEFAULT_JOINT_HINGE_VARIANT);
+  const [connectCount, setConnectCount] = useState<number>(DEFAULT_HINGES_PER_JOINT);
+  const myJoints = joints.filter(joint => joint.a.object === object.id || joint.b.object === object.id);
+  const labelById = new Map(otherObjects.map(entry => [entry.id, entry.label]));
+  const canConnectHinges = isHingeConnectable(item.definition);
+  const connectableTargets = otherObjects.filter(entry => entry.hingeConnectable !== false);
   const compatibleStock = fittingStockItems(stockItems, item);
   const assigned = object.stockItemId ? stockItems.find(stock => stock.id === object.stockItemId) : undefined;
   const stockOptions = assigned && !compatibleStock.includes(assigned) ? [assigned, ...compatibleStock] : compatibleStock;
@@ -215,6 +230,85 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
           if (ok) onRemove();
         })}>{t("Delete part", "Bauteil löschen")}</button></div>}
     </fieldset></form>
+    {(myJoints.length > 0 || (canConnectHinges && !readOnly && connectableTargets.length > 0 && onConnect)) && (
+      <details open={myJoints.length > 0} data-testid="part-connections">
+        <summary>
+          {t("Connections · Loose-pin hinge DIN 56923", "Verbindungen · Kulissenscharnier DIN 56923")} ({myJoints.length})
+        </summary>
+        {myJoints.length === 0
+          ? <p className="muted">{t("No hinge connections yet.", "Noch keine Scharnier-Verbindungen.")}</p>
+          : <ul className="part-joint-list">
+            {myJoints.map((joint, idx) => {
+              const partnerId = joint.a.object === object.id ? joint.b.object : joint.a.object;
+              const partnerLabel = labelById.get(partnerId) ?? partnerId.slice(0, 8);
+              const variant = joint.variant ?? DEFAULT_JOINT_HINGE_VARIANT;
+              const count = joint.count ?? DEFAULT_HINGES_PER_JOINT;
+              return <li key={joint.id ?? `${joint.a.object}-${joint.b.object}-${idx}`} className="part-joint-row">
+                <div><strong>{partnerLabel}</strong></div>
+                <div className="part-joint-controls">
+                  <select
+                    aria-label={t("Hinge variant", "Scharnier-Variante")}
+                    value={variant}
+                    disabled={readOnly || !onUpdateJoint}
+                    onChange={event => onUpdateJoint?.(joint, { variant: event.target.value })}
+                  >
+                    {SCENERY_HINGE_VARIANTS.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
+                  </select>
+                  <input
+                    type="number"
+                    aria-label={t("Hinge count", "Anzahl Scharniere")}
+                    min={0} max={20} step={1}
+                    value={count}
+                    disabled={readOnly || !onUpdateJoint}
+                    style={{ width: '4.2rem' }}
+                    onChange={event => onUpdateJoint?.(joint, { count: Math.max(0, Math.min(20, Math.round(Number(event.target.value) || 0))) })}
+                  />
+                  {!readOnly && onDisconnect && (
+                    <button type="button" className="quiet" onClick={() => onDisconnect(joint)}>
+                      {t("Disconnect", "Trennen")}
+                    </button>
+                  )}
+                </div>
+              </li>;
+            })}
+          </ul>}
+        {canConnectHinges && !readOnly && connectableTargets.length > 0 && onConnect && (
+          <div className="part-joint-add">
+            <label htmlFor="part-connect-target">{t("Connect with element", "Mit Bauteil verbinden")}</label>
+            <select id="part-connect-target" value={connectTarget} onChange={event => setConnectTarget(event.target.value)}>
+              <option value="">{t("Choose element…", "Bauteil wählen …")}</option>
+              {connectableTargets.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+            </select>
+            <div className="part-joint-controls">
+              <select
+                aria-label={t("Hinge variant", "Scharnier-Variante")}
+                value={connectVariant}
+                onChange={event => setConnectVariant(event.target.value)}
+              >
+                {SCENERY_HINGE_VARIANTS.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
+              </select>
+              <input
+                type="number"
+                aria-label={t("Hinge count", "Anzahl Scharniere")}
+                min={0} max={20} step={1}
+                value={connectCount}
+                style={{ width: '4.2rem' }}
+                onChange={event => setConnectCount(Math.max(0, Math.min(20, Math.round(Number(event.target.value) || 0))))}
+              />
+              <button
+                type="button"
+                disabled={!connectTarget}
+                onClick={() => {
+                  if (!connectTarget) return;
+                  onConnect(connectTarget, connectVariant, connectCount);
+                  setConnectTarget('');
+                }}
+              >{t("Connect", "Verbinden")}</button>
+            </div>
+          </div>
+        )}
+      </details>
+    )}
     {resolved.issues.length > 0 && <ul className="warning">{resolved.issues.map(issue => <li key={`${issue.code}-${issue.message}`}>{issue.message}</li>)}</ul>}
   </aside>;
 }

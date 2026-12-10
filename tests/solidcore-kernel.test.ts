@@ -241,4 +241,82 @@ describe('Solidcore WASM kernel (pinned upstream)', () => {
     const placement = placementOf(built.document);
     assert.ok(placement.triangleCount > 40);
   });
+
+  it('intersecting through-cuts (top-bottom + smaller front-back) leave a clean hollow intersection', async () => {
+    // 1. Create a 1000 x 1000 x 1000 box.
+    const drawn = drawClosedOutline(emptyGeometryDocument(), {
+      plane: {
+        origin: { x: 0, y: 0, z: 0 },
+        normal: { x: 0, y: 1, z: 0 },
+        u: { x: 1, y: 0, z: 0 },
+      },
+      points: [
+        { x: 0, y: 0, z: 0 },
+        { x: 1000, y: 0, z: 0 },
+        { x: 1000, y: 0, z: 1000 },
+        { x: 0, y: 0, z: 1000 },
+      ],
+    });
+    assert.equal(drawn.ok, true);
+    const extruded = await pushPullFaceWithKernel(drawn.document, drawn.faceId!, 1000, kernel);
+    assert.equal(extruded.ok, true);
+
+    // 2. Cut a top-to-bottom channel [200..800] x [200..800].
+    const topFace = extruded.document.faces.find(f => f.role === 'face' && f.normal.y > 0.9);
+    assert.ok(topFace);
+    const topImprint = drawOnFace(extruded.document, topFace.id, [
+      { x: 200, y: 1000, z: 200 },
+      { x: 800, y: 1000, z: 200 },
+      { x: 800, y: 1000, z: 800 },
+      { x: 200, y: 1000, z: 800 },
+    ]);
+    assert.equal(topImprint.ok, true);
+    const afterTop = pushPullRegion(topImprint.document, topImprint.regionId, -1000);
+    assert.equal(afterTop.ok, true);
+
+    // 3. Draw a smaller rectangle on the front face (z = 1000) and push through.
+    const frontFace = afterTop.document.faces.find(
+      f => f.role === 'face' && Math.abs(f.normal.z - 1) < 1e-3 && Math.abs(f.origin.z - 1000) < 1e-2,
+    );
+    assert.ok(frontFace, 'expected outer front face at z = 1000');
+    const frontImprint = drawOnFace(afterTop.document, frontFace.id, [
+      { x: 350, y: 350, z: 1000 },
+      { x: 650, y: 350, z: 1000 },
+      { x: 650, y: 650, z: 1000 },
+      { x: 350, y: 650, z: 1000 },
+    ]);
+    assert.equal(frontImprint.ok, true);
+
+    // Planar edit MUST refuse so ModelCanvas delegates to Solidcore CSG.
+    const planarAttempt = pushPullRegion(frontImprint.document, frontImprint.regionId, -1000);
+    assert.equal(planarAttempt.ok, false);
+
+    // Solidcore boolean subtraction produces a hollow box with intersecting channels.
+    const kernelAttempt = await pushPullRegionWithKernel(
+      frontImprint.document,
+      frontImprint.regionId,
+      -1000,
+      kernel,
+    );
+    assert.equal(kernelAttempt.ok, true, kernelAttempt.ok ? '' : kernelAttempt.message);
+    assert.equal(kernelAttempt.kind, 'through');
+
+    // Verify NO face lies inside the central intersection void (200..800, 350..650, 200..800).
+    const doc = kernelAttempt.document;
+    for (const f of doc.faces) {
+      if (f.role !== 'face') continue;
+      const pts = f.outer.edgeIds.map((eid, i) => {
+        const edge = doc.edges.find(e => e.id === eid)!;
+        const vid = f.outer.reversed[i] ? edge.vertexIds[1] : edge.vertexIds[0];
+        return doc.vertices.find(v => v.id === vid)!.position;
+      });
+      const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+      const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+      const cz = pts.reduce((s, p) => s + p.z, 0) / pts.length;
+      const strictlyInVoid = cx > 201 && cx < 799 && cy > 351 && cy < 649 && cz > 201 && cz < 799;
+      assert.equal(strictlyInVoid, false, `unexpected interior face inside intersection at (${cx}, ${cy}, ${cz})`);
+    }
+    const placement = placementOf(doc);
+    assert.ok(placement.triangleCount > 24);
+  });
 });

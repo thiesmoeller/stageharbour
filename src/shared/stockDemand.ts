@@ -21,6 +21,7 @@ function liveSceneLists(scene: DemandScene, index: LayoutPartIndex, stock: Stock
   return sceneLists({
     objects: details.objects, context: index.context, stock, scene: { id: scene.id, name: scene.name },
     assemblyNumbers: assemblyOrder(scene.layout.joints, details.objects).numbers,
+    joints: scene.layout.joints,
   });
 }
 

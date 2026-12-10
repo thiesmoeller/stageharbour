@@ -675,11 +675,84 @@ export const STARTER_SLIDING_WINDOW: PartDefinition = {
   },
 };
 
+/**
+ * Theatre loose-pin hinge per DIN 56923 (Würth Kulissenscharnier mit Axialspiel, Art.-Nr. 0688 400 000..009).
+ * Default connection hardware between stage elements and usable standalone or as a child part anywhere.
+ */
+export const STARTER_SCENERY_HINGE: PartDefinition = {
+  id: id(17),
+  revision: 1,
+  name: 'Kulissenscharnier DIN 56923',
+  category: 'Technik',
+  description: 'Aushängbares Kulissenscharnier mit Axialspiel und Ringstift nach DIN 56923 (Stahl blank, 3 mm, Rolle Ø 9 mm, Stift Ø 6 mm). Standard-Verbinder für Bühnenelemente.',
+  parameters: [
+    { key: 'A', label: 'Länge A (mm)', type: 'length', default: 70, scope: 'variant', range: { min: 40, max: 140, step: 5 } },
+    { key: 'B', label: 'Gesamtbreite B (mm)', type: 'length', default: 55, scope: 'variant', range: { min: 40, max: 120, step: 5 } },
+    { key: 'spiel', label: 'Axialspiel (mm)', type: 'length', default: 2, scope: 'variant', values: [2, 10] },
+    { key: 'open', label: 'Winkel (°)', type: 'angle', default: 0, scope: 'state', range: { min: -180, max: 180, step: 5 } },
+  ],
+  variants: [
+    { key: '70x55-2', label: '70 × 55 mm · 2 mm Spiel (Würth 0688 400 000)', values: { A: 70, B: 55, spiel: 2 } },
+    { key: '60x90-2', label: '60 × 90 mm · 2 mm Spiel (Würth 0688 400 004)', values: { A: 60, B: 90, spiel: 2 } },
+    { key: '70x55-10', label: '70 × 55 mm · 10 mm Spiel (Würth 0688 400 007)', values: { A: 70, B: 55, spiel: 10 } },
+    { key: '60x90-10', label: '60 × 90 mm · 10 mm Spiel (Würth 0688 400 009)', values: { A: 60, B: 90, spiel: 10 } },
+  ],
+  derived: [
+    { key: 'blatt', formula: '(B - 9) / 2' },
+  ],
+  bodies: [
+    // Fixed left leaf (3 mm steel plate).
+    {
+      kind: 'box', key: 'fluegel-links', label: 'Flügel links', material: 'kulissenscharnier-din56923',
+      displayOnly: true,
+      size: ['blatt', 'A', 3],
+      at: ['-4.5 - blatt / 2', 'A / 2', 0],
+    },
+    // Swinging right leaf about the knuckle pin axis (x = 0, z = 0).
+    {
+      kind: 'box', key: 'fluegel-rechts', label: 'Flügel rechts', material: 'kulissenscharnier-din56923',
+      displayOnly: true,
+      size: ['blatt', 'A', 3],
+      at: ['4.5 + blatt / 2', 'A / 2', 0],
+      pivot: [0, 'A / 2', 0],
+      rotation: [0, 'open', 0],
+    },
+    // Rolled knuckle (Ø 9 mm).
+    {
+      kind: 'box', key: 'rolle', label: 'Rolle Ø 9 mm', material: 'kulissenscharnier-din56923',
+      displayOnly: true,
+      size: [9, 'A', 9],
+      at: [0, 'A / 2', 0],
+    },
+    // Removable loose ring pin (Ø 6 mm, protruding at top with ring grip).
+    {
+      kind: 'box', key: 'ringstift', label: 'Ringstift Ø 6 mm', material: 'kulissenscharnier-din56923',
+      displayOnly: true,
+      size: [6, 'A + 18', 6],
+      at: [0, 'A / 2 + 7', 0],
+    },
+    {
+      kind: 'box', key: 'ring', label: 'Aushebering', material: 'kulissenscharnier-din56923',
+      displayOnly: true,
+      size: [14, 14, 4],
+      at: [0, 'A + 18', 0],
+    },
+  ],
+  connectors: [
+    { key: 'fluegel-a', label: 'Flügel A', kind: 'hinge-edge', at: ['-B / 2', 0, 0], axis: [0, 1, 0], length: 'A' },
+    { key: 'fluegel-b', label: 'Flügel B', kind: 'hinge-edge', at: ['B / 2', 0, 0], axis: [0, 1, 0], length: 'A' },
+  ],
+  hardware: [
+    { material: 'kulissenscharnier-din56923', quantity: 1 },
+  ],
+  traits: { stock: 'count' },
+};
+
 export const STARTER_PARTS: PartDefinition[] = [
   STARTER_BRACE, STARTER_DECK_LEG, STARTER_DECK, STARTER_WALL, STARTER_TABLE, STARTER_DOOR,
   STARTER_CHAIR, STARTER_PERSON, STARTER_SPEAKER, STARTER_BOX, STARTER_STAIR,
   STARTER_FLOATING_PLATFORM, STARTER_SOLID_PLATFORM, STARTER_PIPE_CLOTH_FLAT, STARTER_BRACE_BALLAST,
-  STARTER_SLIDING_WINDOW,
+  STARTER_SLIDING_WINDOW, STARTER_SCENERY_HINGE,
 ];
 
 export const STARTER_PART_IDS = {
@@ -699,4 +772,5 @@ export const STARTER_PART_IDS = {
   pipeClothFlat: STARTER_PIPE_CLOTH_FLAT.id,
   braceBallast: STARTER_BRACE_BALLAST.id,
   slidingWindow: STARTER_SLIDING_WINDOW.id,
+  sceneryHinge: STARTER_SCENERY_HINGE.id,
 } as const;

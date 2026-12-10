@@ -405,17 +405,21 @@
 .editor.designer-shell[data-spatial] .designer-commandbar { gap: 4px 8px; padding: 2px 6px; }
 .editor.designer-shell[data-spatial] .designer-commandbar .designer-title { min-inline-size: 6rem; }
 .editor.designer-shell[data-spatial] .designer-layout {
-  --part-library: 196px;
-  --part-inspector: var(--workbench-dock);
-  grid-template-areas: "library canvas inspector";
-  grid-template-columns: var(--part-library) minmax(0, 1fr) var(--part-inspector);
+  --part-library: var(--designer-left-width, 240px);
+  --part-inspector: var(--designer-right-width, 340px);
+  --split-left: 6px;
+  --split-right: 6px;
+  grid-template-areas: "library split-left canvas split-right inspector";
+  grid-template-columns: var(--part-library) var(--split-left) minmax(0, 1fr) var(--split-right) var(--part-inspector);
   grid-template-rows: minmax(0, 1fr);
   position: relative;
 }
-.editor.designer-shell[data-spatial] .designer-layout.hierarchy-collapsed { --part-library: 0px; }
-.editor.designer-shell[data-spatial][data-inspector-open="false"] .designer-layout { --part-inspector: 0px; }
+.editor.designer-shell[data-spatial] .designer-layout.hierarchy-collapsed { --part-library: 0px; --split-left: 0px; }
+.editor.designer-shell[data-spatial][data-inspector-open="false"] .designer-layout { --part-inspector: 0px; --split-right: 0px; }
 .editor.designer-shell[data-spatial] .designer-left { grid-area: library; }
+.editor.designer-shell[data-spatial] .designer-splitter-left { grid-area: split-left; }
 .editor.designer-shell[data-spatial] .designer-centre { grid-area: canvas; min-block-size: 0; }
+.editor.designer-shell[data-spatial] .designer-splitter-right { grid-area: split-right; }
 .editor.designer-shell[data-spatial] .designer-right { grid-area: inspector; border-radius: 0; }
 .editor.designer-shell[data-spatial] :is(.designer-left, .designer-right) { overflow: auto; overscroll-behavior: contain; }
 .editor.designer-shell[data-spatial] .designer-right[hidden] { display: none; }
@@ -425,13 +429,14 @@
 .editor.designer-shell[data-spatial] .model-tool-label { font-size: 9px; white-space: normal; overflow-wrap: anywhere; }
 .editor.designer-shell[data-spatial] .designer-model-footer { padding-block: 4px; }
 .editor.designer-shell[data-spatial] .model-status:not(.error-text) { white-space: nowrap; }
-.editor.designer-shell[data-spatial][data-focus] .designer-layout { --part-library: 0px; --part-inspector: 0px; }
-.editor.designer-shell[data-spatial][data-focus] :is(.designer-left, .designer-right, .model-tool-rail, .designer-readonly) { display: none; }
+.editor.designer-shell[data-spatial][data-focus] .designer-layout { --part-library: 0px; --part-inspector: 0px; --split-left: 0px; --split-right: 0px; }
+.editor.designer-shell[data-spatial][data-focus] :is(.designer-left, .designer-right, .designer-splitter, .model-tool-rail, .designer-readonly) { display: none; }
 .editor.designer-shell[data-spatial][data-focus] .designer-model { grid-template-columns: minmax(0, 1fr); }
 .editor.designer-shell[data-spatial][data-focus] .designer-commandbar > :not(.designer-title, .designer-status, .focus-restore) { display: none; }
 
 @media (max-width: 999px) {
-  .editor.designer-shell[data-spatial] .designer-layout { --part-library: 0px; --part-inspector: 0px; }
+  .editor.designer-shell[data-spatial] .designer-layout { --part-library: 0px; --part-inspector: 0px; --split-left: 0px; --split-right: 0px; }
+  .editor.designer-shell[data-spatial] .designer-splitter { display: none; }
   .editor.designer-shell[data-spatial] :is(.designer-left, .designer-right) {
     position: absolute;
     z-index: 18;

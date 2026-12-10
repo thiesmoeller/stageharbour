@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import type { LayoutObject } from './layout.js';
+import {
+  DEFAULT_HINGES_PER_JOINT, DEFAULT_JOINT_HARDWARE, type Joint, type LayoutObject,
+} from './layout.js';
 import type { ResolvedLayoutObject } from './layoutObjects.js';
 import type { PartDefinition, PartMaterial, PartRef, StockMode } from './parts/definition.js';
 import { STOCK_MODES } from './parts/definition.js';
@@ -258,7 +260,7 @@ function partRows(objects: readonly ResolvedLayoutObject[], context: ListContext
   return [...rows.values()].sort((a, b) => compare(a.name, b.name) || compare(a.variantLabel ?? '', b.variantLabel ?? ''));
 }
 
-function cutRows(objects: readonly ResolvedLayoutObject[], context: ListContext) {
+function cutRows(objects: readonly ResolvedLayoutObject[], context: ListContext, joints: readonly Joint[] = []) {
   const beams = new Map<string, BeamCutRow>();
   const sheets = new Map<string, SheetCutRow>();
   const hardware = new Map<string, HardwareRow>();
@@ -293,6 +295,22 @@ function cutRows(objects: readonly ResolvedLayoutObject[], context: ListContext)
       row.weightKg += total.weightKg;
       hardware.set(key, row);
     }
+  }
+  for (const joint of joints) {
+    const quantity = joint.count ?? DEFAULT_HINGES_PER_JOINT;
+    if (quantity <= 0) continue;
+    const matKey = joint.hardware ?? DEFAULT_JOINT_HARDWARE;
+    const mat = context.material(matKey);
+    const kgPerPiece = mat?.kind === 'hardware' ? mat.weightKgPerPiece : 0.12;
+    const key = JSON.stringify(['hardware', matKey]);
+    const row = hardware.get(key) ?? {
+      key, material: matKey,
+      materialName: mat?.name ?? (matKey === DEFAULT_JOINT_HARDWARE ? 'Kulissenscharnier DIN 56923 (aushängbar, Stahl)' : matKey),
+      quantity: 0, weightKg: 0,
+    };
+    row.quantity += quantity;
+    row.weightKg = round(row.weightKg + quantity * kgPerPiece, 3);
+    hardware.set(key, row);
   }
   return {
     beams: [...beams.values()].sort((a, b) => compare(a.materialName, b.materialName) || b.lengthMm - a.lengthMm),
@@ -429,10 +447,11 @@ export function sceneLists(args: {
   stock?: StockInventory;
   scene?: SceneRef;
   assemblyNumbers?: ReadonlyMap<string, number>;
+  joints?: readonly Joint[];
 }): BuildLists {
   const stock = args.stock ?? { items: [], counts: [] };
   const scene = args.scene ?? null;
-  const cut = cutRows(args.objects, args.context);
+  const cut = cutRows(args.objects, args.context, args.joints);
   const rows = demandRows(args.objects, args.context, cut.hardware, stock);
   return {
     scenes: scene ? [scene] : [],

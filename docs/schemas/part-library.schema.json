@@ -1641,6 +1641,9 @@
             "solids",
             "stair"
           ]
+        },
+        "hingeConnectable": {
+          "type": "boolean"
         }
       },
       "required": [

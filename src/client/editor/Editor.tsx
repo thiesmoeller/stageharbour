@@ -5,11 +5,15 @@ import { ApiError, request } from '../api.js';
 import { askPrompt } from '../ConfirmDialog.js';
 import { listStockCounts, listStockItems } from '../partsApi.js';
 import type { PartSummary, StockItem } from '../../shared/parts/catalog.js';
+import { isHingeConnectable } from '../../shared/parts/definition.js';
 import { STARTER_PART_IDS } from '../../shared/parts/starter/index.js';
 import { supportingSurfaces } from '../../shared/levels.js';
 import { history, redo, undo } from '../../shared/history.js';
 import type { Asset } from '../../shared/assets.js';
-import { layoutObjectSchema, renameSceneSchema, type Layout, type LayoutObject, type Scene, type VenueGeometry } from '../../shared/layout.js';
+import {
+  DEFAULT_HINGES_PER_JOINT, DEFAULT_JOINT_HARDWARE, DEFAULT_JOINT_HINGE_VARIANT,
+  layoutObjectSchema, renameSceneSchema, type Joint, type Layout, type LayoutObject, type Scene, type VenueGeometry,
+} from '../../shared/layout.js';
 import { newPlaceholder } from '../../shared/placeholders.js';
 import { layoutSupportOptions, resolveLayoutObjectDetails, type ResolvedLayoutObject } from '../../shared/layoutObjects.js';
 import { overlappingResolvedObjectIds } from '../../shared/overlap.js';
@@ -146,13 +150,37 @@ function savedView(): ViewMode {
   } catch { return 'plan'; }
 }
 
-function withConnection(layout: Layout, moving: string, connection: GestureConnection | undefined): Layout {
+function withConnection(
+  layout: Layout,
+  moving: string,
+  connection: GestureConnection | undefined,
+  resolved: readonly ResolvedLayoutObject[],
+): Layout {
   if (!connection) return layout;
+  const movingItem = resolved.find(item => item.object.id === moving);
+  const targetItem = resolved.find(item => item.object.id === connection.targetObject);
+  const hingeCapable = (!movingItem || isHingeConnectable(movingItem.definition))
+    && (!targetItem || isHingeConnectable(targetItem.definition));
+  const movingConn = movingItem?.connectors.find(c => c.id === connection.moving);
+  const targetConn = targetItem?.connectors.find(c => c.id === connection.target);
+  const isHingeConnector = movingConn?.kind === 'hinge-edge' || targetConn?.kind === 'hinge-edge';
+  if (isHingeConnector && !hingeCapable) return layout;
   return {
     ...layout,
     joints: [
       ...layout.joints.filter(joint => !(joint.a.object === moving && joint.a.connector === connection.moving)),
-      { id: crypto.randomUUID(), a: { object: moving, connector: connection.moving }, b: { object: connection.targetObject, connector: connection.target } },
+      {
+        id: crypto.randomUUID(),
+        a: { object: moving, connector: connection.moving },
+        b: { object: connection.targetObject, connector: connection.target },
+        ...(hingeCapable
+          ? {
+              hardware: DEFAULT_JOINT_HARDWARE,
+              variant: DEFAULT_JOINT_HINGE_VARIANT,
+              count: DEFAULT_HINGES_PER_JOINT,
+            }
+          : { count: 0 }),
+      },
     ],
   };
 }
@@ -297,9 +325,9 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (!workbench || stockStatus !== 'ready' || !stockCounts || catalog.loading) return undefined;
     return sceneLists({
       objects: committedObjects, context: catalog.index.context, stock: inventoryOf(stockItems, stockCounts),
-      scene: { id: initial.id, name: sceneName },
+      scene: { id: initial.id, name: sceneName }, joints: state.present.joints,
     }).stock;
-  }, [workbench, stockStatus, stockCounts, stockItems, catalog.loading, catalog.index, committedObjects, initial.id, sceneName]);
+  }, [workbench, stockStatus, stockCounts, stockItems, catalog.loading, catalog.index, committedObjects, initial.id, sceneName, state.present.joints]);
   const stockCheckFailed = workbench && stockStatus !== 'loading' && (stockStatus === 'failed' || !stockCounts);
   const stockWarnings = stockReview?.warnings;
   const warnings = useMemo(() => projectSceneIssues(venue, resolution, stockWarnings, catalog.error, stockCheckFailed),
@@ -622,7 +650,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       setPreview(undefined);
       return;
     }
-    commit(current.members.length === 1 ? withConnection(current.latest, current.members[0]!.id, current.connection) : current.latest);
+    commit(current.members.length === 1 ? withConnection(current.latest, current.members[0]!.id, current.connection, current.resolved) : current.latest);
   }
   const stageTransform: StageEditing['onTransform'] = (phase, delta, bypass, operation = 'translate') => {
     if (readOnly) return;
@@ -642,7 +670,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     stageGesture.current = undefined;
     clearGestureFeedback();
     if (JSON.stringify(result.layout) !== JSON.stringify(held.layout)) {
-      commit(held.members.length === 1 ? withConnection(result.layout, held.members[0]!.id, result.connection) : result.layout);
+      commit(held.members.length === 1 ? withConnection(result.layout, held.members[0]!.id, result.connection, held.resolved) : result.layout);
     }
   };
   const stageResize: StageEditing['onPushPull'] = (phase, next) => {
@@ -1834,6 +1862,76 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
                 latestRevision={latestById.get(selected.object.part.id)} stockItems={stockItems}
                 assignedElsewhere={stockAssignments(shown.objects, selected.object.id)}
                 supports={supportOptions} readOnly={readOnly}
+                joints={shown.joints}
+                otherObjects={shown.objects
+                  .filter(other => other.id !== selected.object.id)
+                  .map(other => {
+                    const resolvedOther = objects.find(item => item.object.id === other.id);
+                    return {
+                      id: other.id,
+                      label: other.label || other.id.slice(0, 8),
+                      hingeConnectable: resolvedOther ? isHingeConnectable(resolvedOther.definition) : false,
+                    };
+                  })}
+                onConnect={(targetId, variant, count) => {
+                  const targetResolved = objects.find(o => o.object.id === targetId);
+                  let aConn = 'kulissenscharnier';
+                  let bConn = 'kulissenscharnier';
+                  if (targetResolved) {
+                    let bestDist = Infinity;
+                    for (const ca of selected.connectors) {
+                      for (const cb of targetResolved.connectors) {
+                        if (ca.kind !== cb.kind) continue;
+                        const d = Math.hypot(ca.position.x - cb.position.x, ca.position.y - cb.position.y, ca.position.z - cb.position.z);
+                        if (d < bestDist) { bestDist = d; aConn = ca.id; bConn = cb.id; }
+                      }
+                    }
+                  }
+                  const samePair = (j: Joint) =>
+                    (j.a.object === selected.object.id && j.a.connector === aConn && j.b.object === targetId && j.b.connector === bConn)
+                    || (j.b.object === selected.object.id && j.b.connector === aConn && j.a.object === targetId && j.a.connector === bConn);
+                  if (state.present.joints.some(samePair)) {
+                    let n = 2;
+                    while (state.present.joints.some(j =>
+                      (j.a.object === selected.object.id && j.a.connector === `kulissenscharnier-${n}`)
+                      || (j.b.object === selected.object.id && j.b.connector === `kulissenscharnier-${n}`),
+                    )) n++;
+                    aConn = `kulissenscharnier-${n}`;
+                    bConn = `kulissenscharnier-${n}`;
+                  }
+                  commit({
+                    ...state.present,
+                    joints: [
+                      ...state.present.joints,
+                      {
+                        id: crypto.randomUUID(),
+                        a: { object: selected.object.id, connector: aConn },
+                        b: { object: targetId, connector: bConn },
+                        hardware: DEFAULT_JOINT_HARDWARE,
+                        variant,
+                        count,
+                      },
+                    ],
+                  });
+                }}
+                onUpdateJoint={(targetJoint, patch) => {
+                  commit({
+                    ...state.present,
+                    joints: state.present.joints.map(joint =>
+                      (joint.id && targetJoint.id ? joint.id === targetJoint.id : joint === targetJoint)
+                        ? { ...joint, hardware: joint.hardware ?? DEFAULT_JOINT_HARDWARE, ...patch }
+                        : joint,
+                    ),
+                  });
+                }}
+                onDisconnect={targetJoint => {
+                  commit({
+                    ...state.present,
+                    joints: state.present.joints.filter(joint =>
+                      joint.id && targetJoint.id ? joint.id !== targetJoint.id : joint !== targetJoint,
+                    ),
+                  });
+                }}
                 onApply={commitObject} onRemove={() => removeInspectedObject.current(selected.object.id)}
                 onPendingChange={pending => setPendingForms(count => adjustPendingCount(count, pending))}
                 onUpdateRevision={() => {

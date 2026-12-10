@@ -1,7 +1,7 @@
 import { groupOf, groupPivot, membersPivot, transformGroup, transformMembers, type Group, type GroupPose } from './groups.js';
 import { polygonsInteriorOverlap } from './overlap.js';
 import { type StageCentreline } from './centreline.js';
-import { connectorsMate } from './parts/definition.js';
+import { connectorsMate, isHingeConnectable } from './parts/definition.js';
 import type { ResolvedLayoutObject } from './layoutObjects.js';
 
 export { stageCentrelineSchema, centrelineSchema, defaultCentreline, type StageCentreline } from './centreline.js';
@@ -546,10 +546,14 @@ export function snapObjectConnectors(
     moving: ResolvedLayoutObject['connectors'][number];
     target: ResolvedLayoutObject['connectors'][number];
   } | undefined;
+  const movingHingeConnectable = isHingeConnectable(moving.definition);
   for (const connector of moving.connectors) {
+    if (connector.kind === 'hinge-edge' && !movingHingeConnectable) continue;
     for (const other of others) {
       if (other.object.id === moving.object.id) continue;
+      const otherHingeConnectable = isHingeConnectable(other.definition);
       for (const target of other.connectors) {
+        if (target.kind === 'hinge-edge' && !otherHingeConnectable) continue;
         if (!connectorsMate(connector, target)) continue;
         const dx = target.position.x - connector.position.x;
         const dy = target.position.z - connector.position.z;

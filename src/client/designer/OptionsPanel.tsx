@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  PARAMETER_DISPLAYS, PARAMETER_DISPLAY_LABELS, PARAMETER_SCOPES, PARAMETER_SCOPE_LABELS, parameterDisplay,
+  PARAMETER_DISPLAYS, PARAMETER_DISPLAY_LABELS, PARAMETER_SCOPES, PARAMETER_SCOPE_LABELS, isHingeConnectable, parameterDisplay,
   type PartDefinition, type PartParameter,
 } from '../../shared/parts/definition.js';
 import { useLocale } from '../i18n.js';
@@ -115,6 +115,19 @@ export function OptionsPanel({ definition, onChange, issues, disabled, previewVa
       {favourite !== undefined && <label className="checkbox-line">
         <input type="checkbox" checked={favourite} disabled={!onFavourite} onChange={event => onFavourite?.(event.target.checked)} />{t("Favourite", "Favorit")}
       </label>}
+      <label className="checkbox-line">
+        <input
+          type="checkbox"
+          data-testid="part-hinge-connectable"
+          checked={isHingeConnectable(definition)}
+          disabled={disabled}
+          onChange={event => onChange({
+            ...definition,
+            traits: { ...definition.traits, hingeConnectable: event.target.checked },
+          })}
+        />
+        {t("Connectable with hinges (DIN 56923)", "Mit Kulissenscharnier verbindbar (DIN 56923)")}
+      </label>
     </section>
 
     <section className="options-block" aria-label="Varianten">
