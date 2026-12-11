@@ -73,3 +73,50 @@ test('placement is exclusive and Escape returns to selection without writing', a
   await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toHaveCount(0);
   await expect(page.locator('[data-testid^="object-"]')).toHaveCount(0);
 });
+
+test('door wall snaps side-by-side without stacking or hijacking internal door hinge', async ({ page }) => {
+  await create(page, 'Tuerwand-Snap');
+  await placeWallAt(page, 2000, 2500);
+  await page.getByLabel('Variante').selectOption('doorLeft');
+  await page.getByRole('button', { name: 'Übernehmen', exact: true }).click();
+  await placeWallAt(page, 4200, 2500);
+  // Dragging the plain wall toward the door wall's right edge must snap cleanly side-by-side at x=3200.
+  await drag(page, await point(page, 4200, 2500), await point(page, 3170, 2500));
+  await showProperties(page);
+  await expect(page.getByLabel('X (mm)')).toHaveValue('3200');
+  await page.mouse.click((await point(page, 7000, 5000)).x, (await point(page, 7000, 5000)).y);
+  await expect(page.getByText('2 Bauteile · 1 Verbindungen')).toBeVisible();
+  await expect(page.locator('.save-status')).toHaveText('Gespeichert');
+});
+
+test('selecting two walls offers RMB context menu to add and remove DIN 56923 hinges', async ({ page }) => {
+  await create(page, 'RMB-Scharnier');
+  await placeWallAt(page, 2000, 2500);
+  await placeWallAt(page, 3600, 2500);
+  // Rubber-band select both walls.
+  await drag(page, await point(page, 1000, 1500), await point(page, 4600, 3500));
+  await expect(page.getByTestId('selection-count')).toHaveText('2 ausgewählt');
+
+  // Right-click on the second selected wall to open the RMB context menu.
+  const wallPt = await point(page, 3600, 2500);
+  await page.mouse.click(wallPt.x, wallPt.y, { button: 'right' });
+  const connectBtn = page.getByRole('menuitem', { name: 'Mit Kulissenscharnier verbinden (DIN 56923)', exact: true });
+  await expect(connectBtn).toBeVisible();
+  await connectBtn.click();
+
+  // Deselect to check the scene summary shows 1 connection.
+  await page.mouse.click((await point(page, 7000, 5000)).x, (await point(page, 7000, 5000)).y);
+  await expect(page.getByText('2 Bauteile · 1 Verbindungen')).toBeVisible();
+
+  // Select both walls again and disconnect via RMB context menu.
+  await drag(page, await point(page, 1000, 1500), await point(page, 4600, 3500));
+  await expect(page.getByTestId('selection-count')).toHaveText('2 ausgewählt');
+  await page.mouse.click(wallPt.x, wallPt.y, { button: 'right' });
+  const disconnectBtn = page.getByRole('menuitem', { name: 'Scharnier-Verbindung trennen', exact: true });
+  await expect(disconnectBtn).toBeVisible();
+  await disconnectBtn.click();
+
+  await page.mouse.click((await point(page, 7000, 5000)).x, (await point(page, 7000, 5000)).y);
+  await expect(page.getByText('2 Bauteile · 0 Verbindungen')).toBeVisible();
+  await expect(page.locator('.save-status')).toHaveText('Gespeichert');
+});

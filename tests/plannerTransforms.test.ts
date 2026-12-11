@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layoutSchema, venueGeometrySchema, type Layout, type LayoutObject } from '../src/shared/layout.js';
 import { createLayoutPartIndex, resolveLayoutObjects } from '../src/shared/layoutObjects.js';
-import { STARTER_LIBRARY, STARTER_PART_IDS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
+import { STARTER_BRACE, STARTER_LIBRARY, STARTER_PART_IDS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
 import { objectSnapShapes, transformLayoutGesture } from '../src/shared/plannerTransforms.js';
 
 const ids = {
@@ -112,4 +112,34 @@ test('objects snap to the stage centreline', () => {
   const result = transformLayoutGesture(layout, withCentre, [member(ids.table)], { x: 2950, y: 0, rotation: 0 }, 'translate', false, resolve(layout));
   assert.equal(objectOf(result.layout, ids.table).x, 4000);
   assert(result.guides.some(guide => guide.kind === 'centreline'));
+});
+
+test('dragging a wall near another wall never snaps same-side or brace-mount on top of it, and ignores door sub-element hinges', () => {
+  const doorWall = { ...wall(ids.wallA, 2000, 2500), variant: 'tuer' };
+  // Passing right across wall A's centre: must NOT snap stuetze-to-stuetze or links-to-links on top of wall A.
+  const overlapping = layoutOf(doorWall, wall(ids.wallB, 2030, 2510));
+  const noOverlapSnap = transformLayoutGesture(overlapping, venue, [member(ids.wallB)], { x: 0, y: 0, rotation: 0 }, 'translate', false, resolve(overlapping));
+  assert.equal(noOverlapSnap.connection, undefined, 'overlapping same-side / stuetze connectors must not snap wall onto wall');
+
+  // Approaching wall A's right edge: must snap cleanly to outer rechts hinge-edge, NOT internal tuer:band.
+  const sideBySide = layoutOf(doorWall, wall(ids.wallB, 4000, 2500));
+  const snapped = transformLayoutGesture(sideBySide, venue, [member(ids.wallB)], { x: -780, y: 15, rotation: 0 }, 'translate', false, resolve(sideBySide));
+  assert.deepEqual(snapped.connection, { moving: 'links', targetObject: ids.wallA, target: 'rechts' });
+  assert.equal(objectOf(snapped.layout, ids.wallB).x, 3200);
+});
+
+test('a brace still snaps cleanly to the back brace-mount connector of a wall', () => {
+  const braceObj: LayoutObject = {
+    id: ids.brace, label: 'Stütze',
+    part: { id: STARTER_PART_IDS.brace, revision: STARTER_BRACE.revision },
+    variant: 'standard', x: 2000, y: 3400, rotation: 0,
+  };
+  const layout = layoutOf(wall(ids.wallA, 2000, 2500), braceObj);
+  const resolved = resolve(layout);
+  const wallStuetze = resolved.find(o => o.object.id === ids.wallA)!.connectors.find(c => c.id === 'stuetze')!;
+  const braceWand = resolved.find(o => o.object.id === ids.brace)!.connectors.find(c => c.id === 'wand')!;
+  const dx = wallStuetze.position.x - braceWand.position.x + 20;
+  const dy = wallStuetze.position.z - braceWand.position.z + 20;
+  const snapped = transformLayoutGesture(layout, venue, [member(ids.brace)], { x: dx, y: dy, rotation: 0 }, 'translate', false, resolved);
+  assert.deepEqual(snapped.connection, { moving: 'wand', targetObject: ids.wallA, target: 'stuetze' });
 });

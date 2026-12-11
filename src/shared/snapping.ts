@@ -530,6 +530,13 @@ function poseOverlapsOthers(moving: SnapWall[], others: SnapWall[], dx: number, 
   return false;
 }
 
+function connectorOutwardXZ(object: { x: number; y: number }, pos: { x: number; z: number }): { x: number; z: number } | undefined {
+  const vx = pos.x - object.x;
+  const vz = pos.z - object.y;
+  const len = Math.hypot(vx, vz);
+  return len > 1e-3 ? { x: vx / len, z: vz / len } : undefined;
+}
+
 /**
  * Snap a v2 object by mating the nearest compatible connector. Connector geometry comes from the
  * resolved part, so group-defined connector kinds participate without editor-specific code.
@@ -548,13 +555,27 @@ export function snapObjectConnectors(
   } | undefined;
   const movingHingeConnectable = isHingeConnectable(moving.definition);
   for (const connector of moving.connectors) {
+    // Sub-element connectors (e.g. a door leaf's internal hinge inside a wall) must not hijack outer object snapping.
+    if (connector.path.length > 0) continue;
     if (connector.kind === 'hinge-edge' && !movingHingeConnectable) continue;
+    const outMoving = connectorOutwardXZ(moving.object, connector.position);
+    const movingAxisXZ = Math.hypot(connector.axis.x, connector.axis.z);
     for (const other of others) {
       if (other.object.id === moving.object.id) continue;
       const otherHingeConnectable = isHingeConnectable(other.definition);
       for (const target of other.connectors) {
+        if (target.path.length > 0) continue;
         if (target.kind === 'hinge-edge' && !otherHingeConnectable) continue;
         if (!connectorsMate(connector, target)) continue;
+        // Directional horizontal connectors (such as brace-mount on a wall back vs brace front) must face each other.
+        const targetAxisXZ = Math.hypot(target.axis.x, target.axis.z);
+        if (movingAxisXZ > 0.5 && targetAxisXZ > 0.5) {
+          const axisDot = (connector.axis.x * target.axis.x + connector.axis.z * target.axis.z) / (movingAxisXZ * targetAxisXZ);
+          if (axisDot > -0.2) continue;
+        }
+        // Prevent same-side overlapping snaps (e.g. Wall A left edge snapping onto Wall B left edge on top of each other).
+        const outTarget = connectorOutwardXZ(other.object, target.position);
+        if (outMoving && outTarget && (outMoving.x * outTarget.x + outMoving.z * outTarget.z) > 0.7) continue;
         const dx = target.position.x - connector.position.x;
         const dy = target.position.z - connector.position.z;
         const distance = Math.hypot(dx, dy);

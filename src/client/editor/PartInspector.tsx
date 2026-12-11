@@ -241,28 +241,31 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
             {myJoints.map((joint, idx) => {
               const partnerId = joint.a.object === object.id ? joint.b.object : joint.a.object;
               const partnerLabel = labelById.get(partnerId) ?? partnerId.slice(0, 8);
+              const isHingeJoint = Boolean(joint.hardware) || (joint.count ?? DEFAULT_HINGES_PER_JOINT) > 0;
               const variant = joint.variant ?? DEFAULT_JOINT_HINGE_VARIANT;
               const count = joint.count ?? DEFAULT_HINGES_PER_JOINT;
               return <li key={joint.id ?? `${joint.a.object}-${joint.b.object}-${idx}`} className="part-joint-row">
                 <div><strong>{partnerLabel}</strong></div>
                 <div className="part-joint-controls">
-                  <select
-                    aria-label={t("Hinge variant", "Scharnier-Variante")}
-                    value={variant}
-                    disabled={readOnly || !onUpdateJoint}
-                    onChange={event => onUpdateJoint?.(joint, { variant: event.target.value })}
-                  >
-                    {SCENERY_HINGE_VARIANTS.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
-                  </select>
-                  <input
-                    type="number"
-                    aria-label={t("Hinge count", "Anzahl Scharniere")}
-                    min={0} max={20} step={1}
-                    value={count}
-                    disabled={readOnly || !onUpdateJoint}
-                    style={{ width: '4.2rem' }}
-                    onChange={event => onUpdateJoint?.(joint, { count: Math.max(0, Math.min(20, Math.round(Number(event.target.value) || 0))) })}
-                  />
+                  {isHingeJoint && <>
+                    <select
+                      aria-label={t("Hinge size", "Scharniergröße")}
+                      value={variant}
+                      disabled={readOnly || !onUpdateJoint}
+                      onChange={event => onUpdateJoint?.(joint, { variant: event.target.value })}
+                    >
+                      {SCENERY_HINGE_VARIANTS.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
+                    </select>
+                    <input
+                      type="number"
+                      aria-label={t("Hinge count", "Anzahl Scharniere")}
+                      min={0} max={20} step={1}
+                      value={count}
+                      disabled={readOnly || !onUpdateJoint}
+                      style={{ width: '4.2rem' }}
+                      onChange={event => onUpdateJoint?.(joint, { count: Math.max(0, Math.min(20, Math.round(Number(event.target.value) || 0))) })}
+                    />
+                  </>}
                   {!readOnly && onDisconnect && (
                     <button type="button" className="quiet" onClick={() => onDisconnect(joint)}>
                       {t("Disconnect", "Trennen")}
@@ -281,7 +284,7 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
             </select>
             <div className="part-joint-controls">
               <select
-                aria-label={t("Hinge variant", "Scharnier-Variante")}
+                aria-label={t("Hinge size", "Scharniergröße")}
                 value={connectVariant}
                 onChange={event => setConnectVariant(event.target.value)}
               >

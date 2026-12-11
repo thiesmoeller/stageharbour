@@ -184,6 +184,74 @@ function withConnection(
     ],
   };
 }
+
+function findBestHingeEndpoints(a: ResolvedLayoutObject, b: ResolvedLayoutObject): { aConn: string; bConn: string } {
+  const aTop = a.connectors.filter(c => c.path.length === 0);
+  const bTop = b.connectors.filter(c => c.path.length === 0);
+  const aHinges = aTop.filter(c => c.kind === 'hinge-edge');
+  const bHinges = bTop.filter(c => c.kind === 'hinge-edge');
+  const aPool = aHinges.length && bHinges.length ? aHinges : aTop;
+  const bPool = aHinges.length && bHinges.length ? bHinges : bTop;
+  let bestDist = Infinity;
+  let aConn = 'kulissenscharnier';
+  let bConn = 'kulissenscharnier';
+  for (const ca of aPool) {
+    for (const cb of bPool) {
+      if (ca.kind !== cb.kind) continue;
+      const d = Math.hypot(ca.position.x - cb.position.x, ca.position.y - cb.position.y, ca.position.z - cb.position.z);
+      if (d < bestDist) { bestDist = d; aConn = ca.id; bConn = cb.id; }
+    }
+  }
+  return { aConn, bConn };
+}
+
+function pairHasJoint(joints: readonly Joint[], aId: string, bId: string): boolean {
+  return joints.some(j =>
+    (j.a.object === aId && j.b.object === bId) || (j.a.object === bId && j.b.object === aId),
+  );
+}
+
+/** Order 2+ selected objects into a spatial nearest-neighbour chain and connect adjacent unconnected pairs. */
+function connectHingeChain(
+  layout: Layout,
+  selected: readonly ResolvedLayoutObject[],
+  variant = DEFAULT_JOINT_HINGE_VARIANT,
+  count = DEFAULT_HINGES_PER_JOINT,
+): { layout: Layout; added: number } {
+  if (selected.length < 2) return { layout, added: 0 };
+  const remaining = [...selected].sort((a, b) => a.object.x - b.object.x || a.object.y - b.object.y);
+  const ordered: ResolvedLayoutObject[] = [remaining.shift()!];
+  while (remaining.length) {
+    const prev = ordered[ordered.length - 1]!;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < remaining.length; i++) {
+      const cand = remaining[i]!;
+      const d = Math.hypot(cand.object.x - prev.object.x, cand.object.y - prev.object.y);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    }
+    ordered.push(remaining.splice(bestIdx, 1)[0]!);
+  }
+  const nextJoints = [...layout.joints];
+  let added = 0;
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const a = ordered[i]!;
+    const b = ordered[i + 1]!;
+    if (pairHasJoint(nextJoints, a.object.id, b.object.id)) continue;
+    const { aConn, bConn } = findBestHingeEndpoints(a, b);
+    nextJoints.push({
+      id: crypto.randomUUID(),
+      a: { object: a.object.id, connector: aConn },
+      b: { object: b.object.id, connector: bConn },
+      hardware: DEFAULT_JOINT_HARDWARE,
+      variant,
+      count,
+    });
+    added++;
+  }
+  return added > 0 ? { layout: { ...layout, joints: nextJoints }, added } : { layout, added: 0 };
+}
+
 type MarqueeState = {
   start: { x: number; y: number };
   current: { x: number; y: number };
@@ -760,7 +828,15 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     const object = next?.layout.objects.at(-1);
     if (!next || !object) return;
     cancelInsertion();
-    commit(next.layout);
+    const placedLayout = 'connection' in next && next.connection
+      ? withConnection(
+          next.layout,
+          object.id,
+          next.connection,
+          resolveLayoutObjectDetails(next.layout, catalog.index, layoutSupportOptions(venue)).objects,
+        )
+      : next.layout;
+    commit(placedLayout);
     clearPlanSelection();
     setSelectedIds([object.id]);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -1281,6 +1357,59 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       unavailable: () => editingBlocked() ?? (!canFormGroup(state.present, selectedMembers) ? 'Auswahl kann nicht gruppiert werden' : undefined) },
     ungroup: { id: 'ungroup', label: 'Gruppe auflösen', shortcut: 'G', run: () => { if (selectedGroup) commit(ungroup(state.present, selectedGroup.id)); },
       unavailable: () => editingBlocked() ?? (!selectedGroup ? 'Keine Gruppe ausgewählt' : undefined) },
+    connectHinges: {
+      id: 'connect-hinges',
+      label: t("Connect with hinges (DIN 56923)", "Mit Kulissenscharnier verbinden (DIN 56923)"),
+      run: () => {
+        const connectable = objects.filter(item => selectedSet.has(item.object.id) && isHingeConnectable(item.definition));
+        const res = connectHingeChain(state.present, connectable);
+        if (res.added > 0) {
+          commit(res.layout);
+          setSnapStatus(t(
+            `Added ${res.added} loose-pin hinge connection(s) (DIN 56923).`,
+            `${res.added} Kulissenscharnier-Verbindung(en) (DIN 56923) hinzugefügt.`,
+          ));
+        }
+      },
+      unavailable: () => {
+        const blocked = editingBlocked();
+        if (blocked) return blocked;
+        const connectable = objects.filter(item => selectedSet.has(item.object.id) && isHingeConnectable(item.definition));
+        if (connectable.length < 2) {
+          return t("Select at least two hinge-connectable elements", "Mindestens zwei mit Scharnier verbindbare Bauteile wählen");
+        }
+        const previewRes = connectHingeChain(state.present, connectable);
+        if (previewRes.added === 0) {
+          return t("Selected elements are already connected", "Ausgewählte Bauteile sind bereits verbunden");
+        }
+      },
+    },
+    disconnectHinges: {
+      id: 'disconnect-hinges',
+      label: t("Disconnect hinges", "Scharnier-Verbindung trennen"),
+      run: () => {
+        const nextJoints = selectedIds.length >= 2
+          ? state.present.joints.filter(j => !(selectedSet.has(j.a.object) && selectedSet.has(j.b.object)))
+          : state.present.joints.filter(j => !(selectedSet.has(j.a.object) || selectedSet.has(j.b.object)));
+        const removed = state.present.joints.length - nextJoints.length;
+        if (removed > 0) {
+          commit({ ...state.present, joints: nextJoints });
+          setSnapStatus(t(
+            `Removed ${removed} hinge connection(s).`,
+            `${removed} Scharnier-Verbindung(en) getrennt.`,
+          ));
+        }
+      },
+      unavailable: () => {
+        const blocked = editingBlocked();
+        if (blocked) return blocked;
+        if (!selectedIds.length) return t("No element selected", "Kein Bauteil ausgewählt");
+        const hasJoint = selectedIds.length >= 2
+          ? state.present.joints.some(j => selectedSet.has(j.a.object) && selectedSet.has(j.b.object))
+          : state.present.joints.some(j => selectedSet.has(j.a.object) || selectedSet.has(j.b.object));
+        if (!hasJoint) return t("No hinge connection on selection", "Keine Scharnier-Verbindung an der Auswahl");
+      },
+    },
     renameObject: { id: 'rename-object', label: 'Bauteil umbenennen', shortcut: 'F2', run: () => void renameObject(),
       unavailable: () => editingBlocked() ?? (!selected || selectedIds.length !== 1 ? 'Ein einzelnes Bauteil auswählen' : undefined) },
     renameScene: { id: 'rename-scene', label: t("Rename scene", "Bühnenbild umbenennen"), shortcut: 'F2', run: () => void renameScene(),
@@ -1293,8 +1422,8 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     // PartInspector confirms discarding its pending fields before invoking this action.
     editCommands.delete.run();
   };
-  const selectionCommands = [editCommands.renameObject, editCommands.copy, editCommands.cut, editCommands.paste,
-    editCommands.group, editCommands.ungroup, editCommands.delete];
+  const selectionCommands = [editCommands.connectHinges, editCommands.disconnectHinges, editCommands.renameObject,
+    editCommands.copy, editCommands.cut, editCommands.paste, editCommands.group, editCommands.ungroup, editCommands.delete];
   const menu = useCommandContextMenu(workbench, toolBlocked);
   function contextInPlan(event: MouseEvent<SVGSVGElement>) {
     if (!workbench || !menu.open(event.currentTarget, { x: event.clientX, y: event.clientY })) return;
@@ -1875,18 +2004,9 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
                   })}
                 onConnect={(targetId, variant, count) => {
                   const targetResolved = objects.find(o => o.object.id === targetId);
-                  let aConn = 'kulissenscharnier';
-                  let bConn = 'kulissenscharnier';
-                  if (targetResolved) {
-                    let bestDist = Infinity;
-                    for (const ca of selected.connectors) {
-                      for (const cb of targetResolved.connectors) {
-                        if (ca.kind !== cb.kind) continue;
-                        const d = Math.hypot(ca.position.x - cb.position.x, ca.position.y - cb.position.y, ca.position.z - cb.position.z);
-                        if (d < bestDist) { bestDist = d; aConn = ca.id; bConn = cb.id; }
-                      }
-                    }
-                  }
+                  let { aConn, bConn } = targetResolved
+                    ? findBestHingeEndpoints(selected, targetResolved)
+                    : { aConn: 'kulissenscharnier', bConn: 'kulissenscharnier' };
                   const samePair = (j: Joint) =>
                     (j.a.object === selected.object.id && j.a.connector === aConn && j.b.object === targetId && j.b.connector === bConn)
                     || (j.b.object === selected.object.id && j.b.connector === aConn && j.a.object === targetId && j.a.connector === bConn);
