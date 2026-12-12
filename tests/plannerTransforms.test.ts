@@ -115,7 +115,7 @@ test('objects snap to the stage centreline', () => {
 });
 
 test('dragging a wall near another wall never snaps same-side or brace-mount on top of it, and ignores door sub-element hinges', () => {
-  const doorWall = { ...wall(ids.wallA, 2000, 2500), variant: 'tuer' };
+  const doorWall = { ...wall(ids.wallA, 2000, 2500), variant: 'doorLeft' };
   // Passing right across wall A's centre: must NOT snap stuetze-to-stuetze or links-to-links on top of wall A.
   const overlapping = layoutOf(doorWall, wall(ids.wallB, 2030, 2510));
   const noOverlapSnap = transformLayoutGesture(overlapping, venue, [member(ids.wallB)], { x: 0, y: 0, rotation: 0 }, 'translate', false, resolve(overlapping));

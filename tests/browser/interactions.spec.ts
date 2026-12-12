@@ -79,9 +79,13 @@ test('door wall snaps side-by-side without stacking or hijacking internal door h
   await placeWallAt(page, 2000, 2500);
   await page.getByLabel('Variante').selectOption('doorLeft');
   await page.getByRole('button', { name: 'Übernehmen', exact: true }).click();
+  await expect(page.locator('.save-status')).toHaveText('Gespeichert');
   await placeWallAt(page, 4200, 2500);
-  // Dragging the plain wall toward the door wall's right edge must snap cleanly side-by-side at x=3200.
-  await drag(page, await point(page, 4200, 2500), await point(page, 3170, 2500));
+  // Drag from the polygon's hit box — plan-centre screen mapping can miss the thin 33 mm strip.
+  const plainWall = page.locator('[data-testid^="object-"]').nth(1).locator('polygon');
+  const box = await plainWall.boundingBox();
+  expect(box).toBeTruthy();
+  await drag(page, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }, await point(page, 3170, 2500));
   await showProperties(page);
   await expect(page.getByLabel('X (mm)')).toHaveValue('3200');
   await page.mouse.click((await point(page, 7000, 5000)).x, (await point(page, 7000, 5000)).y);
