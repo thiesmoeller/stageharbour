@@ -30,7 +30,14 @@ export type SnapGuide = {
   a: { x: number; y: number }; b: { x: number; y: number };
 };
 export type SnapOptions = { bypass?: boolean; snapAngles?: boolean; fixedWalls?: SnapWall[] };
-export type SnapWall = { id: string; x: number; y: number; rotation: number; width: number; thickness: number };
+export type SnapWall = {
+  id: string; x: number; y: number; rotation: number; width: number; thickness: number;
+  /**
+   * Scenery panels (hinge-connectable walls): edge/anchor snaps to another panel only mate
+   * front↔front. Stops a wall face-stacking onto another wall's thin birch front.
+   */
+  panel?: boolean;
+};
 type SnapLayout = {
   objects: SnapWall[];
   groups?: Group[];
@@ -288,9 +295,32 @@ function corners(wall: SnapWall) {
   });
 }
 
-function edges(wall: SnapWall) {
+type EdgeFace = 'front' | 'back' | 'end';
+type TaggedEdge = Edge & { face: EdgeFace };
+type TaggedAnchor = { point: PlanPoint; face: 'front' | 'end' };
+
+function edges(wall: SnapWall): Edge[] {
+  return taggedEdges(wall);
+}
+
+/** Corner order: front → right end → back → left end. */
+function taggedEdges(wall: SnapWall): TaggedEdge[] {
   const points = corners(wall);
-  return points.map((start, index) => ({ a: start, b: points[(index + 1) % points.length]! }));
+  const faces: EdgeFace[] = ['front', 'end', 'back', 'end'];
+  return points.map((start, index) => ({
+    a: start, b: points[(index + 1) % points.length]!, face: faces[index]!,
+  }));
+}
+
+/**
+ * Panel↔panel: only front↔front (coplanar painted-face alignment). End/back mating between
+ * panels is hinge-edge connectors' job — otherwise corner anchors dual-tagged as end+front
+ * still face-stack a wall onto the 4 mm birch front.
+ * Furniture↔wall keeps free mating.
+ */
+function panelsAllowFaceMate(moving: SnapWall, target: SnapWall, movingFace: EdgeFace | 'front' | 'end', targetFace: EdgeFace | 'front' | 'end') {
+  if (!moving.panel || !target.panel) return true;
+  return movingFace === 'front' && targetFace === 'front';
 }
 
 function unit(a: PlanPoint, b: PlanPoint) {
@@ -339,13 +369,17 @@ function lerp(a: PlanPoint, b: PlanPoint, t: number): PlanPoint {
  * Back (R) is omitted so walls do not snap onto the reverse face.
  */
 export function wallFaceAnchors(wall: SnapWall): PlanPoint[] {
+  return taggedAnchors(wall).map(item => item.point);
+}
+
+function taggedAnchors(wall: SnapWall): TaggedAnchor[] {
   const [c0, c1, c2, c3] = corners(wall);
   if (!c0 || !c1 || !c2 || !c3) return [];
-  const points: PlanPoint[] = [];
-  for (const t of SNAP_EDGE_FRACTIONS) points.push(lerp(c0, c1, t)); // front
+  const points: TaggedAnchor[] = [];
+  for (const t of SNAP_EDGE_FRACTIONS) points.push({ point: lerp(c0, c1, t), face: 'front' });
   for (const t of [0, 1] as const) {
-    points.push(lerp(c1, c2, t)); // right short edge
-    points.push(lerp(c3, c0, t)); // left short edge
+    points.push({ point: lerp(c1, c2, t), face: 'end' }); // right short edge
+    points.push({ point: lerp(c3, c0, t), face: 'end' }); // left short edge
   }
   return points;
 }
@@ -430,26 +464,28 @@ function alignmentGuides(moving: SnapWall[], others: SnapWall[], centreline: Sta
 function bestCandidate(moving: SnapWall[], others: SnapWall[], centreline: StageCentreline | undefined, extraPoint?: PlanPoint, ignore?: Candidate): Candidate | undefined {
   const candidates: Candidate[] = [];
   for (const wall of moving) {
-    for (const movingPoint of wallFaceAnchors(wall)) {
+    for (const movingAnchor of taggedAnchors(wall)) {
       for (const other of others) {
-        for (const target of wallFaceAnchors(other)) {
-          const dx = target.x - movingPoint.x, dy = target.y - movingPoint.y;
+        for (const target of taggedAnchors(other)) {
+          if (!panelsAllowFaceMate(wall, other, movingAnchor.face, target.face)) continue;
+          const dx = target.point.x - movingAnchor.point.x, dy = target.point.y - movingAnchor.point.y;
           const distance = Math.hypot(dx, dy);
           if (distance > SNAP_DISTANCE_MM || distance < 1e-9) continue;
           const normal = distance > 0 ? { x: dx / distance, y: dy / distance } : { x: 1, y: 0 };
           candidates.push({
             dx, dy, distance, normal, full: true,
-            guide: anchorGuide(target),
-            movingEdge: { a: movingPoint, b: movingPoint },
+            guide: anchorGuide(target.point),
+            movingEdge: { a: movingAnchor.point, b: movingAnchor.point },
           });
         }
       }
     }
-    for (const edge of edges(wall)) {
+    for (const edge of taggedEdges(wall)) {
       const dir = unit(edge.a, edge.b);
       if (!dir) continue;
       for (const other of others) {
-        for (const target of edges(other)) {
+        for (const target of taggedEdges(other)) {
+          if (!panelsAllowFaceMate(wall, other, edge.face, target.face)) continue;
           const targetDir = unit(target.a, target.b);
           if (!targetDir || !parallel(dir, targetDir)) continue;
           const snap = offsetToLine(edge.a, target.a, targetDir);

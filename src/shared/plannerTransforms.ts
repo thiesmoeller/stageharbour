@@ -75,13 +75,14 @@ export function objectSnapShapes(objects: readonly ResolvedLayoutObject[]): Map<
   return shapes;
 }
 
-function objectSnapWall(object: LayoutObject, shape: ObjectSnapShape | undefined): SnapWall {
-  if (!shape) return { id: object.id, x: object.x, y: object.y, rotation: object.rotation, width: 0, thickness: 0 };
+function objectSnapWall(object: LayoutObject, shape: ObjectSnapShape | undefined, panel = false): SnapWall {
+  if (!shape) return { id: object.id, x: object.x, y: object.y, rotation: object.rotation, width: 0, thickness: 0, ...(panel ? { panel } : {}) };
   const angle = object.rotation * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
   return {
     id: object.id, rotation: object.rotation, width: shape.width, thickness: shape.thickness,
     x: object.x + shape.cx * cos - shape.cy * sin,
     y: object.y + shape.cx * sin + shape.cy * cos,
+    ...(panel ? { panel } : {}),
   };
 }
 
@@ -133,9 +134,10 @@ export function transformLayoutGesture(
     }
   }
   const shapes = objectSnapShapes(resolved);
-  const moving = candidate.objects.filter(item => ids.has(item.id)).map(item => objectSnapWall(item, shapes.get(item.id)));
+  const panelIds = new Set(resolved.filter(item => item.resolved.hingeConnectable).map(item => item.object.id));
+  const moving = candidate.objects.filter(item => ids.has(item.id)).map(item => objectSnapWall(item, shapes.get(item.id), panelIds.has(item.id)));
   const others = [
-    ...layout.objects.filter(item => !ids.has(item.id) && shapes.has(item.id)).map(item => objectSnapWall(item, shapes.get(item.id))),
+    ...layout.objects.filter(item => !ids.has(item.id) && shapes.has(item.id)).map(item => objectSnapWall(item, shapes.get(item.id), panelIds.has(item.id))),
     ...(venue.walls ?? []).map(item => resolveWall(item, venue.wallTypes ?? [])),
   ];
   const snapped = adjust(delta, operation, layoutSelectionRotation(layout, members), bypass, moving, others, venue.stageCentreline, selectionPivot(candidate, members));

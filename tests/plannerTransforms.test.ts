@@ -128,6 +128,16 @@ test('dragging a wall near another wall never snaps same-side or brace-mount on 
   assert.equal(objectOf(snapped.layout, ids.wallB).x, 3200);
 });
 
+test('a wall dragged from the audience side does not snap face-to-face onto another wall\'s 4 mm birch front', () => {
+  // Wall A front is at y = 2500 - 16.5. Face-flush would park B at 2467 so its back kisses that face.
+  const layout = layoutOf(wall(ids.wallA, 2000, 2500), wall(ids.wallB, 2000, 2300));
+  const result = transformLayoutGesture(layout, venue, [member(ids.wallB)], { x: 0, y: 160, rotation: 0 }, 'translate', false, resolve(layout));
+  const moved = objectOf(result.layout, ids.wallB);
+  assert.equal(moved.y, 2460, 'free pointer position — no face-stack onto the birch front');
+  assert.equal(moved.x, 2000);
+  assert.equal(result.connection, undefined);
+});
+
 test('a brace still snaps cleanly to the back brace-mount connector of a wall', () => {
   const braceObj: LayoutObject = {
     id: ids.brace, label: 'Stütze',

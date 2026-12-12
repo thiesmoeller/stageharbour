@@ -89,6 +89,18 @@ test('door wall snaps side-by-side without stacking or hijacking internal door h
   await expect(page.locator('.save-status')).toHaveText('Gespeichert');
 });
 
+test('wall dragged from the audience side does not face-stack onto the birch front', async ({ page }) => {
+  await create(page, 'Wand-Front-Snap');
+  await placeWallAt(page, 2000, 2500);
+  await placeWallAt(page, 2000, 2300);
+  // Drag toward the first wall's painted face; must NOT park at y=2467 (back kissing the 4 mm front).
+  await drag(page, await point(page, 2000, 2300), await point(page, 2000, 2460));
+  await showProperties(page);
+  await expect(page.getByLabel('Y (mm)')).toHaveValue('2460');
+  await expect(page.getByLabel('X (mm)')).toHaveValue('2000');
+  await expect(page.locator('.save-status')).toHaveText('Gespeichert');
+});
+
 test('selecting two walls offers RMB context menu to add and remove DIN 56923 hinges', async ({ page }) => {
   await create(page, 'RMB-Scharnier');
   await placeWallAt(page, 2000, 2500);
