@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import pg from 'pg';
-import { emptyProductionPlan } from '../../src/shared/productionPlanning.js';
+import { blankTerms, emptyProductionPlan } from '../../src/shared/productionPlanning.js';
 import type { FinanceSession } from '../../src/server/finance/access.js';
 import { FinancePlanningError, FinancePlanningStore } from '../../src/server/finance/planningStore.js';
 import { createFinanceService } from '../../src/server/finance/service.js';
@@ -115,6 +115,27 @@ test('private production plans enforce workspace mapping and atomic revisions', 
   assert.deepEqual(await store.save(session(otherTreasurer, otherWorkspace), production, { revision: 0, plan: otherPlan }),
     { revision: 1, plan: otherPlan });
   assert.deepEqual(await store.read(session(), production), saved);
+
+  const enriched = {
+    ...saved.plan,
+    bookings: [{
+      id: id(20), label: 'Februar', status: 'confirmed' as const, terms: blankTerms(), costs: [],
+      performances: [{
+        id: id(21), date: '2027-02-20', capacity: 100, paid: 0, free: 5, priceCents: 0,
+        tiers: [
+          { id: id(22), label: 'Normalpreis', paid: 60, priceCents: 1600 },
+          { id: id(23), label: 'Ermäßigt', paid: 20, priceCents: 1000 },
+        ],
+      }],
+    }],
+    actuals: [
+      { id: id(24), date: '2027-02-21', kind: 'income' as const, bookingId: id(20), label: 'Abendkasse', cents: 120000, journalRef: 'J-2027-01' },
+      { id: id(25), date: '2027-02-10', kind: 'expense' as const, label: 'Bühnenbau', cents: 50000 },
+    ],
+  };
+  const persisted = await app.inject({ method: 'PUT', url: endpoint, headers, payload: { revision: 2, plan: enriched } });
+  assert.equal(persisted.statusCode, 200);
+  assert.deepEqual((await app.inject({ url: endpoint, headers })).json(), { revision: 3, plan: enriched });
 
   updateEnrollment({ roles: ['member'] });
   assert.equal((await app.inject({ url: route, headers })).statusCode, 403);

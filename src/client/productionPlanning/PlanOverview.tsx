@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { forecastBooking, forecastProduction, type ProductionPlan } from '../../shared/productionPlanning.js';
+import { forecastBooking, performancePaidCount, reconcileProduction, type ForecastScenario, type ProductionPlan } from '../../shared/productionPlanning.js';
 import { useLocale } from '../i18n.js';
 import './productionPlanning.css';
 
@@ -9,11 +9,13 @@ export function PlanOverview({ plan, links = [] }: {
 }) {
   const { t, locale } = useLocale();
   const [includeOptions, setIncludeOptions] = useState(false);
-  const [scenario, setScenario] = useState<'expected' | 'conservative' | 'capacity'>('expected');
-  const seatsValid = plan.bookings.every(b => b.status === 'cancelled' || b.performances.every(p => p.paid + p.free <= p.capacity));
-  const summary = seatsValid ? forecastProduction(plan, includeOptions, scenario) : undefined;
+  const [scenario, setScenario] = useState<ForecastScenario>('expected');
+  const seatsValid = plan.bookings.every(b => b.status === 'cancelled' || b.performances.every(p => performancePaidCount(p) + p.free <= p.capacity));
+  const reconciliation = seatsValid ? reconcileProduction(plan, includeOptions, scenario) : undefined;
+  const summary = reconciliation?.forecast;
   const currency = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' });
   const money = (c: number) => currency.format(c / 100);
+  const signedMoney = (c: number) => (c > 0 ? `+${money(c)}` : money(c));
   const areas = [
     { key: 'artistic', title: t('Artistic preparation', 'Künstlerische Vorbereitung') },
     { key: 'construction', title: t('Construction & setup', 'Bau & Aufbau') },
@@ -55,12 +57,25 @@ export function PlanOverview({ plan, links = [] }: {
         <div><dt>{t('Booking contribution', 'Deckungsbeitrag Gastspiele')}</dt><dd>{money(summary.contribution)}</dd></div>
         <div><dt>{t('Shared production costs', 'Gemeinsame Produktionskosten')}</dt><dd>{money(summary.sharedCosts)}</dd></div>
         <div><dt>{t('Production result', 'Produktionsergebnis')}</dt><dd>{money(summary.result)}</dd></div>
+        {reconciliation?.hasActuals && <>
+          <div><dt>{t('Actual result (Theaterkasse)', 'Ist-Ergebnis (Theaterkasse)')}</dt><dd>{money(reconciliation.actual.result)}</dd></div>
+          <div><dt>{t('Variance (actual vs. forecast)', 'Abweichung (Ist − Plan)')}</dt><dd>{signedMoney(reconciliation.variance.result)}</dd></div>
+        </>}
       </dl>}
+      {reconciliation?.hasActuals && reconciliation.shared.count > 0 && <p className="muted">
+        {t(
+          `Shared actuals: ${money(reconciliation.shared.income)} income · ${money(reconciliation.shared.costs)} costs (budget ${money(summary!.sharedCosts)})`,
+          `Gemeinsame Ist-Buchungen: ${money(reconciliation.shared.income)} Einnahmen · ${money(reconciliation.shared.costs)} Ausgaben (Plan ${money(summary!.sharedCosts)})`,
+        )}
+      </p>}
       {plan.bookings.length > 0 && <div className="table-scroll"><table>
         <thead><tr>{[t('Booking', 'Gastspiel'), t('Date', 'Termin'), t('Status', 'Status'), t('Income', 'Einnahmen'),
-          t('Direct costs', 'Direkte Kosten'), t('Contribution', 'Deckungsbeitrag')].map(col => <th key={col} scope="col">{col}</th>)}</tr></thead>
+          t('Direct costs', 'Direkte Kosten'), t('Contribution', 'Deckungsbeitrag'),
+          ...(reconciliation?.hasActuals ? [t('Actual', 'Ist'), t('Variance', 'Abweichung')] : []),
+        ].map(col => <th key={col} scope="col">{col}</th>)}</tr></thead>
         <tbody>{plan.bookings.toSorted((a, b) => firstDate(a).localeCompare(firstDate(b))).map(booking => {
           const totals = seatsValid ? forecastBooking(booking, scenario) : undefined;
+          const actual = reconciliation?.bookings.get(booking.id);
           const dates = [...new Set(booking.performances.map(p => p.date))].sort();
           const stage = links.find(link => link.id && link.id === booking.layoutId);
           const undecided = booking.status === 'option' && !includeOptions;
@@ -75,6 +90,13 @@ export function PlanOverview({ plan, links = [] }: {
                 <dt>{t('Venue share', 'Anteil Spielstätte')}</dt><dd>{money(totals.share)}</dd>
                 <dt>{t('Other expenses', 'Weitere Kosten')}</dt><dd>{money(totals.directCosts - totals.rent - totals.hourly - totals.share)}</dd></dl>
             </details> : '–'}</td><td>{totals ? money(totals.contribution) : '–'}</td>
+            {reconciliation?.hasActuals && <>
+              <td>{actual && actual.actualCount > 0 ? <details><summary>{money(actual.actualContribution)}</summary>
+                <dl><dt>{t('Actual income', 'Ist-Einnahmen')}</dt><dd>{money(actual.actualIncome)}</dd>
+                  <dt>{t('Actual costs', 'Ist-Ausgaben')}</dt><dd>{money(actual.actualCosts)}</dd></dl>
+              </details> : '–'}</td>
+              <td>{actual && actual.actualCount > 0 ? signedMoney(actual.variance) : '–'}</td>
+            </>}
           </tr>;
         })}</tbody>
       </table></div>}

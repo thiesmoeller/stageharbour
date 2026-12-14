@@ -12,14 +12,30 @@ const termsSchema = z.strictObject({
   perTicketCents: cents.optional(),
   hourlyCents: cents, hours: z.number().min(0).max(500).refine(h => Number.isInteger(h * 4)),
 }).refine(t => t.ticketOwner === 'host' || t.guaranteeCents === 0, 'Minimum guarantee requires host ticket ownership');
+const ticketTierSchema = z.strictObject({
+  id,
+  label,
+  paid: z.int().min(0).max(20_000),
+  priceCents: cents,
+});
 const performanceSchema = z.strictObject({
   id, date: z.iso.date(), capacity: z.int().min(0).max(20_000),
   paid: z.int().min(0), free: z.int().min(0), priceCents: cents,
-}).refine(p => p.paid + p.free <= p.capacity, 'Paid and complimentary seats exceed capacity');
+  tiers: z.array(ticketTierSchema).max(12).optional(),
+}).refine(p => performancePaidCount(p) + p.free <= p.capacity, 'Paid and complimentary seats exceed capacity');
 const bookingSchema = z.strictObject({
   id, label, venueName: label.optional(), venueId: id.optional(), layoutId: id.optional(), terms: termsSchema,
   status: z.enum(['option', 'confirmed', 'cancelled']),
   performances: z.array(performanceSchema).max(50), costs: z.array(costSchema).max(100),
+});
+const actualEntrySchema = z.strictObject({
+  id,
+  date: z.iso.date(),
+  kind: z.enum(['income', 'expense']),
+  bookingId: id.optional(),
+  label,
+  cents,
+  journalRef: label.optional(),
 });
 export const productionPlanSchema = z.strictObject({
   name: label,
@@ -27,18 +43,31 @@ export const productionPlanSchema = z.strictObject({
   costs: z.array(costSchema).max(100),
   venues: z.array(z.strictObject({ id, name: label, venueId: id.optional(), terms: termsSchema })).max(50),
   bookings: z.array(bookingSchema).max(50),
+  actuals: z.array(actualEntrySchema).max(500).optional(),
 }).refine(plan => {
-  const ids = [...plan.tasks, ...plan.costs, ...plan.venues, ...plan.bookings,
-    ...plan.bookings.flatMap(b => [...b.costs, ...b.performances])].map(record => record.id);
+  const ids = [...plan.tasks, ...plan.costs, ...plan.venues, ...plan.bookings, ...(plan.actuals ?? []),
+    ...plan.bookings.flatMap(b => [...b.costs, ...b.performances, ...b.performances.flatMap(p => p.tiers ?? [])])].map(record => record.id);
   return new Set(ids).size === ids.length;
-}, 'Duplicate records');
+}, 'Duplicate records').refine(plan => {
+  const bookingIds = new Set(plan.bookings.map(b => b.id));
+  return (plan.actuals ?? []).every(entry => !entry.bookingId || bookingIds.has(entry.bookingId));
+}, 'Actual entry references unknown booking');
 
 export type ProductionPlan = z.infer<typeof productionPlanSchema>;
 export type Terms = z.infer<typeof termsSchema>;
 export type Booking = z.infer<typeof bookingSchema>;
 export type Performance = z.infer<typeof performanceSchema>;
+export type TicketTier = z.infer<typeof ticketTierSchema>;
+export type ActualEntry = z.infer<typeof actualEntrySchema>;
 export type VenueTerms = ProductionPlan['venues'][number];
 export type Cost = ProductionPlan['costs'][number];
+export type ForecastScenario = 'expected' | 'conservative' | 'capacity';
+
+export function performancePaidCount(performance: { paid: number; tiers?: readonly { paid: number }[] }): number {
+  return performance.tiers?.length
+    ? performance.tiers.reduce((sum, tier) => sum + tier.paid, 0)
+    : performance.paid;
+}
 
 export function blankTerms(): Terms {
   return { ticketOwner: 'group', rentCents: 0, rentBasis: 'booking', shareBps: 0,
@@ -46,7 +75,7 @@ export function blankTerms(): Terms {
 }
 
 export function emptyProductionPlan(name: string): ProductionPlan {
-  return { name, tasks: [], costs: [], venues: [], bookings: [] };
+  return { name, tasks: [], costs: [], venues: [], bookings: [], actuals: [] };
 }
 
 const sumCosts = (costs: readonly Cost[]) => costs.reduce((total, cost) => total + cost.cents, 0);
@@ -55,7 +84,50 @@ const sumCosts = (costs: readonly Cost[]) => costs.reduce((total, cost) => total
 const share = (gross: number, bps: number): number =>
   Number((BigInt(gross) * BigInt(bps) + 5000n) / 10000n);
 
-export function forecastBooking(booking: Booking, scenario: 'expected' | 'conservative' | 'capacity' = 'expected') {
+function performanceSales(performance: Performance, scenario: ForecastScenario) {
+  const tiers = performance.tiers;
+  if (!tiers?.length) {
+    const paid = scenario === 'capacity' ? Math.max(0, performance.capacity - performance.free) :
+      scenario === 'conservative' ? Math.floor(performance.paid * 0.75) : performance.paid;
+    return { paid, gross: paid * performance.priceCents };
+  }
+  if (scenario === 'expected') {
+    let paid = 0;
+    let gross = 0;
+    for (const tier of tiers) {
+      paid += tier.paid;
+      gross += tier.paid * tier.priceCents;
+    }
+    return { paid, gross };
+  }
+  if (scenario === 'conservative') {
+    let paid = 0;
+    let gross = 0;
+    for (const tier of tiers) {
+      const scaled = Math.floor(tier.paid * 0.75);
+      paid += scaled;
+      gross += scaled * tier.priceCents;
+    }
+    return { paid, gross };
+  }
+  const sellable = Math.max(0, performance.capacity - performance.free);
+  const expectedPaid = tiers.reduce((sum, tier) => sum + tier.paid, 0);
+  if (expectedPaid === 0) {
+    return { paid: sellable, gross: sellable * tiers[0]!.priceCents };
+  }
+  const denom = BigInt(expectedPaid);
+  const allocations = tiers.map((tier, index) => {
+    const num = BigInt(tier.paid) * BigInt(sellable);
+    return { index, priceCents: tier.priceCents, count: Number(num / denom), rem: num % denom };
+  });
+  let remaining = sellable - allocations.reduce((sum, item) => sum + item.count, 0);
+  const byRemainder = [...allocations].sort((a, b) => (b.rem > a.rem ? 1 : b.rem < a.rem ? -1 : a.index - b.index));
+  for (let i = 0; i < remaining; i++) byRemainder[i]!.count += 1;
+  const gross = allocations.reduce((sum, item) => sum + item.count * item.priceCents, 0);
+  return { paid: sellable, gross };
+}
+
+export function forecastBooking(booking: Booking, scenario: ForecastScenario = 'expected') {
   const { terms, performances, costs } = booking;
   if (booking.status === 'cancelled') {
     const directCosts = sumCosts(costs.filter(cost => cost.incurred));
@@ -64,10 +136,9 @@ export function forecastBooking(booking: Booking, scenario: 'expected' | 'conser
   let gross = 0;
   let tickets = 0;
   for (const performance of performances) {
-    const paid = scenario === 'capacity' ? Math.max(0, performance.capacity - performance.free) :
-      scenario === 'conservative' ? Math.floor(performance.paid * 0.75) : performance.paid;
-    gross += paid * performance.priceCents;
-    tickets += paid;
+    const sales = performanceSales(performance, scenario);
+    gross += sales.gross;
+    tickets += sales.paid;
   }
   const rentCount = terms.rentBasis === 'day' ? (terms.rentalDays ?? new Set(performances.map(p => p.date)).size) :
     terms.rentBasis === 'performance' ? performances.length : 1;
@@ -81,9 +152,52 @@ export function forecastBooking(booking: Booking, scenario: 'expected' | 'conser
 }
 
 export function forecastProduction(plan: ProductionPlan, includeOptions: boolean,
-  scenario: Parameters<typeof forecastBooking>[1] = 'expected') {
+  scenario: ForecastScenario = 'expected') {
   const included = plan.bookings.filter(b => b.status !== 'option' || includeOptions);
   const contribution = included.reduce((total, b) => total + forecastBooking(b, scenario).contribution, 0);
   const sharedCosts = sumCosts(plan.costs);
   return { contribution, sharedCosts, result: contribution - sharedCosts };
+}
+
+export function reconcileProduction(plan: ProductionPlan, includeOptions: boolean,
+  scenario: ForecastScenario = 'expected') {
+  const forecast = forecastProduction(plan, includeOptions, scenario);
+  const actuals = plan.actuals ?? [];
+  const bookings = new Map<string, {
+    actualIncome: number;
+    actualCosts: number;
+    actualContribution: number;
+    actualCount: number;
+    forecastContribution: number;
+    variance: number;
+  }>();
+  for (const booking of plan.bookings) {
+    const entries = actuals.filter(entry => entry.bookingId === booking.id);
+    const actualIncome = entries.filter(entry => entry.kind === 'income').reduce((sum, entry) => sum + entry.cents, 0);
+    const actualCosts = entries.filter(entry => entry.kind === 'expense').reduce((sum, entry) => sum + entry.cents, 0);
+    const actualContribution = actualIncome - actualCosts;
+    const forecastContribution = forecastBooking(booking, scenario).contribution;
+    bookings.set(booking.id, {
+      actualIncome,
+      actualCosts,
+      actualContribution,
+      actualCount: entries.length,
+      forecastContribution,
+      variance: actualContribution - forecastContribution,
+    });
+  }
+  const sharedEntries = actuals.filter(entry => !entry.bookingId);
+  const sharedIncome = sharedEntries.filter(entry => entry.kind === 'income').reduce((sum, entry) => sum + entry.cents, 0);
+  const sharedCosts = sharedEntries.filter(entry => entry.kind === 'expense').reduce((sum, entry) => sum + entry.cents, 0);
+  const totalIncome = actuals.filter(entry => entry.kind === 'income').reduce((sum, entry) => sum + entry.cents, 0);
+  const totalCosts = actuals.filter(entry => entry.kind === 'expense').reduce((sum, entry) => sum + entry.cents, 0);
+  const actualResult = totalIncome - totalCosts;
+  return {
+    hasActuals: actuals.length > 0,
+    forecast,
+    bookings,
+    shared: { income: sharedIncome, costs: sharedCosts, net: sharedIncome - sharedCosts, count: sharedEntries.length },
+    actual: { income: totalIncome, costs: totalCosts, result: actualResult },
+    variance: { result: actualResult - forecast.result, sharedCosts: forecast.sharedCosts - sharedCosts },
+  };
 }

@@ -1104,3 +1104,35 @@ test('production planning forecasts February and June, and snapshots venue terms
   await page.getByRole('checkbox', { name: 'Erledigt: Kostümwechsel proben' }).check();
   await expect(page.getByRole('progressbar', { name: 'Künstlerische Vorbereitung' })).toHaveAttribute('value', '2');
 });
+
+test('production planning supports multi-tier ticket pricing and Theaterkasse actuals reconciliation', async ({ page }) => {
+  await page.goto(localUrl + '#' + v3);
+  await page.getByRole('link', { name: 'Produktionsplanung' }).click();
+  const forecast = page.locator('.production-plan-totals');
+  await expect(forecast).toContainText('499,00');
+
+  const booking = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Februar · Saal A' }) });
+  await booking.locator('summary').click();
+  const perf1 = booking.locator('fieldset', { hasText: 'Vorstellung 1' });
+  await perf1.getByRole('button', { name: 'Preiskategorie hinzufügen' }).click();
+  // First tier keeps 65 @ 16 €; add 20 reduced tickets @ 10 € -> +200 € gross, -15% venue share (30 €) -> +170 € -> 669,00 €
+  await perf1.getByLabel('Verkaufte Karten').nth(1).fill('20');
+  await perf1.getByLabel('Preis (€)').nth(1).fill('10');
+  await expect(forecast).toContainText('669,00');
+
+  // Record Theaterkasse actuals: +2.100 € income for Februar · Saal A and -800 € shared expense -> Actual result 1.300,00 €, Variance +631,00 €
+  const actuals = page.locator('section.production-plan-section').filter({ hasText: 'Abgleich Theaterkasse (Ist-Buchungen)' });
+  await actuals.getByRole('button', { name: 'Ist-Buchung hinzufügen' }).click();
+  await actuals.getByLabel('Art').first().selectOption('income');
+  await actuals.getByLabel('Zuordnung').first().selectOption({ label: 'Februar · Saal A' });
+  await actuals.getByLabel('Beschreibung').first().fill('Abendkasse Februar');
+  await actuals.getByLabel('Betrag (€)').first().fill('2100');
+  await actuals.getByLabel('Journal-Ref.').first().fill('J-2027-014');
+
+  await actuals.getByRole('button', { name: 'Ist-Buchung hinzufügen' }).click();
+  await actuals.getByLabel('Beschreibung').nth(1).fill('Bühnenbau Ist');
+  await actuals.getByLabel('Betrag (€)').nth(1).fill('800');
+
+  await expect(forecast).toContainText('1.300,00');
+  await expect(forecast).toContainText('+631,00');
+});

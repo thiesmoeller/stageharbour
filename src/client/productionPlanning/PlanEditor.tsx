@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { blankTerms, type Booking, type Cost, type Performance, type ProductionPlan, type Terms, type VenueTerms } from '../../shared/productionPlanning.js';
+import { blankTerms, performancePaidCount, type ActualEntry, type Booking, type Cost, type Performance, type ProductionPlan, type Terms, type TicketTier, type VenueTerms } from '../../shared/productionPlanning.js';
 import { useLocale } from '../i18n.js';
 
 type Choice = { id: string; name: string };
@@ -55,7 +55,11 @@ export function PlanEditor({ plan, onChange, venues, layouts }: {
       {plan.bookings.map(booking => <BookingEditor key={booking.id} booking={booking}
         initiallyOpen={booking.id === openedCard} templates={plan.venues} venues={venues} layouts={layouts}
         onChange={next => onChange({ ...plan, bookings: replace(plan.bookings, next) })}
-        onRemove={() => onChange({ ...plan, bookings: remove(plan.bookings, booking.id) })} />)}
+        onRemove={() => onChange({
+          ...plan,
+          bookings: remove(plan.bookings, booking.id),
+          actuals: plan.actuals?.map(entry => entry.bookingId === booking.id ? { ...entry, bookingId: undefined } : entry),
+        })} />)}
     </section>
     <section className="production-plan-section">
       <div className="section-heading">
@@ -71,6 +75,11 @@ export function PlanEditor({ plan, onChange, venues, layouts }: {
     <section className="production-plan-section">
       <CostEditor heading={t('Production expenses', 'Produktionskosten')} costs={plan.costs}
         onChange={costs => onChange({ ...plan, costs })} />
+    </section>
+    <section className="production-plan-section">
+      <ActualsEditor actuals={plan.actuals ?? []}
+        bookings={plan.bookings.map(booking => ({ id: booking.id, name: booking.label || t('Untitled booking', 'Unbenanntes Gastspiel') }))}
+        onChange={actuals => onChange({ ...plan, actuals })} />
     </section>
   </div>;
 }
@@ -286,6 +295,41 @@ function PerformanceEditor({ performance, number, onChange, onRemove }: {
   onRemove: () => void;
 }) {
   const { t } = useLocale();
+  const tiers = performance.tiers ?? [];
+  const hasTiers = tiers.length > 0;
+  const totalPaid = performancePaidCount(performance);
+
+  function addTier() {
+    if (tiers.length >= 12) return;
+    if (!hasTiers) {
+      const initial: TicketTier[] = [
+        { id: crypto.randomUUID(), label: t('Standard', 'Normalpreis'), paid: performance.paid, priceCents: performance.priceCents },
+        { id: crypto.randomUUID(), label: t('Reduced', 'Ermäßigt'), paid: 0, priceCents: 0 },
+      ];
+      onChange({ ...performance, tiers: initial });
+      return;
+    }
+    onChange({
+      ...performance,
+      tiers: [...tiers, { id: crypto.randomUUID(), label: t('New tier', 'Neue Preiskategorie'), paid: 0, priceCents: 0 }],
+    });
+  }
+
+  function updateTier(next: TicketTier) {
+    const updated = replace(tiers, next);
+    onChange({ ...performance, tiers: updated });
+  }
+
+  function removeTier(tierId: string) {
+    const remaining = remove(tiers, tierId);
+    if (remaining.length === 0) {
+      const { tiers: _dropped, ...rest } = performance;
+      onChange(rest);
+      return;
+    }
+    onChange({ ...performance, tiers: remaining });
+  }
+
   return <fieldset className="production-plan-group">
     <legend>{t(`Performance ${number}`, `Vorstellung ${number}`)}</legend>
     <div className="production-plan-fields">
@@ -296,21 +340,103 @@ function PerformanceEditor({ performance, number, onChange, onRemove }: {
       </label>
       <NumberField label={t('Seat capacity', 'Platzkapazität')} value={performance.capacity} max={maxCapacity}
         onChange={capacity => onChange({ ...performance, capacity })} />
-      <NumberField label={t('Expected paid tickets', 'Erwartete verkaufte Karten')} value={performance.paid} max={maxCapacity}
-        onChange={paid => onChange({ ...performance, paid })} />
+      {!hasTiers && <NumberField label={t('Expected paid tickets', 'Erwartete verkaufte Karten')} value={performance.paid} max={maxCapacity}
+        onChange={paid => onChange({ ...performance, paid })} />}
       <NumberField label={t('Expected free tickets', 'Erwartete Freikarten')} value={performance.free} max={maxCapacity}
         onChange={free => onChange({ ...performance, free })} />
-      <NumberField label={t('Ticket price (€)', 'Kartenpreis (€)')} value={performance.priceCents} scale={100} max={maxCents}
-        onChange={priceCents => onChange({ ...performance, priceCents })} />
+      {!hasTiers && <NumberField label={t('Ticket price (€)', 'Kartenpreis (€)')} value={performance.priceCents} scale={100} max={maxCents}
+        onChange={priceCents => onChange({ ...performance, priceCents })} />}
     </div>
-    {performance.paid + performance.free > performance.capacity && <p className="production-plan-validation" role="status">{t(
+    {hasTiers && <div className="production-plan-subsection">
+      {tiers.map((tier, index) => <div key={tier.id} className="production-plan-task">
+        <TextField label={t(`Price tier ${index + 1}`, `Preiskategorie ${index + 1}`)} value={tier.label}
+          onChange={label => updateTier({ ...tier, label })} />
+        <NumberField label={t('Paid tickets', 'Verkaufte Karten')} value={tier.paid} max={maxCapacity}
+          onChange={paid => updateTier({ ...tier, paid })} />
+        <NumberField label={t('Price (€)', 'Preis (€)')} value={tier.priceCents} scale={100} max={maxCents}
+          onChange={priceCents => updateTier({ ...tier, priceCents })} />
+        <button type="button" className="quiet"
+          aria-label={t(`Remove price tier: ${tier.label}`, `Preiskategorie entfernen: ${tier.label}`)}
+          onClick={() => removeTier(tier.id)}>{t('Remove', 'Entfernen')}</button>
+      </div>)}
+    </div>}
+    {totalPaid + performance.free > performance.capacity && <p className="production-plan-validation" role="status">{t(
       'Paid and free tickets exceed seat capacity.',
       'Verkaufte Karten und Freikarten überschreiten die Platzkapazität.',
     )}</p>}
     <div className="production-plan-actions">
+      <button type="button" className="quiet" disabled={tiers.length >= 12} onClick={addTier}>
+        {t('Add price tier', 'Preiskategorie hinzufügen')}
+      </button>
       <button type="button" className="quiet" onClick={onRemove}>{t('Remove performance', 'Vorstellung entfernen')}</button>
     </div>
   </fieldset>;
+}
+
+function ActualsEditor({ actuals, bookings, onChange }: {
+  actuals: ActualEntry[];
+  bookings: readonly Choice[];
+  onChange: (actuals: ActualEntry[]) => void;
+}) {
+  const { t } = useLocale();
+  function addActual() {
+    if (actuals.length >= 500) return;
+    const now = new Date();
+    const date = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    onChange([...actuals, {
+      id: crypto.randomUUID(),
+      date,
+      kind: 'expense',
+      label: t('Actual entry', 'Ist-Buchung'),
+      cents: 0,
+    }]);
+  }
+  return <div className="production-plan-subsection">
+    <div className="section-heading">
+      <h3>{t('Theaterkasse actuals (reconciliation)', 'Abgleich Theaterkasse (Ist-Buchungen)')}</h3>
+      <button type="button" disabled={actuals.length >= 500} onClick={addActual}>
+        {t('Add actual entry', 'Ist-Buchung hinzufügen')}
+      </button>
+    </div>
+    {actuals.length === 0 && <p>{t(
+      'Record posted Theaterkasse income and expenses here to compare actuals against the production forecast.',
+      'Gebuchte Einnahmen und Ausgaben aus der Theaterkasse hier erfassen, um Ist-Werte mit der Kalkulation abzugleichen.',
+    )}</p>}
+    {actuals.map(entry => <div key={entry.id} className="production-plan-fields">
+      <label>{t('Date', 'Datum')}
+        <input type="date" value={entry.date} onChange={event => {
+          if (event.target.value) onChange(replace(actuals, { ...entry, date: event.target.value }));
+        }} />
+      </label>
+      <label>{t('Type', 'Art')}
+        <select value={entry.kind} onChange={event => onChange(replace(actuals, {
+          ...entry, kind: event.target.value === 'income' ? 'income' : 'expense',
+        }))}>
+          <option value="income">{t('Income', 'Einnahme')}</option>
+          <option value="expense">{t('Expense', 'Ausgabe')}</option>
+        </select>
+      </label>
+      <ChoiceField label={t('Allocation', 'Zuordnung')} value={entry.bookingId}
+        placeholder={t('Shared production', 'Gemeinsame Produktion')}
+        unavailable={t('Unavailable booking', 'Nicht verfügbares Gastspiel')}
+        options={bookings}
+        onChange={bookingId => onChange(replace(actuals, bookingId ? { ...entry, bookingId } : {
+          id: entry.id, date: entry.date, kind: entry.kind, label: entry.label, cents: entry.cents,
+          ...(entry.journalRef ? { journalRef: entry.journalRef } : {}),
+        }))} />
+      <TextField label={t('Description', 'Beschreibung')} value={entry.label}
+        onChange={label => onChange(replace(actuals, { ...entry, label }))} />
+      <NumberField label={t('Amount (€)', 'Betrag (€)')} value={entry.cents} scale={100} max={maxCents}
+        onChange={cents => onChange(replace(actuals, { ...entry, cents }))} />
+      <TextField label={t('Journal ref.', 'Journal-Ref.')} value={entry.journalRef ?? ''} optional
+        onChange={journalRef => onChange(replace(actuals, journalRef.trim()
+          ? { ...entry, journalRef }
+          : { id: entry.id, date: entry.date, kind: entry.kind, label: entry.label, cents: entry.cents,
+              ...(entry.bookingId ? { bookingId: entry.bookingId } : {}) }))} />
+      <button type="button" className="quiet" aria-label={t(`Remove actual: ${entry.label}`, `Ist-Buchung entfernen: ${entry.label}`)}
+        onClick={() => onChange(remove(actuals, entry.id))}>{t('Remove', 'Entfernen')}</button>
+    </div>)}
+  </div>;
 }
 
 function CostEditor({ heading, costs, onChange, booking = false }: {
