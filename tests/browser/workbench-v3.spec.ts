@@ -1136,3 +1136,32 @@ test('production planning supports multi-tier ticket pricing and Theaterkasse ac
   await expect(forecast).toContainText('1.300,00');
   await expect(forecast).toContainText('+631,00');
 });
+
+test('booked venues overview summarizes conditions, truck rentals and transport costs', async ({ page }) => {
+  await page.goto(localUrl + '#' + v3);
+  await page.getByRole('link', { name: 'Produktionsplanung' }).click();
+  const overview = page.getByRole('article', { name: 'Gebuchte Spielstätten, Konditionen & Transport' });
+  await expect(overview).toBeVisible();
+  const kpis = overview.locator('.production-plan-logistics-kpis');
+  await expect(kpis).toContainText('1');
+  await expect(kpis).toContainText('2 Fahrzeugtage');
+  await expect(kpis).toContainText('145,00');
+  await expect(overview).toContainText('Gruppe behält Karten');
+  await expect(overview).toContainText('Mindestgage 700,00');
+  await expect(overview).toContainText('1× Transporter 3,5t');
+
+  await page.getByLabel('Gastspieloptionen einrechnen').check();
+  await expect(kpis).toContainText('3 Fahrzeugtage');
+  await expect(kpis).toContainText('230,00');
+
+  const booking = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Februar · Saal A' }) });
+  await booking.locator('summary').click();
+  await booking.getByRole('button', { name: 'Fahrzeug hinzufügen' }).click();
+  await booking.getByLabel('Fahrzeug / LKW').nth(1).fill('7,5t LKW');
+  await booking.getByLabel('Anzahl', { exact: true }).nth(1).fill('2');
+  await booking.getByLabel('Tage', { exact: true }).nth(1).fill('2');
+  await booking.getByLabel('Tagespreis (€)').nth(1).fill('150');
+  await expect(overview).toContainText('2× 7,5t LKW');
+  await expect(kpis).toContainText('7 Fahrzeugtage');
+  await expect(kpis).toContainText('830,00');
+});

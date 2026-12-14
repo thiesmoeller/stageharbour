@@ -19,7 +19,7 @@ export function ProductionDemo({ name, productionId, scenes, venues }: {
   return <>
     <p>{t('Fictional example. Changes are discarded when you leave this view.',
       'Fiktives Beispiel. Änderungen werden beim Verlassen dieser Ansicht verworfen.')}</p>
-    <PlanOverview plan={plan} links={links} />
+    <PlanOverview plan={plan} links={links} venues={venues} />
     <PlanEditor plan={plan} onChange={setPlan} venues={venues} layouts={scenes} />
   </>;
 }

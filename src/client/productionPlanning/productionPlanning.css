@@ -1,11 +1,11 @@
 .production-plan-section { display: grid; gap: 1rem; margin-block: 1rem; }
-.production-plan-readiness, .production-plan-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+.production-plan-readiness, .production-plan-totals, .production-plan-logistics-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
 .production-plan-card { background: white; border: 1px solid #d3ddd8; border-radius: .75rem; padding: 1rem; min-width: 0; }
 .production-plan-card :is(h2,h3,h4) { margin: 0 0 .6rem; }
 .production-plan-card > :is(ul,p) { margin-block: .4rem; }
 .production-plan-card progress { width: 100%; accent-color: #216650; }
-.production-plan-totals > div { background: #e8f1eb; padding: .8rem; border-radius: .5rem; }
-.production-plan-totals dd { margin: 0; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.production-plan-totals > div, .production-plan-logistics-kpis > div { background: #e8f1eb; padding: .8rem; border-radius: .5rem; }
+.production-plan-totals dd, .production-plan-logistics-kpis dd { margin: 0; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
 .production-plan-actions, .production-plan-fields { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; }
 .production-plan-actions { margin-block: .65rem; }
 .production-plan-fields label { min-width: min(100%, 9rem); flex: 1; }
@@ -23,3 +23,23 @@
 .production-plan-card-body, .production-plan-group { display: grid; gap: .65rem; }
 .production-plan-card small, .production-plan-section th small { display: block; color: #526661; font-weight: 400; }
 .production-plan-subsection { border-top: 1px solid #d3ddd8; padding-top: .75rem; }
+.production-plan-logistics-kpis { margin-bottom: 1rem; }
+.production-plan-logistics-kpis small { margin-top: .25rem; font-size: .82rem; }
+.production-plan-venue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: .85rem; }
+.production-plan-venue-card { border: 1px solid #cddad3; border-radius: .65rem; padding: .9rem; background: #fbfdfc; display: grid; gap: .65rem; align-content: start; }
+.production-plan-venue-card.excluded { opacity: .82; border-style: dashed; }
+.production-plan-venue-head { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
+.production-plan-venue-head h4 { margin: 0; font-size: 1.05rem; }
+.production-plan-badge { font-size: .78rem; font-weight: 600; padding: .2rem .55rem; border-radius: 999px; white-space: nowrap; }
+.production-plan-badge.status-confirmed { background: #d6efe2; color: #154d38; }
+.production-plan-badge.status-option { background: #fef0d3; color: #7a4b00; }
+.production-plan-badge.status-cancelled { background: #eceff0; color: #526165; }
+.production-plan-venue-meta { margin: 0; font-size: .88rem; color: #435752; }
+.production-plan-venue-block h5 { margin: 0 0 .35rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: #4e635d; }
+.production-plan-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
+.production-plan-chips li { background: #eef4f1; border: 1px solid #d5e2dc; border-radius: .35rem; padding: .18rem .5rem; font-size: .84rem; }
+.production-plan-transport-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; font-size: .9rem; }
+.production-plan-transport-list li { display: flex; justify-content: space-between; gap: .5rem; font-variant-numeric: tabular-nums; }
+.production-plan-venue-costs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem .75rem; margin: .2rem 0 0; padding-top: .6rem; border-top: 1px solid #dde6e1; }
+.production-plan-venue-costs dt { font-size: .78rem; color: #526661; }
+.production-plan-venue-costs dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }

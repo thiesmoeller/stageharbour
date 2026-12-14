@@ -19,12 +19,14 @@ export function samplePlan(name: string): ProductionPlan {
       { id: crypto.randomUUID(), name: 'Saal B · Mindestgage', terms: host },
     ],
     bookings: [
-      { id: crypto.randomUUID(), label: 'Februar · Saal A', status: 'confirmed', terms: { ...terms },
+      { id: crypto.randomUUID(), label: 'Februar · Saal A', venueName: 'Saal A', status: 'confirmed', terms: { ...terms },
         performances: [performance('2027-02-20', 65), performance('2027-02-20', 75)],
-        costs: [{ id: crypto.randomUUID(), label: 'Mietwagen', cents: 14500 }] },
-      { id: crypto.randomUUID(), label: 'Juni · Saal B', status: 'option', terms: { ...host },
+        transport: [{ id: crypto.randomUUID(), vehicle: 'Transporter 3,5t', count: 1, days: 2, dailyRateCents: 6000, fuelAndExtraCents: 2500 }],
+        costs: [] },
+      { id: crypto.randomUUID(), label: 'Juni · Saal B', venueName: 'Saal B', status: 'option', terms: { ...host },
         performances: [performance('2027-06-05', 80)],
-        costs: [{ id: crypto.randomUUID(), label: 'Fahrt und Treibstoff', cents: 8500 }] },
+        transport: [{ id: crypto.randomUUID(), vehicle: 'Transporter 3,5t', count: 1, days: 1, dailyRateCents: 6000, fuelAndExtraCents: 2500 }],
+        costs: [] },
     ],
   };
 }

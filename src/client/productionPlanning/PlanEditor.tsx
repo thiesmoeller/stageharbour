@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { blankTerms, performancePaidCount, type ActualEntry, type Booking, type Cost, type Performance, type ProductionPlan, type Terms, type TicketTier, type VenueTerms } from '../../shared/productionPlanning.js';
+import { blankTerms, performancePaidCount, type ActualEntry, type Booking, type Cost, type Performance, type ProductionPlan, type Terms, type TicketTier, type VehicleRental, type VenueTerms } from '../../shared/productionPlanning.js';
 import { useLocale } from '../i18n.js';
 
 type Choice = { id: string; name: string };
@@ -233,6 +233,8 @@ function BookingEditor({ booking, templates, venues, layouts, initiallyOpen, onC
           number={index + 1} onChange={next => onChange({ ...booking, performances: replace(booking.performances, next) })}
           onRemove={() => onChange({ ...booking, performances: remove(booking.performances, performance.id) })} />)}
       </div>
+      <TransportEditor transport={booking.transport ?? []}
+        onChange={transport => onChange({ ...booking, transport })} />
       <CostEditor booking heading={t('Booking expenses', 'Gastspielkosten')} costs={booking.costs}
         onChange={costs => onChange({ ...booking, costs })} />
       <div className="production-plan-actions">
@@ -435,6 +437,41 @@ function ActualsEditor({ actuals, bookings, onChange }: {
               ...(entry.bookingId ? { bookingId: entry.bookingId } : {}) }))} />
       <button type="button" className="quiet" aria-label={t(`Remove actual: ${entry.label}`, `Ist-Buchung entfernen: ${entry.label}`)}
         onClick={() => onChange(remove(actuals, entry.id))}>{t('Remove', 'Entfernen')}</button>
+    </div>)}
+  </div>;
+}
+
+function TransportEditor({ transport, onChange }: {
+  transport: VehicleRental[];
+  onChange: (transport: VehicleRental[]) => void;
+}) {
+  const { t } = useLocale();
+  return <div className="production-plan-subsection">
+    <div className="section-heading">
+      <h4>{t('Transport & rental vehicles', 'Transport & Mietfahrzeuge')}</h4>
+      <button type="button" disabled={transport.length >= 20} onClick={() => onChange([...transport, {
+        id: crypto.randomUUID(), vehicle: t('3.5t Van / Sprinter', 'Transporter 3,5t'), count: 1, days: 1, dailyRateCents: 0,
+      }])}>{t('Add vehicle', 'Fahrzeug hinzufügen')}</button>
+    </div>
+    {transport.length === 0 && <p>{t('No rental vehicles planned for this booking.', 'Für dieses Gastspiel sind keine Mietfahrzeuge eingetragen.')}</p>}
+    {transport.map(item => <div key={item.id} className="production-plan-fields">
+      <TextField label={t('Vehicle / truck', 'Fahrzeug / LKW')} value={item.vehicle}
+        onChange={vehicle => onChange(replace(transport, { ...item, vehicle }))} />
+      <NumberField label={t('Count', 'Anzahl')} value={item.count} max={50}
+        onChange={count => onChange(replace(transport, { ...item, count: Math.max(1, count) }))} />
+      <NumberField label={t('Days', 'Tage')} value={item.days} max={365}
+        onChange={days => onChange(replace(transport, { ...item, days: Math.max(1, days) }))} />
+      <NumberField label={t('Rate / day (€)', 'Tagespreis (€)')} value={item.dailyRateCents} scale={100} max={maxCents}
+        onChange={dailyRateCents => onChange(replace(transport, { ...item, dailyRateCents }))} />
+      <NumberField label={t('Fuel & extras (€)', 'Sprit & Nebenkosten (€)')} value={item.fuelAndExtraCents ?? 0} scale={100} max={maxCents}
+        onChange={fuelAndExtraCents => onChange(replace(transport, { ...item, fuelAndExtraCents }))} />
+      <label className="production-plan-check">
+        <input type="checkbox" checked={item.incurred ?? false}
+          onChange={event => onChange(replace(transport, { ...item, incurred: event.target.checked }))} />
+        {t('Incurred', 'Bereits angefallen')}
+      </label>
+      <button type="button" className="quiet" aria-label={t(`Remove vehicle: ${item.vehicle}`, `Fahrzeug entfernen: ${item.vehicle}`)}
+        onClick={() => onChange(remove(transport, item.id))}>{t('Remove', 'Entfernen')}</button>
     </div>)}
   </div>;
 }

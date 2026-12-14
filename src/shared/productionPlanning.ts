@@ -23,10 +23,21 @@ const performanceSchema = z.strictObject({
   paid: z.int().min(0), free: z.int().min(0), priceCents: cents,
   tiers: z.array(ticketTierSchema).max(12).optional(),
 }).refine(p => performancePaidCount(p) + p.free <= p.capacity, 'Paid and complimentary seats exceed capacity');
+const vehicleRentalSchema = z.strictObject({
+  id,
+  vehicle: label,
+  count: z.int().min(1).max(50),
+  days: z.int().min(1).max(365),
+  dailyRateCents: cents,
+  fuelAndExtraCents: cents.optional(),
+  incurred: z.boolean().optional(),
+});
 const bookingSchema = z.strictObject({
   id, label, venueName: label.optional(), venueId: id.optional(), layoutId: id.optional(), terms: termsSchema,
   status: z.enum(['option', 'confirmed', 'cancelled']),
-  performances: z.array(performanceSchema).max(50), costs: z.array(costSchema).max(100),
+  performances: z.array(performanceSchema).max(50),
+  transport: z.array(vehicleRentalSchema).max(20).optional(),
+  costs: z.array(costSchema).max(100),
 });
 const actualEntrySchema = z.strictObject({
   id,
@@ -46,7 +57,7 @@ export const productionPlanSchema = z.strictObject({
   actuals: z.array(actualEntrySchema).max(500).optional(),
 }).refine(plan => {
   const ids = [...plan.tasks, ...plan.costs, ...plan.venues, ...plan.bookings, ...(plan.actuals ?? []),
-    ...plan.bookings.flatMap(b => [...b.costs, ...b.performances, ...b.performances.flatMap(p => p.tiers ?? [])])].map(record => record.id);
+    ...plan.bookings.flatMap(b => [...b.costs, ...(b.transport ?? []), ...b.performances, ...b.performances.flatMap(p => p.tiers ?? [])])].map(record => record.id);
   return new Set(ids).size === ids.length;
 }, 'Duplicate records').refine(plan => {
   const bookingIds = new Set(plan.bookings.map(b => b.id));
@@ -58,10 +69,26 @@ export type Terms = z.infer<typeof termsSchema>;
 export type Booking = z.infer<typeof bookingSchema>;
 export type Performance = z.infer<typeof performanceSchema>;
 export type TicketTier = z.infer<typeof ticketTierSchema>;
+export type VehicleRental = z.infer<typeof vehicleRentalSchema>;
 export type ActualEntry = z.infer<typeof actualEntrySchema>;
 export type VenueTerms = ProductionPlan['venues'][number];
 export type Cost = ProductionPlan['costs'][number];
 export type ForecastScenario = 'expected' | 'conservative' | 'capacity';
+
+export function vehicleRentalCost(item: Pick<VehicleRental, 'count' | 'days' | 'dailyRateCents' | 'fuelAndExtraCents'>): number {
+  return item.count * item.days * item.dailyRateCents + (item.fuelAndExtraCents ?? 0);
+}
+
+export function bookingTransportSummary(booking: Pick<Booking, 'status' | 'transport'>) {
+  const items = booking.transport ?? [];
+  const active = booking.status === 'cancelled' ? items.filter(item => item.incurred) : items;
+  return {
+    items,
+    vehicleCount: active.reduce((sum, item) => sum + item.count, 0),
+    vehicleDays: active.reduce((sum, item) => sum + item.count * item.days, 0),
+    totalCents: active.reduce((sum, item) => sum + vehicleRentalCost(item), 0),
+  };
+}
 
 export function performancePaidCount(performance: { paid: number; tiers?: readonly { paid: number }[] }): number {
   return performance.tiers?.length
@@ -129,9 +156,10 @@ function performanceSales(performance: Performance, scenario: ForecastScenario) 
 
 export function forecastBooking(booking: Booking, scenario: ForecastScenario = 'expected') {
   const { terms, performances, costs } = booking;
+  const transport = bookingTransportSummary(booking).totalCents;
   if (booking.status === 'cancelled') {
-    const directCosts = sumCosts(costs.filter(cost => cost.incurred));
-    return { gross: 0, income: 0, rent: 0, share: 0, hourly: 0, directCosts, contribution: -directCosts };
+    const directCosts = sumCosts(costs.filter(cost => cost.incurred)) + transport;
+    return { gross: 0, income: 0, rent: 0, share: 0, hourly: 0, transport, directCosts, contribution: -directCosts };
   }
   let gross = 0;
   let tickets = 0;
@@ -147,8 +175,43 @@ export function forecastBooking(booking: Booking, scenario: ForecastScenario = '
   const split = share(gross, terms.shareBps);
   const income = terms.hostFeeCents + (terms.ticketOwner === 'group' ? gross : Math.max(split, terms.guaranteeCents));
   const venueShare = terms.ticketOwner === 'group' ? split : 0;
-  const directCosts = sumCosts(costs) + rent + hourly + venueShare + tickets * (terms.perTicketCents ?? 0);
-  return { gross, income, rent, share: venueShare, hourly, directCosts, contribution: income - directCosts };
+  const directCosts = sumCosts(costs) + transport + rent + hourly + venueShare + tickets * (terms.perTicketCents ?? 0);
+  return { gross, income, rent, share: venueShare, hourly, transport, directCosts, contribution: income - directCosts };
+}
+
+export function summarizeTourLogistics(plan: ProductionPlan, includeOptions: boolean) {
+  const activeBookings = plan.bookings.filter(b => b.status === 'confirmed' || (includeOptions && b.status === 'option'));
+  const includedWithCancelled = plan.bookings.filter(b => b.status !== 'option' || includeOptions);
+  let totalVehicles = 0;
+  let totalVehicleDays = 0;
+  let totalTransportCents = 0;
+  let maxVehiclesPerBooking = 0;
+  let totalVenueFixedCents = 0;
+  let performanceCount = 0;
+  for (const booking of activeBookings) {
+    const summary = bookingTransportSummary(booking);
+    totalVehicles += summary.vehicleCount;
+    totalVehicleDays += summary.vehicleDays;
+    maxVehiclesPerBooking = Math.max(maxVehiclesPerBooking, summary.vehicleCount);
+    performanceCount += booking.performances.length;
+    const f = forecastBooking(booking, 'expected');
+    totalVenueFixedCents += f.rent + f.hourly;
+  }
+  for (const booking of includedWithCancelled) {
+    totalTransportCents += bookingTransportSummary(booking).totalCents;
+  }
+  return {
+    confirmedCount: plan.bookings.filter(b => b.status === 'confirmed').length,
+    optionCount: plan.bookings.filter(b => b.status === 'option').length,
+    cancelledCount: plan.bookings.filter(b => b.status === 'cancelled').length,
+    activeBookingCount: activeBookings.length,
+    performanceCount,
+    totalVehicles,
+    totalVehicleDays,
+    maxVehiclesPerBooking,
+    totalTransportCents,
+    totalVenueFixedCents,
+  };
 }
 
 export function forecastProduction(plan: ProductionPlan, includeOptions: boolean,

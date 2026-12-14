@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  blankTerms, emptyProductionPlan, forecastBooking, forecastProduction,
-  performancePaidCount, productionPlanSchema, reconcileProduction, type Booking,
+  blankTerms, bookingTransportSummary, emptyProductionPlan, forecastBooking, forecastProduction,
+  performancePaidCount, productionPlanSchema, reconcileProduction, summarizeTourLogistics,
+  vehicleRentalCost, type Booking,
 } from '../src/shared/productionPlanning.js';
 
 const uuid = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -15,7 +16,7 @@ const b: Booking = { id: uuid(1), label: 'Weekend', status: 'confirmed', costs: 
 
 test('same-day shows share daily rent, with technician hours and ticket commission charged once', () => {
   assert.deepEqual(forecastBooking(b), { gross: 180000, income: 180000, rent: 25000, hourly: 10000,
-    share: 36000, directCosts: 71000, contribution: 109000 });
+    share: 36000, transport: 0, directCosts: 71000, contribution: 109000 });
 });
 
 test('host retains ticket proceeds and pays the larger of guarantee or group share plus fixed fee', () => {
@@ -104,4 +105,55 @@ test('productionPlanSchema rejects capacity-exceeding tiers and unknown actual b
   const badActual = emptyProductionPlan('Bad actual');
   badActual.actuals = [{ id: uuid(73), date: '2027-04-01', kind: 'expense', bookingId: uuid(999), label: 'Orphan', cents: 1000 }];
   assert.equal(productionPlanSchema.safeParse(badActual).success, false);
+});
+
+test('transport rentals roll up vehicle counts, vehicle-days, peak trucks and costs across the tour', () => {
+  const feb: Booking = {
+    ...b,
+    id: uuid(80),
+    status: 'confirmed',
+    transport: [
+      { id: uuid(81), vehicle: '7,5t LKW', count: 2, days: 3, dailyRateCents: 18000, fuelAndExtraCents: 9000 },
+    ],
+  };
+  const jun: Booking = {
+    ...b,
+    id: uuid(82),
+    status: 'option',
+    performances: [{ id: uuid(83), date: '2027-06-05', capacity: 100, paid: 70, free: 0, priceCents: 1500 }],
+    transport: [
+      { id: uuid(84), vehicle: 'Sprinter 3,5t', count: 1, days: 2, dailyRateCents: 7500, fuelAndExtraCents: 3000 },
+    ],
+  };
+  const cancelled: Booking = {
+    ...b,
+    id: uuid(85),
+    status: 'cancelled',
+    performances: [],
+    transport: [
+      { id: uuid(86), vehicle: 'Stornierter LKW', count: 1, days: 1, dailyRateCents: 12000, incurred: true },
+      { id: uuid(87), vehicle: 'Freier Sprinter', count: 1, days: 1, dailyRateCents: 8000 },
+    ],
+  };
+  assert.equal(vehicleRentalCost(feb.transport![0]!), 117000);
+  assert.equal(bookingTransportSummary(cancelled).totalCents, 12000);
+  assert.equal(forecastBooking(feb).transport, 117000);
+
+  const plan = emptyProductionPlan('Tour');
+  plan.bookings = [feb, jun, cancelled];
+  assert.doesNotThrow(() => productionPlanSchema.parse(plan));
+
+  const confirmedOnly = summarizeTourLogistics(plan, false);
+  assert.equal(confirmedOnly.activeBookingCount, 1);
+  assert.equal(confirmedOnly.totalVehicles, 2);
+  assert.equal(confirmedOnly.totalVehicleDays, 6);
+  assert.equal(confirmedOnly.maxVehiclesPerBooking, 2);
+  assert.equal(confirmedOnly.totalTransportCents, 129000);
+
+  const withOptions = summarizeTourLogistics(plan, true);
+  assert.equal(withOptions.activeBookingCount, 2);
+  assert.equal(withOptions.totalVehicles, 3);
+  assert.equal(withOptions.totalVehicleDays, 8);
+  assert.equal(withOptions.maxVehiclesPerBooking, 2);
+  assert.equal(withOptions.totalTransportCents, 147000);
 });
