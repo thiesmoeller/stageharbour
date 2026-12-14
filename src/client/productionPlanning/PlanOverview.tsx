@@ -199,7 +199,9 @@ export function PlanOverview({ plan, links = [], venues = [] }: {
             <p className="production-plan-venue-meta">
               {dates.map(date => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date))).join(' · ') || t('No dates yet', 'Noch keine Termine')}
               {' · '}
-              {t(`${booking.performances.length} shows`, `${booking.performances.length} Vorstellungen`)}
+              {booking.performances.length === 1
+                ? t('1 show', '1 Vorstellung')
+                : t(`${booking.performances.length} shows`, `${booking.performances.length} Vorstellungen`)}
               {totalSeats > 0 && ` · ${totalPaid}/${totalSeats} ${t('seats', 'Plätze')}`}
               {stage && <> · <a rel="noreferrer" href={stage.href}>{t('Stage layout', 'Bühnenbild')}</a></>}
             </p>

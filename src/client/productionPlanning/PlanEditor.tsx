@@ -84,11 +84,12 @@ export function PlanEditor({ plan, onChange, venues, layouts }: {
   </div>;
 }
 
-function TaskEditor({ area, tasks, atLimit, onChange }: {
+export function TaskEditor({ area, tasks, atLimit, onChange, showHeading = true }: {
   area: TaskArea;
   tasks: Task[];
   atLimit: boolean;
   onChange: (tasks: Task[]) => void;
+  showHeading?: boolean;
 }) {
   const { t } = useLocale();
   const [title, setTitle] = useState('');
@@ -99,34 +100,35 @@ function TaskEditor({ area, tasks, atLimit, onChange }: {
     setTitle('');
   }
 
-  return <section className="production-plan-section">
-    <h3>{area === 'artistic' ? t('Artistic tasks', 'Künstlerische Aufgaben') : t('Construction tasks', 'Bauaufgaben')}</h3>
-    {tasks.map(task => <div key={task.id} className="production-plan-task">
-      <label className="production-plan-check">
-        <input type="checkbox" checked={task.done}
-          aria-label={t(`Completed: ${task.label}`, `Erledigt: ${task.label}`)}
-          onChange={event => onChange(replace(tasks, { ...task, done: event.target.checked }))} />
-      </label>
-      <TextField label={t('Task', 'Aufgabe')} value={task.label}
-        onChange={label => onChange(replace(tasks, { ...task, label }))} />
+  return <div className="production-plan-task-list">
+    {showHeading && <h3>{area === 'artistic' ? t('Artistic tasks', 'Künstlerische Aufgaben') : t('Construction tasks', 'Bauaufgaben')}</h3>}
+    {tasks.map(task => <div key={task.id} className={`production-plan-task-row${task.done ? ' is-done' : ''}`}>
+      <input type="checkbox" checked={task.done}
+        aria-label={t(`Completed: ${task.label}`, `Erledigt: ${task.label}`)}
+        onChange={event => onChange(replace(tasks, { ...task, done: event.target.checked }))} />
+      <input type="text" required maxLength={maxLabelLength} value={task.label}
+        aria-label={t('Task', 'Aufgabe')}
+        aria-invalid={!task.label.trim() || undefined}
+        onChange={event => onChange(replace(tasks, { ...task, label: event.target.value }))} />
       <button type="button" className="quiet" aria-label={t(`Remove task: ${task.label}`, `Aufgabe entfernen: ${task.label}`)}
         onClick={() => onChange(remove(tasks, task.id))}>{t('Remove', 'Entfernen')}</button>
     </div>)}
-    <div className="production-plan-task">
-      <label>{t('New task', 'Neue Aufgabe')}
-        <input value={title} maxLength={maxLabelLength} onChange={event => setTitle(event.target.value)} onKeyDown={event => {
+    <div className="production-plan-task-add">
+      <input value={title} maxLength={maxLabelLength}
+        aria-label={t('New task', 'Neue Aufgabe')}
+        placeholder={t('Add a task…', 'Neue Aufgabe hinzufügen…')}
+        onChange={event => setTitle(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault();
             addTask();
           }
         }} />
-      </label>
       <button type="button" disabled={atLimit || !title.trim()} onClick={addTask}>{t('Add task', 'Aufgabe hinzufügen')}</button>
     </div>
-  </section>;
+  </div>;
 }
 
-function TemplateEditor({ template, venues, initiallyOpen, onChange, onRemove }: {
+export function TemplateEditor({ template, venues, initiallyOpen, onChange, onRemove }: {
   template: VenueTerms;
   venues: readonly Choice[];
   initiallyOpen: boolean;
@@ -156,12 +158,13 @@ function TemplateEditor({ template, venues, initiallyOpen, onChange, onRemove }:
   </details>;
 }
 
-function BookingEditor({ booking, templates, venues, layouts, initiallyOpen, onChange, onRemove }: {
+export function BookingEditor({ booking, templates, venues, layouts, initiallyOpen, inline = false, onChange, onRemove }: {
   booking: Booking;
   templates: readonly VenueTerms[];
   venues: readonly Choice[];
   layouts: readonly Choice[];
   initiallyOpen: boolean;
+  inline?: boolean;
   onChange: (booking: Booking) => void;
   onRemove: () => void;
 }) {
@@ -183,64 +186,70 @@ function BookingEditor({ booking, templates, venues, layouts, initiallyOpen, onC
     onChange({ ...booking, performances: [...booking.performances, performance] });
   }
 
+  const body = <div className="production-plan-card-body">
+    <div className="production-plan-fields">
+      <TextField label={t('Booking name', 'Gastspielname')} value={booking.label} onChange={label => onChange({ ...booking, label })} />
+      <label>{t('Booking status', 'Gastspielstatus')}
+        <select value={booking.status} onChange={event => onChange({ ...booking, status: event.target.value as Booking['status'] })}>
+          <option value="option">{statuses.option}</option>
+          <option value="confirmed">{statuses.confirmed}</option>
+          <option value="cancelled">{statuses.cancelled}</option>
+        </select>
+      </label>
+      {(venues.length > 0 || booking.venueId) && <ChoiceField label={t('Venue', 'Spielstätte')} value={booking.venueId} placeholder={t('Choose venue', 'Spielstätte wählen')}
+        options={venues} unavailable={t('Unavailable venue', 'Nicht verfügbare Spielstätte')}
+        onChange={venueId => onChange({ ...booking, venueId })} />}
+      <TextField label={t('Prospective venue', 'Vorgesehene Spielstätte')} value={booking.venueName ?? ''}
+        optional onChange={venueName => onChange({ ...booking, venueName: venueName.trim() ? venueName : undefined })} />
+      {(layouts.length > 0 || booking.layoutId) && <ChoiceField label={t('Stage layout', 'Bühnenbild')} value={booking.layoutId} placeholder={t('Choose stage layout', 'Bühnenbild wählen')}
+        options={layouts} unavailable={t('Unavailable stage layout', 'Nicht verfügbares Bühnenbild')}
+        onChange={layoutId => onChange({ ...booking, layoutId })} />}
+    </div>
+    {templates.length > 0 && <div className="production-plan-actions">
+      <ChoiceField label={t('Venue terms template', 'Vorlage für Spielstättenkonditionen')} value={template?.id}
+        placeholder={t('Choose template', 'Vorlage wählen')} unavailable={t('Unavailable template', 'Nicht verfügbare Vorlage')}
+        options={templates.map(item => ({ id: item.id, name: item.name || t('Untitled template', 'Unbenannte Vorlage') }))}
+        onChange={id => { setTemplateId(id); setAppliedTemplateId(undefined); }} />
+      <button type="button" className="quiet" disabled={!template} onClick={() => {
+        if (!template) return;
+        onChange({ ...booking, venueId: booking.venueId ?? template.venueId, terms: { ...template.terms } });
+        setAppliedTemplateId(template.id);
+      }}>{t('Copy terms to booking', 'Konditionen ins Gastspiel übernehmen')}</button>
+      {template && appliedTemplateId === template.id && <span role="status">{t('Terms copied.', 'Konditionen übernommen.')}</span>}
+    </div>}
+    <TermsEditor terms={booking.terms} onChange={terms => {
+      setAppliedTemplateId(undefined);
+      onChange({ ...booking, terms });
+    }} />
+    <div className="production-plan-subsection">
+      <div className="section-heading">
+        <h4>{t('Performances', 'Vorstellungen')}</h4>
+        <button type="button" disabled={booking.performances.length >= 50}
+          onClick={addPerformance}>{t('Add performance', 'Vorstellung hinzufügen')}</button>
+      </div>
+      {booking.performances.map((performance, index) => <PerformanceEditor key={performance.id} performance={performance}
+        number={index + 1} onChange={next => onChange({ ...booking, performances: replace(booking.performances, next) })}
+        onRemove={() => onChange({ ...booking, performances: remove(booking.performances, performance.id) })} />)}
+    </div>
+    <TransportEditor transport={booking.transport ?? []}
+      onChange={transport => onChange({ ...booking, transport })} />
+    <CostEditor booking heading={t('Booking expenses', 'Gastspielkosten')} costs={booking.costs}
+      onChange={costs => onChange({ ...booking, costs })} />
+    <div className="production-plan-actions">
+      <button type="button" className="quiet" onClick={onRemove}>{t('Remove booking', 'Gastspiel entfernen')}</button>
+    </div>
+  </div>;
+
+  if (inline) {
+    return <div className="production-plan-inline-editor">{body}</div>;
+  }
+
   return <details className="production-plan-card" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>
       {booking.label || t('Untitled booking', 'Unbenanntes Gastspiel')}{' '}
       <small>{statuses[booking.status]}</small>
     </summary>
-    <div className="production-plan-card-body">
-      <div className="production-plan-fields">
-        <TextField label={t('Booking name', 'Gastspielname')} value={booking.label} onChange={label => onChange({ ...booking, label })} />
-        <label>{t('Booking status', 'Gastspielstatus')}
-          <select value={booking.status} onChange={event => onChange({ ...booking, status: event.target.value as Booking['status'] })}>
-            <option value="option">{statuses.option}</option>
-            <option value="confirmed">{statuses.confirmed}</option>
-            <option value="cancelled">{statuses.cancelled}</option>
-          </select>
-        </label>
-        {(venues.length > 0 || booking.venueId) && <ChoiceField label={t('Venue', 'Spielstätte')} value={booking.venueId} placeholder={t('Choose venue', 'Spielstätte wählen')}
-          options={venues} unavailable={t('Unavailable venue', 'Nicht verfügbare Spielstätte')}
-          onChange={venueId => onChange({ ...booking, venueId })} />}
-        <TextField label={t('Prospective venue', 'Vorgesehene Spielstätte')} value={booking.venueName ?? ''}
-          optional onChange={venueName => onChange({ ...booking, venueName: venueName.trim() ? venueName : undefined })} />
-        {(layouts.length > 0 || booking.layoutId) && <ChoiceField label={t('Stage layout', 'Bühnenbild')} value={booking.layoutId} placeholder={t('Choose stage layout', 'Bühnenbild wählen')}
-          options={layouts} unavailable={t('Unavailable stage layout', 'Nicht verfügbares Bühnenbild')}
-          onChange={layoutId => onChange({ ...booking, layoutId })} />}
-      </div>
-      {templates.length > 0 && <div className="production-plan-actions">
-        <ChoiceField label={t('Venue terms template', 'Vorlage für Spielstättenkonditionen')} value={template?.id}
-          placeholder={t('Choose template', 'Vorlage wählen')} unavailable={t('Unavailable template', 'Nicht verfügbare Vorlage')}
-          options={templates.map(item => ({ id: item.id, name: item.name || t('Untitled template', 'Unbenannte Vorlage') }))}
-          onChange={id => { setTemplateId(id); setAppliedTemplateId(undefined); }} />
-        <button type="button" className="quiet" disabled={!template} onClick={() => {
-          if (!template) return;
-          onChange({ ...booking, venueId: booking.venueId ?? template.venueId, terms: { ...template.terms } });
-          setAppliedTemplateId(template.id);
-        }}>{t('Copy terms to booking', 'Konditionen ins Gastspiel übernehmen')}</button>
-        {template && appliedTemplateId === template.id && <span role="status">{t('Terms copied.', 'Konditionen übernommen.')}</span>}
-      </div>}
-      <TermsEditor terms={booking.terms} onChange={terms => {
-        setAppliedTemplateId(undefined);
-        onChange({ ...booking, terms });
-      }} />
-      <div className="production-plan-subsection">
-        <div className="section-heading">
-          <h4>{t('Performances', 'Vorstellungen')}</h4>
-          <button type="button" disabled={booking.performances.length >= 50}
-            onClick={addPerformance}>{t('Add performance', 'Vorstellung hinzufügen')}</button>
-        </div>
-        {booking.performances.map((performance, index) => <PerformanceEditor key={performance.id} performance={performance}
-          number={index + 1} onChange={next => onChange({ ...booking, performances: replace(booking.performances, next) })}
-          onRemove={() => onChange({ ...booking, performances: remove(booking.performances, performance.id) })} />)}
-      </div>
-      <TransportEditor transport={booking.transport ?? []}
-        onChange={transport => onChange({ ...booking, transport })} />
-      <CostEditor booking heading={t('Booking expenses', 'Gastspielkosten')} costs={booking.costs}
-        onChange={costs => onChange({ ...booking, costs })} />
-      <div className="production-plan-actions">
-        <button type="button" className="quiet" onClick={onRemove}>{t('Remove booking', 'Gastspiel entfernen')}</button>
-      </div>
-    </div>
+    {body}
   </details>;
 }
 
@@ -375,7 +384,7 @@ function PerformanceEditor({ performance, number, onChange, onRemove }: {
   </fieldset>;
 }
 
-function ActualsEditor({ actuals, bookings, onChange }: {
+export function ActualsEditor({ actuals, bookings, onChange }: {
   actuals: ActualEntry[];
   bookings: readonly Choice[];
   onChange: (actuals: ActualEntry[]) => void;
@@ -404,7 +413,7 @@ function ActualsEditor({ actuals, bookings, onChange }: {
       'Record posted Theaterkasse income and expenses here to compare actuals against the production forecast.',
       'Gebuchte Einnahmen und Ausgaben aus der Theaterkasse hier erfassen, um Ist-Werte mit der Kalkulation abzugleichen.',
     )}</p>}
-    {actuals.map(entry => <div key={entry.id} className="production-plan-fields">
+    {actuals.map(entry => <div key={entry.id} className="production-plan-fields production-plan-entry-row">
       <label>{t('Date', 'Datum')}
         <input type="date" value={entry.date} onChange={event => {
           if (event.target.value) onChange(replace(actuals, { ...entry, date: event.target.value }));
@@ -441,7 +450,7 @@ function ActualsEditor({ actuals, bookings, onChange }: {
   </div>;
 }
 
-function TransportEditor({ transport, onChange }: {
+export function TransportEditor({ transport, onChange }: {
   transport: VehicleRental[];
   onChange: (transport: VehicleRental[]) => void;
 }) {
@@ -454,7 +463,7 @@ function TransportEditor({ transport, onChange }: {
       }])}>{t('Add vehicle', 'Fahrzeug hinzufügen')}</button>
     </div>
     {transport.length === 0 && <p>{t('No rental vehicles planned for this booking.', 'Für dieses Gastspiel sind keine Mietfahrzeuge eingetragen.')}</p>}
-    {transport.map(item => <div key={item.id} className="production-plan-fields">
+    {transport.map(item => <div key={item.id} className="production-plan-fields production-plan-entry-row">
       <TextField label={t('Vehicle / truck', 'Fahrzeug / LKW')} value={item.vehicle}
         onChange={vehicle => onChange(replace(transport, { ...item, vehicle }))} />
       <NumberField label={t('Count', 'Anzahl')} value={item.count} max={50}
@@ -476,7 +485,7 @@ function TransportEditor({ transport, onChange }: {
   </div>;
 }
 
-function CostEditor({ heading, costs, onChange, booking = false }: {
+export function CostEditor({ heading, costs, onChange, booking = false }: {
   heading: string;
   costs: Cost[];
   onChange: (costs: Cost[]) => void;

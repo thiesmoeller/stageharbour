@@ -4,8 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { emptyProductionPlan, productionPlanSchema, type ProductionPlan } from '../../shared/productionPlanning.js';
 import { LanguageSelect, LocaleProvider, useLocale } from '../i18n.js';
-import { PlanEditor } from './PlanEditor.js';
-import { PlanOverview } from './PlanOverview.js';
+import { PlanningWorkspace } from './PlanningWorkspace.js';
 import '../style.css';
 
 const summaries = z.object({ productions: z.array(z.object({ id: z.guid(), revision: z.int(), name: z.string() })) });
@@ -245,8 +244,8 @@ function App() {
           setDraft({ ...draft, plan: { ...draft.plan, name: event.target.value } }); setDirty(true);
         }} /></label>
         <div className="production-plan-actions"><button disabled={!dirty} onClick={() => void save()}>{t('Save production', 'Produktion speichern')}</button></div>
-        <PlanOverview plan={draft.plan} links={plannerLinks(draft.id, t)} />
-        <PlanEditor plan={draft.plan} onChange={plan => { setDraft({ ...draft, plan }); setDirty(true); }} venues={[]} layouts={[]} />
+        <PlanningWorkspace plan={draft.plan} onChange={plan => { setDraft({ ...draft, plan }); setDirty(true); }}
+          links={plannerLinks(draft.id, t)} venues={[]} layouts={[]} />
       </>}
     </fieldset>}
   </main>;

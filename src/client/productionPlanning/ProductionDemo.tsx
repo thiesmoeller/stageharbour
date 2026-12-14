@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { useLocale } from '../i18n.js';
 import { workspaceHash } from '../workspaceRoutes.js';
-import { PlanEditor } from './PlanEditor.js';
-import { PlanOverview } from './PlanOverview.js';
+import { PlanningWorkspace } from './PlanningWorkspace.js';
 import { samplePlan } from './sample.js';
 
 export function ProductionDemo({ name, productionId, scenes, venues }: {
@@ -19,7 +18,6 @@ export function ProductionDemo({ name, productionId, scenes, venues }: {
   return <>
     <p>{t('Fictional example. Changes are discarded when you leave this view.',
       'Fiktives Beispiel. Änderungen werden beim Verlassen dieser Ansicht verworfen.')}</p>
-    <PlanOverview plan={plan} links={links} venues={venues} />
-    <PlanEditor plan={plan} onChange={setPlan} venues={venues} layouts={scenes} />
+    <PlanningWorkspace plan={plan} onChange={setPlan} links={links} venues={venues} layouts={scenes} />
   </>;
 }

@@ -1084,23 +1084,29 @@ test('Theaterkasse demo tracks contributions, independent review and reimburseme
 test('production planning forecasts February and June, and snapshots venue terms', async ({ page }) => {
   await page.goto(localUrl + '#' + v3);
   await page.getByRole('link', { name: 'Produktionsplanung' }).click();
-  const forecast = page.locator('.production-plan-totals');
-  await expect(forecast).toContainText('499,00');
+  const sticky = page.locator('.production-plan-summary-kpis');
+  await expect(sticky).toContainText('499,00');
   await page.getByLabel('Gastspieloptionen einrechnen').check();
-  await expect(forecast).toContainText('1.114,00');
+  await expect(sticky).toContainText('1.114,00');
+
+  await page.getByRole('tab', { name: /Konditions-Vorlagen/ }).click();
   const template = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Saal A · Miete und Kartenanteil' }) });
   await template.locator('summary').click();
   await template.getByLabel('Spielstättenmiete (€)').fill('600');
   await template.getByLabel('Spielstättenmiete (€)').press('Tab');
-  await expect(forecast).toContainText('1.114,00');
-  const booking = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Februar · Saal A' }) });
-  await booking.locator('summary').click();
+  await expect(sticky).toContainText('1.114,00');
+
+  await page.getByRole('tab', { name: /Spielstätten & Transport/ }).click();
+  const booking = page.locator('.production-plan-venue-card', { hasText: 'Februar · Saal A' });
+  await booking.getByRole('button', { name: 'Bearbeiten' }).click();
   await booking.getByRole('combobox', { name: 'Vorlage für Spielstättenkonditionen' }).selectOption({ label: 'Saal A · Miete und Kartenanteil' });
   await booking.getByRole('button', { name: 'Konditionen ins Gastspiel übernehmen' }).click();
-  await expect(forecast).toContainText('834,00');
+  await expect(sticky).toContainText('834,00');
   await booking.getByLabel('Miettage', { exact: true }).fill('2');
   await booking.getByLabel('Gebühr pro verkaufter Karte (€)').fill('0,50');
-  await expect(forecast).toContainText('164,00');
+  await expect(sticky).toContainText('164,00');
+
+  await page.getByRole('tab', { name: /Checkliste/ }).click();
   await page.getByRole('checkbox', { name: 'Erledigt: Kostümwechsel proben' }).check();
   await expect(page.getByRole('progressbar', { name: 'Künstlerische Vorbereitung' })).toHaveAttribute('value', '2');
 });
@@ -1108,20 +1114,23 @@ test('production planning forecasts February and June, and snapshots venue terms
 test('production planning supports multi-tier ticket pricing and Theaterkasse actuals reconciliation', async ({ page }) => {
   await page.goto(localUrl + '#' + v3);
   await page.getByRole('link', { name: 'Produktionsplanung' }).click();
-  const forecast = page.locator('.production-plan-totals');
-  await expect(forecast).toContainText('499,00');
+  const sticky = page.locator('.production-plan-summary-kpis');
+  await expect(sticky).toContainText('499,00');
 
-  const booking = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Februar · Saal A' }) });
-  await booking.locator('summary').click();
+  const booking = page.locator('.production-plan-venue-card', { hasText: 'Februar · Saal A' });
+  await booking.getByRole('button', { name: 'Bearbeiten' }).click();
   const perf1 = booking.locator('fieldset', { hasText: 'Vorstellung 1' });
   await perf1.getByRole('button', { name: 'Preiskategorie hinzufügen' }).click();
   // First tier keeps 65 @ 16 €; add 20 reduced tickets @ 10 € -> +200 € gross, -15% venue share (30 €) -> +170 € -> 669,00 €
   await perf1.getByLabel('Verkaufte Karten').nth(1).fill('20');
   await perf1.getByLabel('Preis (€)').nth(1).fill('10');
-  await expect(forecast).toContainText('669,00');
+  await expect(sticky).toContainText('669,00');
 
   // Record Theaterkasse actuals: +2.100 € income for Februar · Saal A and -800 € shared expense -> Actual result 1.300,00 €, Variance +631,00 €
-  const actuals = page.locator('section.production-plan-section').filter({ hasText: 'Abgleich Theaterkasse (Ist-Buchungen)' });
+  await page.getByRole('tab', { name: /Finanzen & Ist/ }).click();
+  const forecast = page.locator('.production-plan-totals');
+  await expect(forecast).toContainText('669,00');
+  const actuals = page.locator('section.production-plan-card').filter({ hasText: 'Abgleich Theaterkasse (Ist-Buchungen)' });
   await actuals.getByRole('button', { name: 'Ist-Buchung hinzufügen' }).click();
   await actuals.getByLabel('Art').first().selectOption('income');
   await actuals.getByLabel('Zuordnung').first().selectOption({ label: 'Februar · Saal A' });
@@ -1135,6 +1144,8 @@ test('production planning supports multi-tier ticket pricing and Theaterkasse ac
 
   await expect(forecast).toContainText('1.300,00');
   await expect(forecast).toContainText('+631,00');
+  await expect(sticky).toContainText('1.300,00');
+  await expect(sticky).toContainText('+631,00');
 });
 
 test('booked venues overview summarizes conditions, truck rentals and transport costs', async ({ page }) => {
@@ -1149,13 +1160,14 @@ test('booked venues overview summarizes conditions, truck rentals and transport 
   await expect(overview).toContainText('Gruppe behält Karten');
   await expect(overview).toContainText('Mindestgage 700,00');
   await expect(overview).toContainText('1× Transporter 3,5t');
+  await expect(overview).toContainText('1 Vorstellung');
 
   await page.getByLabel('Gastspieloptionen einrechnen').check();
   await expect(kpis).toContainText('3 Fahrzeugtage');
   await expect(kpis).toContainText('230,00');
 
-  const booking = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Februar · Saal A' }) });
-  await booking.locator('summary').click();
+  const booking = page.locator('.production-plan-venue-card', { hasText: 'Februar · Saal A' });
+  await booking.getByRole('button', { name: 'Bearbeiten' }).click();
   await booking.getByRole('button', { name: 'Fahrzeug hinzufügen' }).click();
   await booking.getByLabel('Fahrzeug / LKW').nth(1).fill('7,5t LKW');
   await booking.getByLabel('Anzahl', { exact: true }).nth(1).fill('2');
