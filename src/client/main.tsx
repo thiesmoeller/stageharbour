@@ -456,13 +456,13 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
       </div>
       <nav className="workbench-navigation" aria-label={t("Workspaces", "Arbeitsbereiche")}>
         <a href="#/next/productions" aria-current={section === 'plans' ? 'page' : undefined}><ToolIcon name="productions" />{t("Productions", "Produktionen")}</a>
-        <a href="#/next/spielstaetten" aria-current={section === 'venues' ? 'page' : undefined}><ToolIcon name="top" />{t("Venues", "Spielstätten")}</a>
-        <a href="#/next/bestand" aria-current={section === 'bestand' ? 'page' : undefined}><ToolIcon name="box" />{t("Inventory", "Bestand")}</a>
+        <a href="#/next/venues" aria-current={section === 'venues' ? 'page' : undefined}><ToolIcon name="top" />{t("Venues", "Spielstätten")}</a>
+        <a href="#/next/inventory" aria-current={section === 'bestand' ? 'page' : undefined}><ToolIcon name="box" />{t("Inventory", "Bestand")}</a>
         <a href="#/next/designer" aria-current={section === 'designer' ? 'page' : undefined}><ToolIcon name="library" />{t("Parts library", "Bühnentechnik")}</a>
         {TreasuryDemo && <a href="#/next/treasury" aria-current={section === 'treasuryDemo' ? 'page' : undefined}><ToolIcon name="wallet" />{t("Treasury", "Theaterkasse")}</a>}
-        <a href="#/hilfe" aria-current={section === 'help' ? 'page' : undefined}><ToolIcon name="help" />{t("Help", "Hilfe")}</a>
-        {showAccount && <a href="#/konto" aria-current={section === 'account' ? 'page' : undefined}><ToolIcon name="person" />{t("My account", "Mein Konto")}</a>}
-        {showAdmin && <a href="#/verwaltung" aria-current={section === 'admin' ? 'page' : undefined}><ToolIcon name="settings" />{t("Administration", "Verwaltung")}</a>}
+        <a href="#/help" aria-current={section === 'help' ? 'page' : undefined}><ToolIcon name="help" />{t("Help", "Hilfe")}</a>
+        {showAccount && <a href="#/account" aria-current={section === 'account' ? 'page' : undefined}><ToolIcon name="person" />{t("My account", "Mein Konto")}</a>}
+        {showAdmin && <a href="#/administration" aria-current={section === 'admin' ? 'page' : undefined}><ToolIcon name="settings" />{t("Administration", "Verwaltung")}</a>}
         <CommandPalette />
       </nav>
       <LocalWorkspaceBar />

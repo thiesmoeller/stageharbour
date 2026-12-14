@@ -41,7 +41,7 @@ function privateProductionLink(productionId: string): string | undefined {
   try {
     const url = new URL(import.meta.env.VITE_PRIVATE_FINANCE_ORIGIN);
     if (url.protocol === 'https:' && url.href === url.origin + '/') {
-      return url.origin + '/#/produktion/' + encodeURIComponent(productionId);
+      return url.origin + '/#/production/' + encodeURIComponent(productionId);
     }
   } catch { /* The private workspace is optional. */ }
 }

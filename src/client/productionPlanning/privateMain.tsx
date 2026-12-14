@@ -125,7 +125,7 @@ function App() {
       }
       setIdentity(current);
       setList(summaries.parse(await request('productions')).productions);
-      const target = location.hash.match(/^#\/produktion\/([0-9a-f-]{36})$/i)?.[1];
+      const target = location.hash.match(/^#\/(?:production|produktion)\/([0-9a-f-]{36})$/i)?.[1];
       if (!draft && target && z.guid().safeParse(target).success) {
         const id = target.toLowerCase();
         const loaded = savedPlan.parse(await request('productions/' + id));

@@ -34,7 +34,6 @@ export function parseWorkspaceLocation(raw: string): WorkspaceLocation | undefin
   if (!path || path === '/' || path === '/productions' || path === '/produktionen') return workspaceHome();
   const nextRoot = /^\/(?:next\/)?(?:productions|produktionen)$/;
   if (nextRoot.test(path)) return { section: 'plans', workbench: true };
-  const productionRoot = /^\/(?:next\/)?(?:productions|produktionen)\/([^/]+)/;
   const crew = /^\/(?:next\/)?(?:productions|produktionen)\/([^/]+)\/crew(?:\/([^/]+))?$/.exec(path);
   if (crew) {
     try {
@@ -43,7 +42,7 @@ export function parseWorkspaceLocation(raw: string): WorkspaceLocation | undefin
         ...(crewSceneId ? { crewSceneId } : {}) };
     } catch { return undefined; }
   }
-  const productionPage = productionRoot.exec(path)?.[0] === path ? /^\/(?:next\/)?(?:productions|produktionen)\/([^/]+)\/([^/]+)$/.exec(path) : undefined;
+  const productionPage = /^\/(?:next\/)?(?:productions|produktionen)\/([^/]+)\/([^/]+)$/.exec(path);
   if (productionPage) {
     try {
       const page = productionPages[productionPage[2] as keyof typeof productionPages]
@@ -71,25 +70,24 @@ export function parseWorkspaceLocation(raw: string): WorkspaceLocation | undefin
   const resource = /^\/(next\/)?(venues|spielstaetten|inventory|bestand|designer)(?:\/(.+))?$/.exec(path);
   if (resource) {
     const workbench = { workbench: true } as const;
-    const [, , kind, path] = resource;
-    if ((kind === 'inventory' || kind === 'bestand') && (!path || path === 'parts' || path === 'bauteile')) {
-      return { section: 'bestand', ...workbench, ...(path ? { tab: 'parts' } : {}) };
-    }
+    const [, , kind, rest] = resource;
     const inventory = kind === 'inventory' || kind === 'bestand';
-    const match = inventory ? /^(?:parts|bauteile)\/([^/]+)$/.exec(path ?? '')?.[1] : path;
+    if (inventory && (!rest || rest === 'parts' || rest === 'bauteile')) {
+      return { section: 'bestand', ...workbench, ...(rest ? { tab: 'parts' } : {}) };
+    }
+    const match = inventory ? /^(?:parts|bauteile)\/([^/]+)$/.exec(rest ?? '')?.[1] : rest;
     if (inventory && !match || match?.includes('/')) return undefined;
     try {
       const id = match ? decodeURIComponent(match) : undefined;
       if (kind === 'venues' || kind === 'spielstaetten') return { section: 'venues', ...workbench, ...(id ? { venueId: id } : {}) };
-      if (inventory) return { section: 'bestand', ...workbench, ...(id ? { fromStock: true, partId: id } : {}), ...(id ? { tab: 'parts' as const } : {}) };
-      return { section: 'designer', ...workbench, ...(id ? { partId: id } : {}) };
+      return { section: 'designer', ...workbench, ...(id ? { partId: id } : {}), ...(inventory ? { fromStock: true } : {}) };
     } catch { return undefined; }
   }
   if (path === '/next/treasury' || path === '/next/theaterkasse') return { section: 'treasuryDemo' };
-  if (path === '/konto') return { section: 'account' };
-  if (path === '/verwaltung') return { section: 'admin' };
-  if (path === '/hilfe') return { section: 'help' };
-  const helpTopic = /^\/hilfe\/([^/]+)$/.exec(path);
+  if (path === '/account' || path === '/konto') return { section: 'account' };
+  if (path === '/administration' || path === '/verwaltung') return { section: 'admin' };
+  if (path === '/help' || path === '/hilfe') return { section: 'help' };
+  const helpTopic = /^\/(?:help|hilfe)\/([^/]+)$/.exec(path);
   if (helpTopic) {
     try { return { section: 'help', topic: decodeURIComponent(helpTopic[1]!) }; }
     catch { return undefined; }

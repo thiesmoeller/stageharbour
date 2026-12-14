@@ -10,14 +10,18 @@ test('parseWorkspaceLocation maps list and document hashes', () => {
   assert.deepEqual(parseWorkspaceLocation('/venues'), { section: 'venues', workbench: true });
   assert.deepEqual(parseWorkspaceLocation('/spielstaetten'), { section: 'venues', workbench: true });
   assert.deepEqual(parseWorkspaceLocation('/spielstaetten/v1'), { section: 'venues', workbench: true, venueId: 'v1' });
-  assert.deepEqual(parseWorkspaceLocation('#/next/theaterkasse'), { section: 'treasuryDemo' });
+  assert.deepEqual(parseWorkspaceLocation('#/next/treasury'), { section: 'treasuryDemo' });
   assert.equal(workspaceHash({ section: 'treasuryDemo' }), '#/next/treasury');
   assert.deepEqual(parseWorkspaceLocation('#/next/theaterkasse'), { section: 'treasuryDemo' });
+  assert.deepEqual(parseWorkspaceLocation('/account'), { section: 'account' });
   assert.deepEqual(parseWorkspaceLocation('/konto'), { section: 'account' });
+  assert.deepEqual(parseWorkspaceLocation('/administration'), { section: 'admin' });
   assert.deepEqual(parseWorkspaceLocation('/verwaltung'), { section: 'admin' });
   assert.deepEqual(parseWorkspaceLocation('/help'), { section: 'help' });
   assert.deepEqual(parseWorkspaceLocation('/hilfe'), { section: 'help' });
+  assert.deepEqual(parseWorkspaceLocation('/help/oberflaechen'), { section: 'help', topic: 'oberflaechen' });
   assert.deepEqual(parseWorkspaceLocation('/hilfe/oberflaechen'), { section: 'help', topic: 'oberflaechen' });
+  assert.deepEqual(parseWorkspaceLocation('/next/inventory'), { section: 'bestand', workbench: true });
   assert.deepEqual(parseWorkspaceLocation('/bestand'), { section: 'bestand', workbench: true });
   assert.equal(parseWorkspaceLocation('/einladung/x'), undefined);
 });
@@ -62,6 +66,7 @@ test('workbench routes retain production scope and reject malformed paths', () =
     { section: 'plans', workbench: true, productionId: 'production / 1', page: 'adaptations' },
     { section: 'plans', workbench: true, productionId: 'production / 1', page: 'review' },
     { section: 'plans', workbench: true, productionId: 'production / 1', page: 'documents' },
+    { section: 'plans', workbench: true, productionId: 'production / 1', page: 'planning' },
     { section: 'plans', workbench: true, productionId: 'production / 1', page: 'crew', crewSceneId: 'scene / 2' },
     { section: 'designer', workbench: true },
     { section: 'designer', partId: 'part / 1', fromStock: true, workbench: true },
@@ -71,6 +76,9 @@ test('workbench routes retain production scope and reject malformed paths', () =
   ] as const) {
     assert.deepEqual(parseWorkspaceLocation(workspaceHash(location)), location);
   }
+  assert.deepEqual(parseWorkspaceLocation('#/next/produktionen/p/planung'), {
+    section: 'plans', workbench: true, productionId: 'p', page: 'planning',
+  });
   assert.equal(parseWorkspaceLocation('#/next/produktionen/%XY'), undefined);
   assert.equal(parseWorkspaceLocation('#/next/produktionen/p/buehnenbilder/s/extra'), undefined);
 });
