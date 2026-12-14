@@ -1,0 +1,25 @@
+.production-plan-section { display: grid; gap: 1rem; margin-block: 1rem; }
+.production-plan-readiness, .production-plan-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+.production-plan-card { background: white; border: 1px solid #d3ddd8; border-radius: .75rem; padding: 1rem; min-width: 0; }
+.production-plan-card :is(h2,h3,h4) { margin: 0 0 .6rem; }
+.production-plan-card > :is(ul,p) { margin-block: .4rem; }
+.production-plan-card progress { width: 100%; accent-color: #216650; }
+.production-plan-totals > div { background: #e8f1eb; padding: .8rem; border-radius: .5rem; }
+.production-plan-totals dd { margin: 0; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.production-plan-actions, .production-plan-fields { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; }
+.production-plan-actions { margin-block: .65rem; }
+.production-plan-fields label { min-width: min(100%, 9rem); flex: 1; }
+.production-plan-fields input, .production-plan-fields select, .production-plan-editor select, .private-planning select { width: 100%; font: inherit; padding: .5rem; border: 1px solid #abbeb2; border-radius: .4rem; }
+.production-plan-fields .production-plan-check, .production-plan-check { display: flex; gap: .5rem; align-items: center; padding-bottom: .35rem; }
+.production-plan-check input { flex: 0 0 auto; width: auto; }
+.production-plan-task { display: flex; flex-wrap: wrap; gap: .55rem; align-items: end; }
+.production-plan-editor details { margin-block: .75rem; }
+.production-plan-editor summary { cursor: pointer; font-weight: 600; }
+.production-plan-editor fieldset { margin-block: .65rem; }
+.production-plan-editor button, .private-planning button { font-size: .88rem; padding: .5rem .85rem; }
+.private-planning { width: min(94vw, 78rem); margin: 2rem auto; }
+.private-planning > h1 { font-size: 2rem; }
+.production-plan-editor { display: grid; gap: .75rem; }
+.production-plan-card-body, .production-plan-group { display: grid; gap: .65rem; }
+.production-plan-card small, .production-plan-section th small { display: block; color: #526661; font-weight: 400; }
+.production-plan-subsection { border-top: 1px solid #d3ddd8; padding-top: .75rem; }

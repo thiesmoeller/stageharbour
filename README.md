@@ -8,6 +8,18 @@ Scenery planning for touring theatre — keep the set, the stock, and each venue
   <img src="assets/branding/stageharbour/hamburg-daylight-stage-hero.png" alt="StageHarbour — scenic flats framing a harbour skyline" width="100%" />
 </p>
 
+See [security boundaries and deployment requirements](SECURITY.md) before upgrading. The finance prototype accepts synthetic test data only.
+
+### Theaterkasse demo
+
+Run `npm run dev:local` and open **Theaterkasse** in the sidebar. The 2027 example uses five fictional members paying €15 per month. Choose **Leer starten** to test a different membership period. Select a monthly cell to enter a contribution. Under **Auslagen**, switch the simulated reviewer to try independent approval and reimbursement.
+
+Changes stay in memory while this page is open. They are excluded from workspace files and disappear on reload or navigation. Use synthetic data only. The demo has no connection to the private journal.
+
+### Production planning
+
+In the local demo, open a production and choose **Produktionsplanung**. The February and June example includes artistic and construction tasks, booking dates, venue conditions, shares of ticket revenue and expenses. To set up the private planning workspace, see the [finance service guide](finance/README.md#optional-private-production-planning).
+
 ## Try it in the browser
 
 No account. No Docker. No install. Both sites are browser-local demos (IndexedDB) with a seeded Beispiel-Theatergruppe workspace.

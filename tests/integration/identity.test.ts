@@ -23,9 +23,9 @@ before(async () => {
 });
 after(async () => { await app?.close(); await fixture?.dispose(); });
 
-async function login(email: string) {
+async function login(email: string, rememberMe = true) {
   const response = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email',
-    headers: { origin: fixture.config.APP_ORIGIN }, payload: { email, password: testAdministrator.password },
+    headers: { origin: fixture.config.APP_ORIGIN }, payload: { email, password: testAdministrator.password, rememberMe },
   });
   assert.equal(response.statusCode, 200, response.body);
   assert(response.cookies.some(value => value.httpOnly));
@@ -107,6 +107,44 @@ test('expired sessions and signed-out cookies cannot reopen private data', async
   const logout = await app.inject({ method: 'POST', url: '/api/auth/sign-out', headers: { cookie: freshCookie, origin: fixture.config.APP_ORIGIN }, payload: {} });
   assert.equal(logout.statusCode, 200);
   assert.equal((await app.inject({ url: '/api/me', headers: { cookie: freshCookie } })).statusCode, 401);
+});
+
+test('activity updates idle time without extending the 12-hour planning session', async () => {
+  const activeCookie = await login(testAdministrator.email, false);
+  const authSession = (query = '') => app.inject({ url: `/api/auth/get-session${query}`, headers: { cookie: activeCookie } });
+  const first = (await authSession()).json().session;
+  const lookup = eq(session.id, first.id);
+  const [original] = await fixture.db.select().from(session).where(lookup);
+  assert(original);
+  const hour = 60 * 60 * 1000;
+  assert.equal(original.expiresAt.getTime() - original.createdAt.getTime(), 12 * hour);
+
+  const lastActivity = new Date(Date.now() - 0.9 * hour);
+  await fixture.db.update(session).set({ updatedAt: lastActivity }).where(lookup);
+  const concurrent = await Promise.all([
+    authSession('?disableRefresh=true'),
+    authSession(),
+    app.inject({ url: '/api/me', headers: { cookie: activeCookie } }),
+  ]);
+  assert.equal(concurrent[0].json().session.id, first.id);
+  assert.equal(concurrent[1].json().session.id, first.id);
+  assert.equal(concurrent[2].statusCode, 200);
+  const [active] = await fixture.db.select().from(session).where(lookup);
+  assert(active && active.updatedAt > lastActivity);
+  assert.deepEqual(active.expiresAt, original.expiresAt);
+
+  const idleSince = new Date(Date.now() - hour - 1000);
+  await fixture.db.update(session).set({ updatedAt: idleSince }).where(lookup);
+  assert.equal((await app.inject({ url: '/api/me', headers: { cookie: activeCookie } })).statusCode, 401);
+  assert.equal((await authSession()).json(), null);
+  assert.equal((await app.inject({ url: '/api/auth/passkey/list-user-passkeys', headers: { cookie: activeCookie } })).statusCode, 401);
+  const [idle] = await fixture.db.select().from(session).where(lookup);
+  assert.deepEqual(idle?.updatedAt, idleSince);
+
+  // Simulate a pre-policy session with a valid stored expiry and recent activity.
+  await fixture.db.update(session).set({ createdAt: new Date(Date.now() - 12 * hour - 1000), updatedAt: new Date() }).where(lookup);
+  assert.equal((await authSession()).json(), null);
+  assert.equal((await app.inject({ url: '/api/me', headers: { cookie: activeCookie } })).statusCode, 401);
 });
 
 test('forged forwarding headers cannot bypass login rate limits', async () => {

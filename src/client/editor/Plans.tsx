@@ -2,7 +2,7 @@ import { ToolIcon } from './ToolIcon.js';
 import { useLocale } from '../i18n.js';
 import { useDocumentTab } from '../workbench/DocumentTabs.js';
 import { MaterialRequirements } from './MaterialRequirements.js';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { captureTemplateSchema, copySceneSchema, createSceneSchema, instantiateTemplateSchema, renameProductionSchema, renameSceneSchema, renameSceneTemplateSchema, sceneListSchema, sceneSchema, sceneTemplateListSchema, sceneTemplateSchema, sceneTemplateSummarySchema, type Scene, type SceneTemplate, type VenueGeometry } from '../../shared/layout.js';
 import { venueListSchema, venueRecordSchema } from '../../shared/venueLibrary.js';
 import { acquireResourceWriter, withResourceReservation } from '../workbench/resourceWriter.js';
@@ -21,8 +21,13 @@ import { CrewWorkspace } from '../workbench/CrewWorkspace.js';
 import { ProductionReview } from '../workbench/ProductionReview.js';
 import { ProductionDocuments } from '../workbench/ProductionDocuments.js';
 
+const ProductionDemo = import.meta.env.VITE_LOCAL_MODE === '1' || import.meta.env.VITE_LOCAL_MODE === 'true'
+  ? lazy(() => import('../productionPlanning/ProductionDemo.js').then(module => ({ default: module.ProductionDemo })))
+  : null;
+
 const productionSections = [
   { english: 'Stage layouts', german: 'Bühnenbilder', page: undefined },
+  { english: 'Production planning', german: 'Produktionsplanung', page: 'planning' },
   { english: 'Venue adaptations', german: 'Spielstättenanpassungen', page: 'adaptations' },
   { english: 'Setup & review', german: 'Aufbau & Prüfung', page: 'review' },
   { english: 'Documents', german: 'Dokumente', page: 'documents' },
@@ -31,6 +36,15 @@ const productionSections = [
 
 
 type LocalizedMessage = readonly [english: string, german: string];
+
+function privateProductionLink(productionId: string): string | undefined {
+  try {
+    const url = new URL(import.meta.env.VITE_PRIVATE_FINANCE_ORIGIN);
+    if (url.protocol === 'https:' && url.href === url.origin + '/') {
+      return url.origin + '/#/produktion/' + encodeURIComponent(productionId);
+    }
+  } catch { /* The private workspace is optional. */ }
+}
 
 function prefersCrewView() {
   return window.matchMedia('(max-width: 760px) and (pointer: coarse)').matches;
@@ -445,13 +459,15 @@ export function Plans({ me, onDirty, location }: { me: Me; onDirty: (value: bool
   </section>;
   if (opened && opened.scene.id === sceneId && opened.scene.productionId === productionId) return <><Editor workbench key={`${opened.scene.id}:${!!opened.writer}`} initial={opened.scene} workspaceId={me.workspace.id} readOnly={readOnly || !opened.writer} canRename={!readOnly} onDirty={onDirty} onClose={leave} onSaved={recordEdit}
     onRequestEditing={readOnly ? undefined : () => retryOpen.current?.()} />{error && <p role="alert">{error}</p>}</>;
+  const privateLink = productionId && !ProductionDemo ? privateProductionLink(productionId) : undefined;
   const productionNavigation = productionId && currentProduction && <nav className="production-navigation" aria-label={t('Production', 'Produktion')}>
-    {productionSections.map(({ english, german, page }) => <a key={page ?? 'layouts'} aria-current={page === location.page ? 'page' : undefined}
+    {productionSections.filter(item => item.page !== 'planning' || !!ProductionDemo).map(({ english, german, page }) => <a key={page ?? 'layouts'} aria-current={page === location.page ? 'page' : undefined}
       href={workspaceHash({ section: 'plans', workbench: true, productionId: location.productionId, page })}>{t(english, german)}</a>)}
+    {privateLink && <a href={privateLink} rel="noreferrer">{t('Production planning', 'Produktionsplanung')}</a>}
   </nav>;
   if (location.page === 'crew' && currentProduction) return <section className="plans crew-page">
     <nav className="crew-destinations" aria-label={t('Crew navigation', 'Crew-Navigation')}>
-      <a href="#/next/produktionen">{t('Productions', 'Produktionen')}</a>
+      <a href="#/next/productions">{t('Productions', 'Produktionen')}</a>
       <a href={workspaceHash(productionLocation(location.productionId))}>{t('Production overview', 'Produktionsübersicht')}</a>
     </nav>
     <h2>{currentProduction.productionName}</h2>
@@ -459,10 +475,15 @@ export function Plans({ me, onDirty, location }: { me: Me; onDirty: (value: bool
       scenes={scopedScenes} sceneId={location.crewSceneId} canEdit={!readOnly} />
   </section>;
   if (location.page && currentProduction) return <section className="plans">
-    <a href="#/next/produktionen">{t('All productions', 'Alle Produktionen')}</a>
+    <a href="#/next/productions">{t('All productions', 'Alle Produktionen')}</a>
     <h2>{currentProduction.productionName}</h2>
     {productionNavigation}
-    {location.page === 'documents'
+    {location.page === 'planning' && ProductionDemo
+      ? <Suspense fallback={<p role="status">{t('Loading production plan…', 'Produktionsplanung wird geladen …')}</p>}>
+          <ProductionDemo key={location.productionId} productionId={location.productionId}
+            name={currentProduction.productionName} venues={availableVenues} scenes={scopedScenes} />
+        </Suspense>
+      : location.page === 'documents'
       ? <ProductionDocuments key={location.productionId} workspaceId={me.workspace.id} productionId={location.productionId}
           scenes={scopedScenes} canIssue={can(me.workspace.role, 'exports')} onDirty={onDirty} />
       : <ProductionReview key={`${location.productionId}:${location.page}`} workspaceId={me.workspace.id}
@@ -472,7 +493,7 @@ export function Plans({ me, onDirty, location }: { me: Me; onDirty: (value: bool
   return <section className="plans" onChangeCapture={event => {
     if (event.target instanceof HTMLElement && event.target.closest('form.create-plan')) onDirty(true);
   }}><div className="section-heading production-page-heading">
-    {productionId && <a href="#/next/produktionen">{t('All productions', 'Alle Produktionen')}</a>}
+    {productionId && <a href="#/next/productions">{t('All productions', 'Alle Produktionen')}</a>}
     <div><h2>{currentProduction?.productionName ?? t('Productions', 'Produktionen')}</h2>
       {!productionId && <p className="muted">{t('Open a production to work on its stage layouts, venues, and crew documents.', 'Öffnen Sie eine Produktion für Bühnenbilder, Spielstätten und Crew-Dokumente.')}</p>}</div>
     {!readOnly && !editingForm && !productionId && <button onClick={startCreatingProduction} disabled={busy}><ToolIcon name="plus" />{t('New production', 'Neue Produktion')}</button>}</div>

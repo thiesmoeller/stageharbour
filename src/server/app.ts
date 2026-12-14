@@ -1,3 +1,4 @@
+import { hardenHttp, privateRequestOptions } from './httpSecurity.js';
 import { registerFeedbackRoutes } from './feedback/routes.js';
 import Fastify, { type FastifyError } from 'fastify';
 import swagger from '@fastify/swagger';
@@ -46,7 +47,8 @@ export async function createApp(db: Database, config: Config, options: {
   surfaceCatalog?: SurfaceCatalogClient;
   modelCatalog?: ModelCatalogClient;
 } = {}) {
-  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 16 * 1024 });
+  const app = Fastify({ ...privateRequestOptions(), logger: options.logger ?? false, bodyLimit: 16 * 1024 });
+  hardenHttp(app, config.APP_ORIGIN, config.NODE_ENV === 'production');
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   await app.register(swagger, {
@@ -91,11 +93,6 @@ export async function createApp(db: Database, config: Config, options: {
     return db.select({ id: auditEvent.id, actorId: auditEvent.actorId, actorName: user.name, action: auditEvent.action, resourceId: auditEvent.resourceId, createdAt: auditEvent.createdAt })
       .from(auditEvent).leftJoin(user, eq(user.id, auditEvent.actorId)).where(eq(auditEvent.workspaceId, request.params.workspaceId))
       .orderBy(desc(auditEvent.createdAt), desc(auditEvent.id)).limit(100);
-  });
-  app.addHook('onSend', async (request, reply) => {
-    reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Referrer-Policy', 'same-origin');
-    if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
   });
   app.setErrorHandler<FastifyError>((error, request, reply) => {
     if (error instanceof PartsError) {

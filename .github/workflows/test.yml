@@ -2,11 +2,14 @@ name: Planner checks
 on: [push, pull_request]
 permissions:
   contents: read
-  packages: write
+  packages: read
 jobs:
   # Service containers pull before any job step, so actions/cache cannot warm them.
   # Keep a multi-arch Postgres copy on GHCR; authenticated pulls avoid Hub/ECR anonymous quotas.
   ensure-ci-postgres:
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -67,6 +70,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Verify isolated journal and finance API
+        run: |
+          if ! test -x "$(pg_config --bindir)/initdb"; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql
+          fi
+          bash finance/test-journal-adapter.sh
       - run: npm run check:ci
       - name: Browser-only workbench under a static preview path
         env:
@@ -125,6 +135,9 @@ jobs:
 
   # Build each architecture natively (no QEMU). Manifest + CapRover deploy follow.
   publish:
+    permissions:
+      contents: read
+      packages: write
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, arm64-smoke]
     strategy:
@@ -163,6 +176,8 @@ jobs:
           context: .
           pull: true
           push: true
+          sbom: true
+          provenance: mode=min
           platforms: ${{ matrix.platform }}
           build-args: |
             APP_VERSION=${{ steps.meta.outputs.version }}
@@ -171,6 +186,9 @@ jobs:
           cache-to: type=gha,mode=max,scope=build-${{ matrix.suffix }}
 
   deploy:
+    permissions:
+      contents: read
+      packages: write
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: publish
     runs-on: ubuntu-latest

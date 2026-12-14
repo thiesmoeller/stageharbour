@@ -34,6 +34,12 @@ const schema = z.object({
 });
 export type Config = z.infer<typeof schema>;
 
+export const pocketIdProvider = 'pocket-id';
+
+export function planningOidcCallback(origin: string) {
+  return `${origin}/api/auth/callback/${pocketIdProvider}`;
+}
+
 export function oidcEnabled(config: Config): config is Config & {
   OIDC_ISSUER: string; OIDC_CLIENT_ID: string; OIDC_CLIENT_SECRET: string;
 } {
@@ -53,6 +59,15 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const present = oidc.filter(value => value !== undefined).length;
   if ((present !== 0 && present !== 3) || (parsed.data.OIDC_REDIRECT_URI && present !== 3)) {
     throw new Error('Invalid configuration: OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET');
+  }
+  if (parsed.data.NODE_ENV === 'production' && parsed.data.OIDC_ISSUER) {
+    const issuer = new URL(parsed.data.OIDC_ISSUER);
+    if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) {
+      throw new Error('OIDC_ISSUER must be an HTTPS URL without credentials, query, or fragment in production');
+    }
+    if (parsed.data.OIDC_REDIRECT_URI && parsed.data.OIDC_REDIRECT_URI !== planningOidcCallback(parsed.data.APP_ORIGIN)) {
+      throw new Error('OIDC_REDIRECT_URI must match the planning app callback in production');
+    }
   }
   return parsed.data;
 }

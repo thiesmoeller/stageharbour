@@ -4,6 +4,11 @@ services:
     profiles: [app]
     build: .
     init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
     restart: unless-stopped
     env_file: .env
     environment:

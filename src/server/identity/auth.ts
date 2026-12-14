@@ -1,13 +1,12 @@
 import { betterAuth } from 'better-auth';
-import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { genericOAuth, magicLink } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
-import { oidcEnabled, type Config } from '../config.js';
+import { oidcEnabled, planningOidcCallback, pocketIdProvider, type Config } from '../config.js';
 import type { Database } from '../db/connection.js';
-import * as schema from '../db/schema.js';
 import type { MailTransport } from '../mail/transport.js';
+import { planningSessionAdapter, sessionLifetimeSeconds } from './sessionPolicy.js';
 
-export const pocketIdProvider = 'pocket-id';
+export { pocketIdProvider };
 
 function passkeyRpId(origin: string) {
   return new URL(origin).hostname;
@@ -20,13 +19,33 @@ export function createAuth(db: Database, config: Config, options: {
   const mail = options.mail;
   return betterAuth({
     appName: 'StageHarbour',
-    database: drizzleAdapter(db, { provider: 'pg', schema }),
+    database: planningSessionAdapter(db),
     baseURL: config.APP_ORIGIN,
     secret: config.BETTER_AUTH_SECRET,
+    logger: {
+      level: 'warn',
+      // Better Auth diagnostics can contain OAuth payloads, user identifiers and database queries.
+      log(level) {
+        if (level === 'error') console.error('[Better Auth] Authentication operation failed');
+        else if (level === 'warn') console.warn('[Better Auth] Authentication warning');
+      },
+    },
     trustedOrigins: [config.APP_ORIGIN],
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
     account: { accountLinking: { enabled: true, disableImplicitLinking: true, trustedProviders: [pocketIdProvider] } },
-    session: { expiresIn: 60 * 60 * 24 * 7, cookieCache: { enabled: false } },
+    session: { expiresIn: sessionLifetimeSeconds, disableSessionRefresh: true, cookieCache: { enabled: false } },
+    databaseHooks: {
+      session: {
+        create: {
+          // Better Auth otherwise gives browser-only sessions a separate one-day server expiry.
+          before: async session => ({
+            data: {
+              expiresAt: new Date(Math.min(session.expiresAt.getTime(), session.createdAt.getTime() + sessionLifetimeSeconds * 1000)),
+            },
+          }),
+        },
+      },
+    },
     advanced: {
       useSecureCookies: config.APP_ORIGIN.startsWith('https://'),
       ipAddress: { ipAddressHeaders: ['x-stage-client-ip'] },
@@ -61,7 +80,7 @@ export function createAuth(db: Database, config: Config, options: {
         clientId: config.OIDC_CLIENT_ID,
         clientSecret: config.OIDC_CLIENT_SECRET,
         discoveryUrl: `${config.OIDC_ISSUER.replace(/\/$/, '')}/.well-known/openid-configuration`,
-        redirectURI: config.OIDC_REDIRECT_URI ?? `${config.APP_ORIGIN}/api/auth/callback/${pocketIdProvider}`,
+        redirectURI: config.OIDC_REDIRECT_URI ?? planningOidcCallback(config.APP_ORIGIN),
         scopes: ['openid', 'email', 'profile'],
         pkce: true,
         requireIdTokenVerification: true,

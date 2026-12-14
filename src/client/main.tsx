@@ -28,6 +28,9 @@ import { DocumentTabs } from './workbench/DocumentTabs.js';
 import { CommandPalette } from './workbench/CommandPalette.js';
 import { SpatialPreferenceScope } from './workbench/spatialPreferenceScope.js';
 
+const TreasuryDemo = import.meta.env.VITE_LOCAL_MODE === '1' || import.meta.env.VITE_LOCAL_MODE === 'true'
+  ? lazy(() => import('./treasury/TreasuryDemo.js')) : null;
+
 const englishRoles: Record<Role, string> = { administrator: 'Administrator', editor: 'Editor', viewer: 'Viewer' };
 const roleNames: Record<Role, string> = { administrator: 'Administration', editor: 'Bearbeitung', viewer: 'Ansicht' };
 const linkedSchema = z.array(z.object({ id: z.string(), providerId: z.string() }));
@@ -441,7 +444,7 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
   const showAccount = localCapabilities.identity;
   const showAdmin = localCapabilities.members && localCapabilities.brandingAdmin && isAdmin;
   useEffect(() => {
-    if (section === 'account' && !showAccount || section === 'admin' && !showAdmin) {
+    if (section === 'account' && !showAccount || section === 'admin' && !showAdmin || section === 'treasuryDemo' && !TreasuryDemo) {
       writeWorkspaceLocation(workspaceHome());
     }
   }, [section, showAccount, showAdmin]);
@@ -452,10 +455,11 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
           <span>{t(englishRoles[me.workspace.role], roleNames[me.workspace.role])}</span></>}
       </div>
       <nav className="workbench-navigation" aria-label={t("Workspaces", "Arbeitsbereiche")}>
-        <a href="#/next/produktionen" aria-current={section === 'plans' ? 'page' : undefined}><ToolIcon name="productions" />{t("Productions", "Produktionen")}</a>
+        <a href="#/next/productions" aria-current={section === 'plans' ? 'page' : undefined}><ToolIcon name="productions" />{t("Productions", "Produktionen")}</a>
         <a href="#/next/spielstaetten" aria-current={section === 'venues' ? 'page' : undefined}><ToolIcon name="top" />{t("Venues", "Spielstätten")}</a>
         <a href="#/next/bestand" aria-current={section === 'bestand' ? 'page' : undefined}><ToolIcon name="box" />{t("Inventory", "Bestand")}</a>
         <a href="#/next/designer" aria-current={section === 'designer' ? 'page' : undefined}><ToolIcon name="library" />{t("Parts library", "Bühnentechnik")}</a>
+        {TreasuryDemo && <a href="#/next/treasury" aria-current={section === 'treasuryDemo' ? 'page' : undefined}><ToolIcon name="wallet" />{t("Treasury", "Theaterkasse")}</a>}
         <a href="#/hilfe" aria-current={section === 'help' ? 'page' : undefined}><ToolIcon name="help" />{t("Help", "Hilfe")}</a>
         {showAccount && <a href="#/konto" aria-current={section === 'account' ? 'page' : undefined}><ToolIcon name="person" />{t("My account", "Mein Konto")}</a>}
         {showAdmin && <a href="#/verwaltung" aria-current={section === 'admin' ? 'page' : undefined}><ToolIcon name="settings" />{t("Administration", "Verwaltung")}</a>}
@@ -469,6 +473,7 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
     {section === 'designer' && <Suspense fallback={<p className="loading" role="status">{t("Loading the parts library…", "Bühnentechnik wird geladen …")}</p>}>
       <Designer me={me} onDirty={onDirty} partId={location.partId} fromStock={location.fromStock} workbench />
     </Suspense>}
+    {section === 'treasuryDemo' && TreasuryDemo && <Suspense fallback={<p role="status">{t('Loading…', 'Wird geladen …')}</p>}><TreasuryDemo /></Suspense>}
     {section === 'help' && <Help topic={'topic' in location ? location.topic : undefined} />}
     {section === 'account' && showAccount && <div className="workspace-management"><LinkedAccounts me={me} /></div>}
     {section === 'admin' && showAdmin && <div className="workspace-management">

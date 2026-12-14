@@ -1,0 +1,55 @@
+.treasury {
+  min-width: 0; width: min(100%, 88rem); margin: 0 auto; padding: 2rem var(--workbench-page-gutter);
+  font-size: .89rem; font-variant-numeric: tabular-nums;
+}
+.treasury-actions, .treasury-title, .claim-row, .treasury-legend { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; justify-content: space-between; }
+.treasury h2, .treasury h3 { margin: 0; }
+.treasury h2 { font-size: 1.8rem; }
+.treasury h2 span { color: var(--ui-muted); font-weight: 400; }
+.treasury button { padding: .58rem .9rem; font-size: .85rem; }
+.treasury-note, .treasury article p { color: var(--ui-muted); margin: .4rem 0 0; }
+.treasury-totals {
+  display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin: 1.45rem 0;
+  background: #193c33; color: #c4dcd1; border-radius: .85rem; padding: 1.25rem 0;
+}
+.treasury-totals div { padding: .1rem 1.3rem; font-size: .8rem; }
+.treasury-totals div + div { border-left: 1px solid #436358; }
+.treasury-totals strong { display: block; color: white; font-size: clamp(1.15rem, 2vw, 1.85rem); font-weight: 550; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.treasury-totals div:first-child strong { color: #b7f4cb; }
+.treasury nav { display: flex; flex-wrap: wrap; gap: .3rem; border-bottom: 1px solid var(--ui-line); }
+.treasury nav button { background: transparent; color: var(--ui-muted); border-radius: 0; border-bottom: 3px solid transparent; }
+.treasury nav button[aria-pressed=true], .treasury nav button:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
+.treasury article { background: white; border: 1px solid var(--ui-line); border-radius: .8rem; margin-top: 1rem; padding: 1.2rem; }
+.treasury progress { width: 100%; height: .65rem; margin: .75rem 0; accent-color: var(--ui-accent); }
+.dues-grid :is(th,td) { text-align: center; padding: .42rem .2rem; white-space: nowrap; color: var(--ui-muted); }
+.dues-grid th[scope=row] { text-align: left; font-size: .9rem; color: var(--ui-ink); position: sticky; left: 0; background: white; padding-right: .9rem; }
+.dues-grid :is(th,td):last-child { text-align: right; }
+.dues-grid button { width: 100%; min-width: 2rem; min-height: 2rem; padding: .18rem; background: #f3f5f4; color: #65756f; font-size: 1rem; }
+.dues-grid button[data-state=paid] { background: #d7eee2; color: #14543f; }
+.dues-grid button[data-state=partial] { background: #ffedc5; color: #864d09; }
+.dues-grid button:is(:hover,[aria-pressed=true]) { box-shadow: inset 0 0 0 2px var(--ui-accent); }
+.treasury-legend { justify-content: start; gap: 1rem; margin-top: .85rem; font-size: .8rem; color: var(--ui-muted); }
+.treasury-fields { display: flex; gap: 1rem; align-items: end; flex-wrap: wrap; margin: .75rem 0; }
+.treasury-fields strong { width: 4rem; align-self: center; }
+.treasury label { flex: 1 1 7rem; margin: 0; }
+.treasury-title label { max-width: 13rem; }
+.treasury :is(input,select) { display: block; width: 100%; height: 2.5rem; border-radius: .4rem; background: white; color: var(--ui-ink); border: 1px solid #adc1b7; padding: .35rem .65rem; margin-top: .25rem; font: inherit; font-weight: 400; }
+.treasury-fields button { min-height: 2.5rem; }
+.treasury-fields + .treasury-fields, .claim-row { padding-top: .8rem; margin-top: .8rem; border-top: 1px solid var(--ui-line); }
+.claim-row > :first-child { min-width: 10rem; }
+.claim-row + h3 { margin-top: 1.5rem; }
+@media (max-width: 1050px) {
+  .treasury-totals { grid-template-columns: repeat(2, minmax(0,1fr)); gap: .8rem 0; padding: .85rem 0; }
+  .treasury-totals div { padding-inline: .8rem; }
+  .treasury-totals div:nth-child(3) { border: 0; }
+  .treasury article { padding: .9rem; }
+}
+@media (max-width: 600px) {
+  .treasury { padding: 1rem; }
+  .treasury h2 { font-size: 1.4rem; }
+  .treasury nav button { padding-inline: .45rem; }
+  .treasury-fields button { flex: 1 1 100%; }
+  .treasury-fields strong { width: 100%; }
+  .treasury-title label { min-width: 100%; }
+  .dues-grid button { min-height: 2.5rem; min-width: 2.5rem; }
+}
