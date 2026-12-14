@@ -1,18 +1,36 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   addDaysIso, exportScheduleIcs, findAvailabilityConflicts, findHolidayOverlaps,
   HAMBURG_HOLIDAYS, importTerminPlanerJson, scheduleEventSchema,
-  type ScheduleEvent, type ScheduleEventType,
+  type ScheduleEvent, type ScheduleEventType, type ScheduleMember,
 } from '../../shared/schedule.js';
+import { ApiError, request } from '../api.js';
+
+async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
+  return await request(path, body, method) as T;
+}
 import { useLocale } from '../i18n.js';
-import { DEMO_PRODUCTION_ID, useWorkspaceSchedule } from './scheduleStore.js';
+import { localCapabilities } from '../local/mode.js';
+import { DEMO_PRODUCTION_ID, replaceWorkspaceSchedule, useWorkspaceSchedule } from './scheduleStore.js';
 import './schedule.css';
 
 type FilterMode = 'all' | 'shows' | 'rehearsals' | 'unavailable';
+type FeedSummary = { id: string; label: string; includeUnavailable: boolean; createdAt: string };
 
-export default function SchedulePage() {
+export default function SchedulePage({ workspaceId, canEdit = true }: {
+  workspaceId?: string;
+  canEdit?: boolean;
+}) {
   const { t, locale } = useLocale();
-  const { members, events, addEvent, removeEvent, mergeImported } = useWorkspaceSchedule();
+  const { members, manualEvents, events, addEvent, removeEvent, mergeImported } = useWorkspaceSchedule();
+  const hosted = !localCapabilities.local && !!workspaceId;
+
+  const [serverVersion, setServerVersion] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [conflicted, setConflicted] = useState(false);
+  const [feeds, setFeeds] = useState<FeedSummary[]>([]);
+  const [feedLabel, setFeedLabel] = useState('');
+  const [newFeedUrl, setNewFeedUrl] = useState('');
 
   const [month, setMonth] = useState({ year: 2027, month: 1 }); // Feb 2027 (0-indexed) where sample bookings live
   const [selectedDay, setSelectedDay] = useState('2027-02-20');
@@ -28,6 +46,57 @@ export default function SchedulePage() {
   const [comment, setComment] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+
+  const loadHosted = useCallback(async () => {
+    if (!hosted || !workspaceId) return;
+    try {
+      const data = await api<{ version: number; members: ScheduleMember[]; events: ScheduleEvent[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/schedule`,
+      );
+      setServerVersion(data.version);
+      setConflicted(false);
+      replaceWorkspaceSchedule(data.members, data.events);
+      if (canEdit) {
+        const feedData = await api<{ feeds: FeedSummary[] }>(
+          `/api/workspaces/${encodeURIComponent(workspaceId)}/schedule/feeds`,
+        );
+        setFeeds(feedData.feeds);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('Failed to load schedule.', 'Kalender konnte nicht geladen werden.'));
+    }
+  }, [hosted, workspaceId, canEdit, t]);
+
+  useEffect(() => {
+    void loadHosted();
+  }, [loadHosted]);
+
+  async function persistHosted(nextMembers: ScheduleMember[], nextManualEvents: ScheduleEvent[]) {
+    if (!hosted || !workspaceId) return true;
+    setSaving(true);
+    try {
+      const saved = await api<{ version: number; members: ScheduleMember[]; events: ScheduleEvent[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/schedule`,
+        { version: serverVersion, members: nextMembers, events: nextManualEvents },
+        'PUT',
+      );
+      setServerVersion(saved.version);
+      setConflicted(false);
+      replaceWorkspaceSchedule(saved.members, saved.events);
+      return true;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setConflicted(true);
+        setError(t('Someone else updated the schedule. Reload to see the latest version.',
+          'Jemand hat den Kalender geändert. Bitte aktuellen Stand neu laden.'));
+      } else {
+        setError(err instanceof Error ? err.message : t('Saving failed.', 'Speichern fehlgeschlagen.'));
+      }
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const memberById = useMemo(() => new Map(members.map(m => [m.id, m])), [members]);
 
@@ -83,8 +152,9 @@ export default function SchedulePage() {
     setError('');
   }
 
-  function handleCreate(event: FormEvent) {
+  async function handleCreate(event: FormEvent) {
     event.preventDefault();
+    if (!canEdit) return;
     setError('');
     setNotice('');
     const safeEnd = endDateInclusive >= startDate ? endDateInclusive : startDate;
@@ -110,10 +180,26 @@ export default function SchedulePage() {
       setError(parsed.error.issues[0]?.message ?? t('Invalid event.', 'Ungültiger Termin.'));
       return;
     }
-    addEvent(parsed.data);
+    if (hosted) {
+      const ok = await persistHosted(members, [...manualEvents, parsed.data]);
+      if (!ok) return;
+    } else {
+      addEvent(parsed.data);
+    }
     setTitle('');
     setComment('');
     setNotice(t('Event added to schedule.', 'Termin zum Kalender hinzugefügt.'));
+  }
+
+  async function handleRemove(id: string) {
+    if (!canEdit) return;
+    setError('');
+    setNotice('');
+    if (hosted) {
+      await persistHosted(members, manualEvents.filter(e => e.id !== id));
+    } else {
+      removeEvent(id);
+    }
   }
 
   function handleExportIcs() {
@@ -131,19 +217,60 @@ export default function SchedulePage() {
   async function handleImportJson(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || !canEdit) return;
     setError('');
     setNotice('');
     try {
       const parsed = JSON.parse(await file.text());
       const result = importTerminPlanerJson(parsed, members);
-      mergeImported(result.members, result.events);
+      if (hosted) {
+        const existingIds = new Set(manualEvents.map(e => e.id));
+        const mergedEvents = [...manualEvents, ...result.events.filter(e => !existingIds.has(e.id))];
+        const ok = await persistHosted(result.members, mergedEvents);
+        if (!ok) return;
+      } else {
+        mergeImported(result.members, result.events);
+      }
       setNotice(t(
         `Imported ${result.importedCount} events from termin_planer (${result.skippedCount} skipped).`,
         `${result.importedCount} Termine aus termin_planer importiert (${result.skippedCount} übersprungen).`,
       ));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('Import failed.', 'Import fehlgeschlagen.'));
+    }
+  }
+
+  async function handleCreateFeed(event: FormEvent) {
+    event.preventDefault();
+    if (!hosted || !workspaceId || !canEdit) return;
+    const label = feedLabel.trim() || t('Team calendar subscription', 'Team Kalender-Abo');
+    setError('');
+    setNotice('');
+    try {
+      const created = await api<FeedSummary & { feedPath: string }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/schedule/feeds`,
+        { label, includeUnavailable: false },
+        'POST',
+      );
+      setFeeds(prev => [created, ...prev]);
+      setFeedLabel('');
+      setNewFeedUrl(`${window.location.origin}${created.feedPath}`);
+      setNotice(t('Calendar subscription link created. Copy it now — it is shown only once.',
+        'Kalender-Abo-Link erstellt. Bitte jetzt kopieren — er wird nur einmal angezeigt.'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('Could not create subscription link.', 'Abo-Link konnte nicht erstellt werden.'));
+    }
+  }
+
+  async function handleRevokeFeed(feedId: string) {
+    if (!hosted || !workspaceId || !canEdit) return;
+    setError('');
+    try {
+      await api(`/api/workspaces/${encodeURIComponent(workspaceId)}/schedule/feeds/${encodeURIComponent(feedId)}`, undefined, 'DELETE');
+      setFeeds(prev => prev.filter(f => f.id !== feedId));
+      setNotice(t('Calendar subscription revoked.', 'Kalender-Abo widerrufen.'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('Could not revoke subscription.', 'Abo konnte nicht widerrufen werden.'));
     }
   }
 
@@ -173,7 +300,10 @@ export default function SchedulePage() {
     </div>
 
     {notice && <p className="success" role="status" style={{ margin: 0 }}>{notice}</p>}
-    {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+    {error && <div className="error" role="alert" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.75rem' }}>
+      <span>{error}</span>
+      {conflicted && <button type="button" className="quiet" onClick={() => void loadHosted()}>{t('Reload latest', 'Aktuellen Stand laden')}</button>}
+    </div>}
 
     <div className="schedule-toolbar">
       <div className="schedule-month-nav">
@@ -310,7 +440,7 @@ export default function SchedulePage() {
             </div>
           )}
 
-          <button type="submit">{t('Add to schedule', 'In Kalender eintragen')}</button>
+          <button type="submit" disabled={!canEdit || saving}>{t('Add to schedule', 'In Kalender eintragen')}</button>
         </form>
       </aside>
     </div>
@@ -347,15 +477,49 @@ export default function SchedulePage() {
               ) : (
                 <span className="schedule-badge-ok">{t('All available', 'Alle verfügbar')}</span>
               )}
-              {evt.source !== 'booking' && (
+              {evt.source !== 'booking' && canEdit && (
                 <button type="button" className="quiet" style={{ padding: '.25rem .55rem', fontSize: '.78rem' }}
-                  onClick={() => removeEvent(evt.id)}>{t('Remove', 'Entfernen')}</button>
+                  onClick={() => void handleRemove(evt.id)}>{t('Remove', 'Entfernen')}</button>
               )}
             </div>
           </div>;
         })}
       </div>
     </article>
+
+    {hosted && canEdit && <article className="schedule-calendar-card">
+      <h3 style={{ marginTop: 0 }}>{t('Live calendar subscriptions (.ics feed)', 'Live-Kalender-Abos (.ics-Feed)')}</h3>
+      <p className="muted" style={{ marginTop: 0 }}>
+        {t(
+          'Create a revocable subscription link for Apple Calendar, Google Calendar or Nextcloud. Feeds expose rehearsals, build days and performances only (no private Nicht da entries).',
+          'Erstellen Sie einen widerrufbaren Abo-Link für Apple Kalender, Google Kalender oder Nextcloud. Feeds enthalten nur Proben, Aufbautermine und Aufführungen (keine privaten Nicht-da-Einträge).',
+        )}
+      </p>
+      <form className="schedule-header-actions" style={{ marginBottom: '.75rem' }} onSubmit={event => void handleCreateFeed(event)}>
+        <input value={feedLabel} maxLength={120}
+          placeholder={t('Feed label (e.g. Cast & Crew Calendar)', 'Bezeichnung (z. B. Team-Kalender)')}
+          onChange={event => setFeedLabel(event.target.value)}
+          style={{ padding: '.44rem .6rem', border: '1px solid #abbeb2', borderRadius: '.4rem', minWidth: '16rem' }} />
+        <button type="submit">{t('Create subscription link', 'Abo-Link erstellen')}</button>
+      </form>
+      {newFeedUrl && <div className="schedule-ok-box" style={{ marginBottom: '.75rem', wordBreak: 'break-all' }}>
+        <strong>{t('Subscription URL (shown once):', 'Abo-URL (wird nur einmal angezeigt):')}</strong>{' '}
+        <code>{newFeedUrl}</code>
+      </div>}
+      {feeds.length > 0 && <div className="schedule-timeline">
+        {feeds.map(feed => <div key={feed.id} className="schedule-timeline-row">
+          <div className="schedule-timeline-main">
+            <strong>{feed.label}</strong>
+            <span className="schedule-timeline-meta">
+              {new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(feed.createdAt))}
+            </span>
+          </div>
+          <button type="button" className="quiet" onClick={() => void handleRevokeFeed(feed.id)}>
+            {t('Revoke', 'Widerrufen')}
+          </button>
+        </div>)}
+      </div>}
+    </article>}
   </section>;
 }
 

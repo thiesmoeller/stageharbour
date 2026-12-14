@@ -151,6 +151,15 @@ export function mergeImportedSchedule(members: ScheduleMember[], importedEvents:
   emit();
 }
 
+export function replaceWorkspaceSchedule(members: ScheduleMember[], manualEvents: ScheduleEvent[]): void {
+  state = {
+    ...state,
+    members,
+    manualEvents,
+  };
+  emit();
+}
+
 export function useWorkspaceSchedule() {
   const snapshot = useSyncExternalStore(subscribeSchedule, getScheduleSnapshot, getScheduleSnapshot);
   const events = allScheduleEvents(snapshot);

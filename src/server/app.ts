@@ -36,6 +36,7 @@ import { localFilesystem, type FileStorage } from './exports/storage.js';
 import type { ConstructionSnapshot } from '../shared/export.js';
 import { registerAssetRoutes } from './assets/routes.js';
 import { registerBrandingRoutes } from './branding/routes.js';
+import { registerScheduleRoutes } from './schedule/routes.js';
 import { registerSurfaceRoutes } from './surfaces/routes.js';
 import type { ModelCatalogClient } from './assets/polyHavenModels.js';
 import type { SurfaceCatalogClient } from './surfaces/polyHaven.js';
@@ -79,6 +80,7 @@ export async function createApp(db: Database, config: Config, options: {
   registerAssetRoutes(app, db, access, config.APP_ORIGIN, storage, leases, options.modelCatalog);
   registerSurfaceRoutes(app, db, access, config.APP_ORIGIN, storage, options.surfaceCatalog);
   registerBrandingRoutes(app, db, access, config.APP_ORIGIN, config.WORKSPACE_ID, storage);
+  registerScheduleRoutes(app, db, access, config.APP_ORIGIN);
   app.addHook('onResponse', async (request, reply) => {
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) || reply.statusCode >= 400) return;
     if (request.routeOptions.config?.audit === false) return;

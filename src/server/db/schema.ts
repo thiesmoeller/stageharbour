@@ -11,6 +11,7 @@ import type { AssetDefinition } from '../../shared/assets.js';
 import type { SurfaceDefinition } from '../../shared/surfaceRegistry.js';
 import type { DocumentDraft } from '../../shared/exportDocument.js';
 import type { PartDefinition, PartMaterial } from '../../shared/parts/definition.js';
+import type { ScheduleEvent, ScheduleMember } from '../../shared/schedule.js';
 
 const dates = () => ({
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -365,4 +366,31 @@ export const stockCount = pgTable('stock_count', {
   foreignKey({ columns: [t.workspaceId, t.partId], foreignColumns: [partDefinition.workspaceId, partDefinition.id], name: 'stock_count_part_fk' }),
   check('stock_count_one_target', sql`(${t.materialKey} is not null) <> (${t.partId} is not null)`),
   check('stock_count_quantity_range', sql`${t.quantity} >= 0`),
+]);
+
+/** Workspace-wide theatre team schedule & member availability (optimistic concurrency via `version`). */
+export const workspaceSchedule = pgTable('workspace_schedule', {
+  workspaceId: uuid('workspace_id').primaryKey().references(() => workspace.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull().default(0),
+  members: jsonb('members').notNull().default([]).$type<ScheduleMember[]>(),
+  events: jsonb('events').notNull().default([]).$type<ScheduleEvent[]>(),
+  updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+  ...dates(),
+}, t => [
+  check('workspace_schedule_version_nonnegative', sql`${t.version} >= 0`),
+]);
+
+/** Revocable bearer tokens for read-only iCal/ICS calendar subscriptions (only SHA-256 hash is stored). */
+export const scheduleFeedToken = pgTable('schedule_feed_token', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  label: text('label').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  includeUnavailable: boolean('include_unavailable').notNull().default(false),
+  createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('schedule_feed_token_hash_idx').on(t.tokenHash),
+  index('schedule_feed_token_workspace_idx').on(t.workspaceId, t.revokedAt),
 ]);

@@ -475,7 +475,9 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
     {section === 'designer' && <Suspense fallback={<p className="loading" role="status">{t("Loading the parts library…", "Bühnentechnik wird geladen …")}</p>}>
       <Designer me={me} onDirty={onDirty} partId={location.partId} fromStock={location.fromStock} workbench />
     </Suspense>}
-    {section === 'schedule' && <Suspense fallback={<p className="loading" role="status">{t('Loading schedule…', 'Termine werden geladen …')}</p>}><SchedulePage /></Suspense>}
+    {section === 'schedule' && <Suspense fallback={<p className="loading" role="status">{t('Loading schedule…', 'Termine werden geladen …')}</p>}>
+      <SchedulePage workspaceId={me.workspace.id} canEdit={me.workspace.role !== 'viewer'} />
+    </Suspense>}
     {section === 'treasuryDemo' && TreasuryDemo && <Suspense fallback={<p role="status">{t('Loading…', 'Wird geladen …')}</p>}><TreasuryDemo /></Suspense>}
     {section === 'help' && <Help topic={'topic' in location ? location.topic : undefined} />}
     {section === 'account' && showAccount && <div className="workspace-management"><LinkedAccounts me={me} /></div>}
