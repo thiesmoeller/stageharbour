@@ -11,8 +11,8 @@ import { measureWorkbench } from '../helpers/workbenchMetrics.js';
 
 const build = process.env.WORKBENCH_LOCAL_BUILD;
 const baseline = process.env.WORKBENCH_BASELINE === '1';
-const v3 = `/next/produktionen/${seed.production}`;
-const scene = `${v3}/buehnenbilder/${seed.scene}`;
+const v3 = `/next/productions/${seed.production}`;
+const scene = `${v3}/layouts/${seed.scene}`;
 const prefix = process.env.WORKBENCH_STATIC_PREFIX ?? '';
 const localUrl = `http://localhost${prefix}/`;
 const canvasSelector = '[data-renderer="stage"] canvas';
@@ -546,7 +546,7 @@ test('local resource links open the same spatial workbench from the preview depl
   await expect(part.getByTestId('designer-title')).toHaveText('Tisch');
   await expect(part.locator('.designer-canvas canvas')).toBeVisible();
   await part.getByTestId('designer-back').click();
-  await expect(page).toHaveURL(/#\/next\/bestand\/bauteile$/);
+  await expect(page).toHaveURL(/#\/next\/inventory\/parts$/);
   await expect(page.getByTestId('bestand-tab-parts')).toHaveAttribute('aria-selected', 'true');
 });
 
