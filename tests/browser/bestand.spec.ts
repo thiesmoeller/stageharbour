@@ -7,7 +7,7 @@ test('Bestand manages catalog parts and physical stock items', async ({ page }) 
   await signInToPlans(page);
 
   await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('link', { name: /^Bestand$/ }).click();
-  await expect(page).toHaveURL(/#\/next\/bestand/);
+  await expect(page).toHaveURL(/#\/next\/inventory/);
   await expect(page.getByTestId('bestand-page')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Bestand', exact: true })).toBeVisible();
   await expect(page.getByTestId('bestand-tab-items')).toHaveAttribute('aria-selected', 'true');
@@ -32,10 +32,10 @@ test('Bestand manages catalog parts and physical stock items', async ({ page }) 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: 'test-results/stock-polish-desktop.png', fullPage: true });
   await page.getByTestId('bestand-parts').getByRole('link', { name: 'Wandelement', exact: true }).click();
-  await expect(page).toHaveURL(/#\/next\/bestand\/bauteile\/[^/]+$/);
+  await expect(page).toHaveURL(/#\/next\/inventory\/parts\/[^/]+$/);
   await expect(page.getByTestId('designer-back')).toBeVisible();
   await page.getByTestId('designer-back').click();
-  await expect(page).toHaveURL(/#\/next\/bestand\/bauteile$/);
+  await expect(page).toHaveURL(/#\/next\/inventory\/parts$/);
   await expect(page.getByTestId('bestand-tab-parts')).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('link', { name: 'Produktionen', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Produktionen' })).toBeVisible();

@@ -24,7 +24,7 @@ export type CreateProductionOptions = {
 
 /** Open the Neue Produktion form and submit. Prefer this over duplicating CTA labels in specs. */
 export async function createProduction(page: Page, options: CreateProductionOptions) {
-  if (/\/produktionen\/[^/]+$/.test(new URL(page.url()).hash)) {
+  if (/\/(?:productions|produktionen)\/[^/]+$/.test(new URL(page.url()).hash)) {
     await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('link', { name: 'Produktionen', exact: true }).click();
   }
   await page.getByRole('button', { name: 'Neue Produktion' }).click();

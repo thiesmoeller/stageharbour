@@ -38,7 +38,7 @@ export function Help({ topic }: { topic?: string }) {
 
     <nav className="help-toc" aria-label={t('Contents', 'Inhalt')}>
       {HELP_TOPICS.map(item =>
-        <a key={item.topic} href={`#/hilfe/${item.topic}`}>{t(item.english, item.german)}</a>)}
+        <a key={item.topic} href={`#/help/${item.topic}`}>{t(item.english, item.german)}</a>)}
     </nav>
 
     {language === 'en' ? <HelpEnglish /> : <HelpGerman />}

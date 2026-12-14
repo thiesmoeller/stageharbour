@@ -248,7 +248,7 @@ test('compares independent venue adaptations and issues a document from producti
   await studio.getByRole('button', { name: 'PDF herunterladen', exact: true }).click({ timeout: 30_000 });
   await download;
   await studio.getByRole('button', { name: 'Zurück zum Editor' }).click();
-  await expect(page).toHaveURL(/\/dokumente$/);
+  await expect(page).toHaveURL(/\/documents$/);
   const issued = page.getByRole('link', { name: 'Tourneeplan geprüft · PDF' });
   await expect(issued).toBeVisible();
   const persisted = await page.request.get((await issued.getAttribute('href'))!);
