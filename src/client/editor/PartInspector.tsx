@@ -240,12 +240,19 @@ export function PartInspector({ item, summary, latestRevision, stockItems, assig
           : <ul className="part-joint-list">
             {myJoints.map((joint, idx) => {
               const partnerId = joint.a.object === object.id ? joint.b.object : joint.a.object;
+              const myConnectorKey = joint.a.object === object.id ? joint.a.connector : joint.b.connector;
+              const myConnector = item.connectors.find(c => c.id === myConnectorKey);
+              const connectorTag = myConnector?.kind === 'brace-mount'
+                ? t("Brace mount", "Stützenanschluss")
+                : myConnector?.kind === 'hinge-edge'
+                  ? t("Hinge edge", "Scharnierkante")
+                  : undefined;
               const partnerLabel = labelById.get(partnerId) ?? partnerId.slice(0, 8);
-              const isHingeJoint = Boolean(joint.hardware) || (joint.count ?? DEFAULT_HINGES_PER_JOINT) > 0;
+              const isHingeJoint = Boolean(joint.hardware) || canConnectHinges || (joint.count ?? DEFAULT_HINGES_PER_JOINT) > 0;
               const variant = joint.variant ?? DEFAULT_JOINT_HINGE_VARIANT;
               const count = joint.count ?? DEFAULT_HINGES_PER_JOINT;
               return <li key={joint.id ?? `${joint.a.object}-${joint.b.object}-${idx}`} className="part-joint-row">
-                <div><strong>{partnerLabel}</strong></div>
+                <div><strong>{partnerLabel}</strong>{connectorTag ? <span className="muted-inline"> · {connectorTag}</span> : null}</div>
                 <div className="part-joint-controls">
                   {isHingeJoint && <>
                     <select

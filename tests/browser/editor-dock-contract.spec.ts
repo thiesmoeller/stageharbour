@@ -23,7 +23,7 @@ for (const kind of ['stage', 'venue'] as const) {
     await expect(names).not.toBeChecked();
     // The properties and library panes have already mounted. Tab must stay in
     // the displayed pane and skip their controls.
-    for (const name of ['Maße', 'Texte', 'Traversen', 'Scheinwerfer']) {
+    for (const name of ['Maße', 'Texte', 'Traversen', 'Scheinwerfer', 'Verbindungen']) {
       await page.keyboard.press('Tab');
       await expect(page.getByRole('checkbox', { name, exact: true })).toBeFocused();
     }

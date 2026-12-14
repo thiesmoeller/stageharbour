@@ -43,7 +43,7 @@ import { EditorDock, EditorDockContext, readWorkspacePreference, useEditorDock, 
 import { EditorMenu } from './EditorMenu.js';
 import { EditorMenuBar } from './EditorMenuBar.js';
 import { PlanDisplayToggles } from './PlanDisplayToggles.js';
-import { PlanObjects, PlanVenue } from './PlanDrawingLayers.js';
+import { PlanJoints, PlanObjects, PlanVenue } from './PlanDrawingLayers.js';
 import { PlaceholderLayer } from './PlaceholderLayer.js';
 import { RequisitenPanel, useWorkspaceAssets } from './RequisitenPanel.js';
 import { GroupInspector } from './GroupInspector.js';
@@ -1606,6 +1606,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
         onSelect={() => {}} />
       <PlanObjects objects={objects} selectedIds={selectedSet} overlapIds={overlapIds} readOnly={readOnly}
         planDisplay={planDisplay} previewId={insertion.current?.id} start={beginObjectDrag} />
+      <PlanJoints joints={shown.joints} objects={objects} selectedIds={selectedSet} planDisplay={planDisplay} />
       <PlaceholderLayer placeholders={shown.placeholders ?? []} selectedId={selectedIds[0]} readOnly={readOnly}
         groupedIds={new Set()} display={planDisplay}
         onPointerDown={(event, item) => {

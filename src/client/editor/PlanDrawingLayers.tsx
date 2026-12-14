@@ -7,6 +7,7 @@ import { measuredOutline } from '../../shared/venue.js';
 import { resolveWall, isDoorOpening, doorOpenAngleDegrees } from '../../shared/wall-types.js';
 import { effectiveVenueDoorOpen } from '../../shared/venueFixtures.js';
 import { planFigure } from '../../shared/partDrawings.js';
+import { resolveJointPlacements } from '../../shared/jointPlacement.js';
 import { defaultPlanDisplay, type PlanDisplayOptions } from '../../shared/planDisplay.js';
 
 type FixtureSelection = { kind: 'curtain' | 'door'; id: string };
@@ -140,5 +141,32 @@ export function PlanObjects({ objects, selectedIds = new Set<string>(), overlapI
           </g>;
         })}
   </>;
+}
+
+/** 2D plan indicators for active hinge/connector joints (`pointerEvents="none"` so object drag stays unimpeded). */
+export function PlanJoints({ joints, objects, selectedIds = new Set<string>(), planDisplay = defaultPlanDisplay }: {
+  joints: Layout['joints'];
+  objects: readonly ResolvedLayoutObject[];
+  selectedIds?: ReadonlySet<string>;
+  planDisplay?: PlanDisplayOptions;
+}) {
+  if (!planDisplay.showConnections || joints.length === 0) return null;
+  const placements = resolveJointPlacements(joints, objects);
+  if (placements.length === 0) return null;
+  return <g data-print-layer="connections" pointerEvents="none">
+    {placements.map(item => {
+      const active = selectedIds.has(item.joint.a.object) || selectedIds.has(item.joint.b.object);
+      const cx = item.planPoint.x;
+      const cy = -item.planPoint.y;
+      const color = active ? '#b67c35' : '#d98218';
+      return <g key={item.key} data-testid={`plan-joint-${item.joint.id ?? item.key}`} data-count={item.count} data-kind={item.kind}>
+        <circle cx={cx} cy={cy} r={34} fill="#fffaf0" fillOpacity={0.9} stroke={color} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+        <circle cx={cx} cy={cy} r={14} fill={color} />
+        {planDisplay.showTexts && <text x={cx} y={cy - 48} textAnchor="middle" fontSize="85" fontWeight="600" fill="#5c3608">
+          {item.count}×
+        </text>}
+      </g>;
+    })}
+  </g>;
 }
 

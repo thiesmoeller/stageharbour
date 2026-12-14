@@ -36,6 +36,10 @@ export function PlanDisplayToggles({ value, onChange, includeUnderlay = false }:
       <input type="checkbox" checked={value.showLightingFixtures} onChange={() => toggle('showLightingFixtures')} />
       {t("Lighting fixtures", "Scheinwerfer")}
     </label>
+    <label className="plan-display-toggle">
+      <input type="checkbox" checked={value.showConnections} onChange={() => toggle('showConnections')} />
+      {t("Connections", "Verbindungen")}
+    </label>
   </div>;
 }
 

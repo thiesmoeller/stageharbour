@@ -136,3 +136,36 @@ test('selecting two walls offers RMB context menu to add and remove DIN 56923 hi
   await expect(page.getByText('2 Bauteile · 0 Verbindungen')).toBeVisible();
   await expect(page.locator('.save-status')).toHaveText('Gespeichert');
 });
+
+test('wall-to-wall and wall-to-Stützdreieck connections render in 3D view and update count live', async ({ page }) => {
+  test.setTimeout(120_000);
+  await create(page, 'Verbindungen-3D');
+  await placeWallAt(page, 2000, 2500);
+  await placeWallAt(page, 4000, 2500);
+  // Snap second wall onto first wall's right hinge edge.
+  await drag(page, await point(page, 4000, 2500), await point(page, 3180, 2500));
+  // Place a Stützdreieck behind the first wall and snap it onto the back brace-mount connector.
+  await placeNamedObjectAt(page, 'Stütze hinzufügen', 2000, 3200);
+  await drag(page, await point(page, 2000, 3200), await point(page, 2000, 2790));
+
+  // Verify the Stützdreieck inspector exposes the DIN 56923 connection with count=2 and update it to 3.
+  await showProperties(page);
+  const connectionsSection = page.getByTestId('part-connections');
+  await expect(connectionsSection).toBeVisible();
+  const countInput = connectionsSection.getByLabel('Anzahl Scharniere').first();
+  await expect(countInput).toHaveValue('2');
+  await countInput.fill('3');
+  await expect(page.locator('.save-status')).toHaveText('Gespeichert');
+
+  // Switch to Raumsicht (3D view) and verify both wall↔wall (2 hinges) and wall↔Stützdreieck (3 hinges) are rendered.
+  await revealEditorCommand(page, 'Raumsicht');
+  await page.getByRole('button', { name: 'Raumsicht', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Raumsicht der Spielstätte' })).toBeVisible();
+
+  const hingeEdgeJoint = page.locator('[data-testid="stage-joint"][data-kind="hinge-edge"]');
+  const braceJoint = page.locator('[data-testid="stage-joint"][data-kind="brace-mount"]');
+  await expect(hingeEdgeJoint).toHaveCount(1);
+  await expect(hingeEdgeJoint).toHaveAttribute('data-count', '2');
+  await expect(braceJoint).toHaveCount(1);
+  await expect(braceJoint).toHaveAttribute('data-count', '3');
+});

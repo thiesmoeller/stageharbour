@@ -345,7 +345,7 @@ export const traitsSchema = z.strictObject({
   planSymbol: z.enum(PLAN_SYMBOLS).optional(),
   /**
    * Whether this part can be connected to other elements with loose-pin scenery hinges (DIN 56923).
-   * When omitted, defaults to `true` iff the part declares at least one `hinge-edge` connector.
+   * When omitted, defaults to `true` iff the part declares a `hinge-edge` or `brace-mount` connector.
    */
   hingeConnectable: z.boolean().optional(),
 });
@@ -355,11 +355,13 @@ export type StockMode = PartTraits['stock'];
 /**
  * Whether a part can be joined with theatre loose-pin hinges (Kulissenscharnier DIN 56923).
  * Explicit `traits.hingeConnectable` always wins; otherwise defaults to `true` iff the part
- * declares at least one `hinge-edge` connector.
+ * declares at least one `hinge-edge` or `brace-mount` connector (walls, flats, Stützdreiecke).
  */
 export function isHingeConnectable(definition: Pick<PartDefinition, 'traits' | 'connectors'>): boolean {
   if (definition.traits.hingeConnectable !== undefined) return definition.traits.hingeConnectable;
-  return (definition.connectors ?? []).some(connector => connector.kind === 'hinge-edge');
+  return (definition.connectors ?? []).some(
+    connector => connector.kind === 'hinge-edge' || connector.kind === 'brace-mount',
+  );
 }
 
 export const hardwareSchema = z.strictObject({

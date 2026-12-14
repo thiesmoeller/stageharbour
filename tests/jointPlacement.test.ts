@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  DEFAULT_JOINT_HARDWARE, DEFAULT_JOINT_HINGE_VARIANT, type Joint, type LayoutObject,
+} from '../src/shared/layout.js';
+import { createLayoutPartIndex, resolveLayoutObjects } from '../src/shared/layoutObjects.js';
+import { hingeDimensions, hingeElevations, resolveJointPlacements } from '../src/shared/jointPlacement.js';
+import { sceneLists } from '../src/shared/partLists.js';
+import { isHingeConnectable } from '../src/shared/parts/definition.js';
+import {
+  STARTER_BRACE, STARTER_BRACE_BALLAST, STARTER_LIBRARY, STARTER_PART_IDS, STARTER_TABLE, STARTER_WALL,
+} from '../src/shared/parts/starter/index.js';
+
+const index = createLayoutPartIndex(STARTER_LIBRARY);
+const WALL_REF = { id: STARTER_PART_IDS.wall, revision: STARTER_WALL.revision };
+const BRACE_REF = { id: STARTER_PART_IDS.brace, revision: STARTER_BRACE.revision };
+
+const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+function wall(id: string, x: number, y: number, rotation = 0): LayoutObject {
+  return { id, label: `Wand ${id.slice(-1)}`, part: WALL_REF, variant: 'plain', x, y, rotation };
+}
+
+function brace(id: string, x: number, y: number, rotation = 0, variant = 'standard'): LayoutObject {
+  return { id, label: `Stütze ${id.slice(-1)}`, part: BRACE_REF, variant, x, y, rotation };
+}
+
+test('Stützdreieck defaults to hingeConnectable while furniture stays non-connectable', () => {
+  assert.equal(isHingeConnectable(STARTER_WALL), true);
+  assert.equal(isHingeConnectable(STARTER_BRACE), true);
+  assert.equal(isHingeConnectable(STARTER_BRACE_BALLAST), true);
+  assert.equal(isHingeConnectable(STARTER_TABLE), false);
+  assert.equal(isHingeConnectable({ ...STARTER_BRACE, traits: { ...STARTER_BRACE.traits, hingeConnectable: false } }), false);
+});
+
+test('hingeElevations distributes connectors cleanly along wall and brace heights', () => {
+  assert.deepEqual(hingeElevations(0, 2400, 0), []);
+  assert.deepEqual(hingeElevations(0, 2400, 1), [1200]);
+  assert.deepEqual(hingeElevations(0, 2400, 2), [300, 2100]);
+  assert.deepEqual(hingeElevations(0, 2400, 3), [300, 1200, 2100]);
+  assert.deepEqual(hingeElevations(0, 1200, 2), [180, 1020]);
+});
+
+test('resolveJointPlacements mounts inline wall-to-wall hinges on the back frame face', () => {
+  const w1 = wall(uid(1), 2000, 2500, 0);
+  const w2 = wall(uid(2), 3200, 2500, 0);
+  const joints: Joint[] = [{
+    id: uid(10),
+    a: { object: w1.id, connector: 'rechts' },
+    b: { object: w2.id, connector: 'links' },
+    hardware: DEFAULT_JOINT_HARDWARE,
+    variant: '60x90-2',
+    count: 3,
+  }];
+  const objects = resolveLayoutObjects({ schemaVersion: 2, objects: [w1, w2], joints }, index);
+  const placements = resolveJointPlacements(joints, objects);
+
+  assert.equal(placements.length, 1);
+  const [p] = placements;
+  assert.equal(p!.kind, 'hinge-edge');
+  assert.equal(p!.variant, '60x90-2');
+  assert.equal(p!.count, 3);
+  assert.deepEqual(p!.planPoint, { x: 2600, y: 2500 });
+  assert.equal(p!.hinges.length, 3);
+  assert.deepEqual(p!.hinges.map(h => h.position.y), [300, 1200, 2100]);
+  for (const h of p!.hinges) {
+    assert.equal(h.position.x, 2600);
+    // Back of 33 mm wall is at z = 2516.5; knuckle sits cleanly proud on the back side.
+    assert.ok(h.position.z > 2516.5 && h.position.z < 2525, `expected z behind wall back, got ${h.position.z}`);
+    assert.equal(Math.round(h.leafADir.x), -1);
+    assert.equal(Math.round(h.leafBDir.x), 1);
+    assert.equal(h.dimensions.length, 60);
+    assert.equal(h.dimensions.width, 90);
+    assert.equal(h.dimensions.leafWidth, 40.5);
+  }
+});
+
+test('resolveJointPlacements handles 90-degree corner wall-to-wall joints', () => {
+  const w1 = wall(uid(1), 2000, 2500, 0);
+  const w2 = wall(uid(2), 2600, 3100, 90);
+  const joints: Joint[] = [{
+    id: uid(11),
+    a: { object: w1.id, connector: 'rechts' },
+    b: { object: w2.id, connector: 'links' },
+    hardware: DEFAULT_JOINT_HARDWARE,
+    variant: DEFAULT_JOINT_HINGE_VARIANT,
+    count: 2,
+  }];
+  const objects = resolveLayoutObjects({ schemaVersion: 2, objects: [w1, w2], joints }, index);
+  const [p] = resolveJointPlacements(joints, objects);
+
+  assert.ok(p);
+  assert.equal(p.hinges.length, 2);
+  const h = p.hinges[0]!;
+  // Leaves should meet at ~90° along the two walls.
+  const dot = h.leafADir.x * h.leafBDir.x + h.leafADir.y * h.leafBDir.y;
+  assert.ok(Math.abs(dot) < 1e-6, `expected perpendicular leaves, dot=${dot}`);
+});
+
+test('resolveJointPlacements places 90-degree L-hinges on wall-to-Stützdreieck joints, including offset braces', () => {
+  const w = wall(uid(1), 2000, 2500, 0);
+  // Stützdreieck offset 400 mm to the left of the wall centre, flush against wall back (z = 2516.5, D = 500 -> y = 2766.5).
+  const b = brace(uid(2), 1600, 2766.5, 0);
+  const joints: Joint[] = [{
+    id: uid(12),
+    a: { object: b.id, connector: 'wand' },
+    b: { object: w.id, connector: 'stuetze' },
+    hardware: DEFAULT_JOINT_HARDWARE,
+    variant: DEFAULT_JOINT_HINGE_VARIANT,
+    count: 2,
+  }];
+  const objects = resolveLayoutObjects({ schemaVersion: 2, objects: [w, b], joints }, index);
+  const [p] = resolveJointPlacements(joints, objects);
+
+  assert.ok(p);
+  assert.equal(p.kind, 'brace-mount');
+  // Contact follows the brace's wand connector (x = 1600), not the wall's midpoint (2000).
+  assert.ok(Math.abs(p.planPoint.x - 1600) < 1e-6);
+  assert.ok(Math.abs(p.planPoint.y - 2516.5) < 1e-6);
+  assert.deepEqual(p.hinges.map(h => Math.round(h.position.y)), [180, 1020]);
+  const h = p.hinges[0]!;
+  // Knuckle sits at the 90° corner between wall back (z=2516.5) and Wandstiel side (x=1620).
+  assert.ok(h.position.x > 1620 && h.position.x < 1626, `expected knuckle beside Wandstiel, got x=${h.position.x}`);
+  assert.ok(h.position.z > 2516.5 && h.position.z < 2522, `expected knuckle behind wall back, got z=${h.position.z}`);
+  const dot = h.leafADir.x * h.leafBDir.x + h.leafADir.y * h.leafBDir.y;
+  assert.ok(Math.abs(dot) < 1e-6, `expected 90° L-hinge leaves, dot=${dot}`);
+});
+
+test('count=0 joints produce no 3D hinges and BOM sums wall-wall + wall-brace hinges', () => {
+  const w1 = wall(uid(1), 2000, 2500, 0);
+  const w2 = wall(uid(2), 3200, 2500, 0);
+  const b = brace(uid(3), 2000, 2766.5, 0);
+  const joints: Joint[] = [
+    { id: uid(20), a: { object: w1.id, connector: 'rechts' }, b: { object: w2.id, connector: 'links' }, hardware: DEFAULT_JOINT_HARDWARE, count: 3 },
+    { id: uid(21), a: { object: b.id, connector: 'wand' }, b: { object: w1.id, connector: 'stuetze' }, hardware: DEFAULT_JOINT_HARDWARE, count: 2 },
+    { id: uid(22), a: { object: b.id, connector: 'wand' }, b: { object: w2.id, connector: 'stuetze' }, count: 0 },
+  ];
+  const objects = resolveLayoutObjects({ schemaVersion: 2, objects: [w1, w2, b], joints }, index);
+  const placements = resolveJointPlacements(joints, objects);
+  assert.equal(placements.length, 2);
+  assert.equal(placements.reduce((sum, p) => sum + p.hinges.length, 0), 5);
+  assert.deepEqual(hingeDimensions('unknown-variant'), hingeDimensions(DEFAULT_JOINT_HINGE_VARIANT));
+
+  const lists = sceneLists({ objects, context: index.context, stock: { items: [], counts: [] }, joints });
+  const hingeRow = lists.hardware.find(row => row.material === DEFAULT_JOINT_HARDWARE);
+  assert.equal(hingeRow?.quantity, 5);
+});
