@@ -18,6 +18,6 @@ export function ProductionDemo({ name, productionId, scenes, venues }: {
   return <>
     <p>{t('Fictional example. Changes are discarded when you leave this view.',
       'Fiktives Beispiel. Änderungen werden beim Verlassen dieser Ansicht verworfen.')}</p>
-    <PlanningWorkspace plan={plan} onChange={setPlan} links={links} venues={venues} layouts={scenes} />
+    <PlanningWorkspace plan={plan} onChange={setPlan} productionId={productionId} links={links} venues={venues} layouts={scenes} />
   </>;
 }

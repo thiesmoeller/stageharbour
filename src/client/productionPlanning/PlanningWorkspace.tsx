@@ -1,27 +1,32 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   blankTerms, bookingTransportSummary, forecastBooking, performancePaidCount, reconcileProduction,
   summarizeTourLogistics, vehicleRentalCost, type Booking, type ForecastScenario, type ProductionPlan,
 } from '../../shared/productionPlanning.js';
+import {
+  addDaysIso, findAvailabilityConflicts, findHolidayOverlaps, HAMBURG_HOLIDAYS,
+  type ScheduleConflict,
+} from '../../shared/schedule.js';
 import { useLocale } from '../i18n.js';
+import { syncProductionBookingsToSchedule, useWorkspaceSchedule } from '../schedule/scheduleStore.js';
 import { ActualsEditor, BookingEditor, CostEditor, TaskEditor, TemplateEditor } from './PlanEditor.js';
 import './productionPlanning.css';
 
 type Choice = { id: string; name: string };
 type Task = ProductionPlan['tasks'][number];
 type TaskArea = Task['area'];
-type TabId = 'venues' | 'checklist' | 'finances' | 'templates';
+type TabId = 'venues' | 'schedule' | 'checklist' | 'finances' | 'templates';
 
-const TAB_ORDER: readonly TabId[] = ['venues', 'checklist', 'finances', 'templates'];
-
-export function PlanningWorkspace({ plan, onChange, links = [], venues = [], layouts = [] }: {
+export function PlanningWorkspace({ plan, onChange, productionId, links = [], venues = [], layouts = [] }: {
   plan: ProductionPlan;
   onChange: (plan: ProductionPlan) => void;
+  productionId?: string;
   links?: { href: string; label: string; id?: string }[];
   venues?: readonly Choice[];
   layouts?: readonly Choice[];
 }) {
   const { t, locale } = useLocale();
+  const schedule = useWorkspaceSchedule();
   const tabIdPrefix = useId();
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const [activeTab, setActiveTab] = useState<TabId>('venues');
@@ -29,6 +34,33 @@ export function PlanningWorkspace({ plan, onChange, links = [], venues = [], lay
   const [scenario, setScenario] = useState<ForecastScenario>('expected');
   const [editingBookingId, setEditingBookingId] = useState<string>();
   const [openedTemplateId, setOpenedTemplateId] = useState('');
+
+  const venueNameMap = useMemo(() => new Map(venues.map(v => [v.id, v.name])), [venues]);
+
+  useEffect(() => {
+    if (!productionId) return;
+    syncProductionBookingsToSchedule(productionId, plan, venueNameMap);
+  }, [productionId, plan, venueNameMap]);
+
+  const productionScheduleEvents = useMemo(
+    () => productionId
+      ? schedule.events.filter(e => e.eventType !== 'nicht_da' && e.productionId === productionId)
+      : [],
+    [productionId, schedule.events],
+  );
+
+  function bookingAvailabilityConflicts(booking: Booking): ScheduleConflict[] {
+    if (!productionId || booking.status === 'cancelled') return [];
+    const dates = [...new Set(booking.performances.map(p => p.date))];
+    const byMember = new Map<string, ScheduleConflict>();
+    for (const date of dates) {
+      const found = findAvailabilityConflicts(schedule.events, schedule.members, {
+        start: date, end: addDaysIso(date, 1), allDay: true,
+      });
+      for (const c of found) byMember.set(c.memberId, c);
+    }
+    return [...byMember.values()].sort((a, b) => a.memberName.localeCompare(b.memberName));
+  }
 
   const seatsValid = plan.bookings.every(b => b.status === 'cancelled' || b.performances.every(p => performancePaidCount(p) + p.free <= p.capacity));
   const reconciliation = seatsValid ? reconcileProduction(plan, includeOptions, scenario) : undefined;
@@ -131,25 +163,27 @@ export function PlanningWorkspace({ plan, onChange, links = [], venues = [], lay
     }
   }
 
+  const tabs: { id: TabId; label: string; badge?: string }[] = [
+    { id: 'venues', label: t('Venues & Transport', 'Spielstätten & Transport'), badge: String(plan.bookings.length) },
+    ...(productionId ? [{ id: 'schedule' as const, label: t('Schedule', 'Termine'), badge: String(productionScheduleEvents.length) }] : []),
+    { id: 'checklist', label: t('Checklist', 'Checkliste'), badge: `${doneTasks}/${totalTasks}` },
+    { id: 'finances', label: t('Finances & Actuals', 'Finanzen & Ist'), badge: reconciliation?.hasActuals ? String(plan.actuals?.length ?? 0) : undefined },
+    { id: 'templates', label: t('Venue Templates', 'Konditions-Vorlagen'), badge: String(plan.venues.length) },
+  ];
+  const tabOrder = tabs.map(tab => tab.id);
+
   function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, current: TabId) {
-    const index = TAB_ORDER.indexOf(current);
+    const index = tabOrder.indexOf(current);
     let next: TabId | undefined;
-    if (event.key === 'ArrowRight') next = TAB_ORDER[(index + 1) % TAB_ORDER.length];
-    else if (event.key === 'ArrowLeft') next = TAB_ORDER[(index - 1 + TAB_ORDER.length) % TAB_ORDER.length];
-    else if (event.key === 'Home') next = TAB_ORDER[0];
-    else if (event.key === 'End') next = TAB_ORDER[TAB_ORDER.length - 1];
+    if (event.key === 'ArrowRight') next = tabOrder[(index + 1) % tabOrder.length];
+    else if (event.key === 'ArrowLeft') next = tabOrder[(index - 1 + tabOrder.length) % tabOrder.length];
+    else if (event.key === 'Home') next = tabOrder[0];
+    else if (event.key === 'End') next = tabOrder[tabOrder.length - 1];
     if (next) {
       event.preventDefault();
       selectTab(next, true);
     }
   }
-
-  const tabs: { id: TabId; label: string; badge?: string }[] = [
-    { id: 'venues', label: t('Venues & Transport', 'Spielstätten & Transport'), badge: String(plan.bookings.length) },
-    { id: 'checklist', label: t('Checklist', 'Checkliste'), badge: `${doneTasks}/${totalTasks}` },
-    { id: 'finances', label: t('Finances & Actuals', 'Finanzen & Ist'), badge: reconciliation?.hasActuals ? String(plan.actuals?.length ?? 0) : undefined },
-    { id: 'templates', label: t('Venue Templates', 'Konditions-Vorlagen'), badge: String(plan.venues.length) },
-  ];
 
   const tabDomId = (id: TabId) => `${tabIdPrefix}-tab-${id}`;
 
@@ -295,6 +329,7 @@ export function PlanningWorkspace({ plan, onChange, links = [], venues = [], lay
                 const chips = conditionChips(booking);
                 const undecided = booking.status === 'option' && !includeOptions;
                 const isEditing = editingBookingId === booking.id;
+                const conflicts = bookingAvailabilityConflicts(booking);
 
                 return <section key={booking.id}
                   className={`production-plan-venue-card status-${booking.status}${undecided ? ' excluded' : ''}${isEditing ? ' is-editing' : ''}`}>
@@ -321,6 +356,22 @@ export function PlanningWorkspace({ plan, onChange, links = [], venues = [], lay
                     {totalSeats > 0 && ` · ${totalPaid}/${totalSeats} ${t('seats', 'Plätze')}`}
                     {stage && <> · <a rel="noreferrer" href={stage.href}>{t('Stage layout', 'Bühnenbild')}</a></>}
                   </p>
+                  {productionId && dates.length > 0 && booking.status !== 'cancelled' && (
+                    <div className="production-plan-availability-row">
+                      {conflicts.length > 0 ? (
+                        <span className="production-plan-badge status-option">
+                          ⚠ {t(
+                            `${conflicts.length} unavailable: ${conflicts.map(c => c.memberName).join(', ')}`,
+                            `${conflicts.length} nicht da: ${conflicts.map(c => c.memberName).join(', ')}`,
+                          )}
+                        </span>
+                      ) : (
+                        <span className="production-plan-badge status-confirmed">
+                          ✓ {t(`All ${schedule.members.length} available`, `Alle ${schedule.members.length} verfügbar`)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="production-plan-venue-block">
                     <h5>{t('Conditions', 'Konditionen')}</h5>
                     <ul className="production-plan-chips">
@@ -363,6 +414,57 @@ export function PlanningWorkspace({ plan, onChange, links = [], venues = [], lay
               })}
             </div>
           </>}
+        </article>
+      </div>
+    </div>}
+
+    {activeTab === 'schedule' && productionId && <div role="tabpanel" aria-labelledby={tabDomId('schedule')}>
+      <div className="production-plan-panel-body">
+        <article className="production-plan-card">
+          <div className="section-heading">
+            <h3>{t('Production schedule & team availability', 'Produktionszeitplan & Team-Verfügbarkeit')}</h3>
+            <a href="#/next/schedule">{t('Open full team calendar', 'Gesamten Team-Kalender öffnen')}</a>
+          </div>
+          <p className="muted" style={{ marginTop: 0 }}>
+            {t(
+              'Bookings automatically sync here as confirmed or option performances. Rehearsals, build days and absences (Nicht da) are checked for conflicts.',
+              'Gastspiele erscheinen hier automatisch als bestätigte oder geplante Aufführungen. Proben, Aufbautermine und Abwesenheiten (Nicht da) werden auf Konflikte geprüft.',
+            )}
+          </p>
+          {productionScheduleEvents.length === 0 ? (
+            <p>{t('No scheduled dates for this production yet.', 'Für diese Produktion sind noch keine Termine eingetragen.')}</p>
+          ) : (
+            <div className="production-plan-schedule-list">
+              {productionScheduleEvents.map(evt => {
+                const conflicts = findAvailabilityConflicts(schedule.events, schedule.members, evt);
+                const holidays = findHolidayOverlaps(HAMBURG_HOLIDAYS, evt);
+                const dateFmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+                const startText = dateFmt.format(new Date(`${evt.start.slice(0, 10)}T00:00:00Z`));
+                const timeText = evt.allDay ? '' : ` · ${evt.start.slice(11, 16)}–${evt.end.slice(11, 16)}`;
+                return <div key={evt.id} className="production-plan-schedule-row">
+                  <div>
+                    <strong>{evt.title}</strong>
+                    <small>{startText}{timeText}{evt.location ? ` · ${evt.location}` : ''}{evt.comment ? ` · ${evt.comment}` : ''}</small>
+                  </div>
+                  <div className="production-plan-venue-head-actions">
+                    {holidays.map(h => <span key={h.id} className="production-plan-badge status-cancelled">{h.name}</span>)}
+                    {conflicts.length > 0 ? (
+                      <span className="production-plan-badge status-option">
+                        ⚠ {t(
+                          `${conflicts.length} unavailable: ${conflicts.map(c => c.memberName).join(', ')}`,
+                          `${conflicts.length} nicht da: ${conflicts.map(c => c.memberName).join(', ')}`,
+                        )}
+                      </span>
+                    ) : (
+                      <span className="production-plan-badge status-confirmed">
+                        ✓ {t(`All ${schedule.members.length} available`, `Alle ${schedule.members.length} verfügbar`)}
+                      </span>
+                    )}
+                  </div>
+                </div>;
+              })}
+            </div>
+          )}
         </article>
       </div>
     </div>}

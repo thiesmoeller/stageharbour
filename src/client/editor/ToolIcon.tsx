@@ -1,5 +1,6 @@
 const paths = {
   wallet: 'M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12a2 2 0 0 0 2 2h15V8m0 4h-5v4h5',
+  calendar: 'M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
   productions: 'M3 7h7l2 2h9v10H3V7Zm1 0V5h7l2 2h7v2',
   light: 'M9 18h6m-5 3h4M8 14a6 6 0 1 1 8 0l-1 3H9l-1-3ZM12 1v2M2 7l2 1m16 0 2-1',
   select: 'M5 3v17l5-5 4 7 3-2-4-7h7L5 3Z',

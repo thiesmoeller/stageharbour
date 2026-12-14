@@ -73,9 +73,11 @@ test('workbench routes retain production scope and reject malformed paths', () =
     { section: 'venues', workbench: true },
     { section: 'venues', venueId: 'stage / 1', workbench: true },
     { section: 'bestand', tab: 'parts', workbench: true },
+    { section: 'schedule' },
   ] as const) {
     assert.deepEqual(parseWorkspaceLocation(workspaceHash(location)), location);
   }
+  assert.deepEqual(parseWorkspaceLocation('#/next/termine'), { section: 'schedule' });
   assert.deepEqual(parseWorkspaceLocation('#/next/produktionen/p/planung'), {
     section: 'plans', workbench: true, productionId: 'p', page: 'planning',
   });

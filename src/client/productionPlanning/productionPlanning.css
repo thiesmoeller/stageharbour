@@ -356,3 +356,17 @@
   padding-top: .85rem;
   border-top: 2px solid #cfe0d7;
 }
+.production-plan-availability-row { display: flex; flex-wrap: wrap; gap: .35rem; }
+.production-plan-schedule-list { display: grid; gap: .55rem; margin-top: .65rem; }
+.production-plan-schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem .85rem;
+  padding: .65rem .8rem;
+  border: 1px solid #dce6e0;
+  border-radius: .55rem;
+  background: #fbfdfc;
+}
+.production-plan-schedule-row strong { display: block; font-size: .94rem; }

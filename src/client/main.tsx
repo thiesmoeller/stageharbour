@@ -28,6 +28,7 @@ import { DocumentTabs } from './workbench/DocumentTabs.js';
 import { CommandPalette } from './workbench/CommandPalette.js';
 import { SpatialPreferenceScope } from './workbench/spatialPreferenceScope.js';
 
+const SchedulePage = lazy(() => import('./schedule/SchedulePage.js'));
 const TreasuryDemo = import.meta.env.VITE_LOCAL_MODE === '1' || import.meta.env.VITE_LOCAL_MODE === 'true'
   ? lazy(() => import('./treasury/TreasuryDemo.js')) : null;
 
@@ -456,6 +457,7 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
       </div>
       <nav className="workbench-navigation" aria-label={t("Workspaces", "Arbeitsbereiche")}>
         <a href="#/next/productions" aria-current={section === 'plans' ? 'page' : undefined}><ToolIcon name="productions" />{t("Productions", "Produktionen")}</a>
+        <a href="#/next/schedule" aria-current={section === 'schedule' ? 'page' : undefined}><ToolIcon name="calendar" />{t("Schedule", "Termine")}</a>
         <a href="#/next/venues" aria-current={section === 'venues' ? 'page' : undefined}><ToolIcon name="top" />{t("Venues", "Spielstätten")}</a>
         <a href="#/next/inventory" aria-current={section === 'bestand' ? 'page' : undefined}><ToolIcon name="box" />{t("Inventory", "Bestand")}</a>
         <a href="#/next/designer" aria-current={section === 'designer' ? 'page' : undefined}><ToolIcon name="library" />{t("Parts library", "Bühnentechnik")}</a>
@@ -473,6 +475,7 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
     {section === 'designer' && <Suspense fallback={<p className="loading" role="status">{t("Loading the parts library…", "Bühnentechnik wird geladen …")}</p>}>
       <Designer me={me} onDirty={onDirty} partId={location.partId} fromStock={location.fromStock} workbench />
     </Suspense>}
+    {section === 'schedule' && <Suspense fallback={<p className="loading" role="status">{t('Loading schedule…', 'Termine werden geladen …')}</p>}><SchedulePage /></Suspense>}
     {section === 'treasuryDemo' && TreasuryDemo && <Suspense fallback={<p role="status">{t('Loading…', 'Wird geladen …')}</p>}><TreasuryDemo /></Suspense>}
     {section === 'help' && <Help topic={'topic' in location ? location.topic : undefined} />}
     {section === 'account' && showAccount && <div className="workspace-management"><LinkedAccounts me={me} /></div>}

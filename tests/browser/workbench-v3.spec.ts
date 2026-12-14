@@ -1177,3 +1177,32 @@ test('booked venues overview summarizes conditions, truck rentals and transport 
   await expect(kpis).toContainText('7 Fahrzeugtage');
   await expect(kpis).toContainText('830,00');
 });
+
+test('team schedule syncs production bookings and flags member unavailability conflicts live', async ({ page }) => {
+  await page.goto(localUrl + '#' + v3);
+  await page.getByRole('link', { name: 'Termine' }).click();
+  await expect(page.getByRole('heading', { name: 'Termine & Verfügbarkeit' })).toBeVisible();
+  // Seeded bookings and Ada's conflict on June option are visible immediately
+  await expect(page.locator('.schedule-timeline')).toContainText('Februar · Saal A');
+  await expect(page.locator('.schedule-timeline')).toContainText('Juni · Saal B');
+  await expect(page.locator('.schedule-timeline')).toContainText('1 nicht da: Ada');
+
+  // Mark Dani unavailable on 2027-02-20
+  await page.getByLabel('Termintyp').selectOption('nicht_da');
+  await page.getByLabel('Mitglied').selectOption('dani');
+  await page.getByLabel('Von').fill('2027-02-20');
+  await page.getByLabel('Bis (einschl.)').fill('2027-02-20');
+  await page.getByRole('button', { name: 'In Kalender eintragen' }).click();
+  await expect(page.locator('.schedule-timeline')).toContainText('1 nicht da: Dani');
+
+  // Navigate to Production Planning and verify the conflict appears directly on the Februar · Saal A venue card
+  await page.goto(localUrl + '#' + v3);
+  await page.getByRole('link', { name: 'Produktionsplanung' }).click();
+  const febCard = page.locator('.production-plan-venue-card', { hasText: 'Februar · Saal A' });
+  await expect(febCard).toContainText('1 nicht da: Dani');
+
+  // Check the Schedule sub-tab inside Production Planning
+  await page.getByRole('tab', { name: /Termine/ }).click();
+  await expect(page.locator('.production-plan-schedule-list')).toContainText('Generalprobe mit Licht & Ton');
+  await expect(page.locator('.production-plan-schedule-list')).toContainText('Aufbau Bühne & Transporter 3,5t');
+});
