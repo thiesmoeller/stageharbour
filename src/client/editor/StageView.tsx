@@ -25,6 +25,7 @@ import { useStageCameraMemory } from '../workbench/stageCameraMemory.js';
 import type { StageEditing } from './StageEditing.js';
 import { useLayoutParts } from './useLayoutParts.js';
 import { layoutSupportOptions, resolveLayoutObjects } from '../../shared/layoutObjects.js';
+import { resolveJointPlacements } from '../../shared/jointPlacement.js';
 const RaumsichtCanvas = lazy(() => import('./RaumsichtCanvas.js'));
 
 import type { StageCaptureHandle } from './StageCapture.js';
@@ -62,6 +63,14 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
   const resolvedObjects = useMemo(
     () => resolveLayoutObjects(layout, catalog.index, supportOptions),
     [layout, catalog.index, supportOptions],
+  );
+  const resolvedJoints = useMemo(
+    () => resolveJointPlacements(layout.joints, resolvedObjects),
+    [layout.joints, resolvedObjects],
+  );
+  const labelById = useMemo(
+    () => new Map(resolvedObjects.map(item => [item.object.id, item.object.label])),
+    [resolvedObjects],
   );
   const meshSolidCount = resolvedObjects.reduce(
     (count, item) => count + item.resolved.solids.filter(solid => solid.kind === 'box' && solid.assetId).length,
@@ -192,7 +201,7 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
     />}
     </DockPortal>
     <span data-testid="stage-mesh-solids" data-count={meshSolidCount} hidden />
-    <Suspense fallback={<p role="status">{t("Loading 3D view…", "Raumsicht wird geladen …")}</p>}><RaumsichtCanvas model={model} layout={layout} venue={venue} resolvedObjects={resolvedObjects} audience={audience} view={view} assets={assets} workspaceId={workspaceId} materials={catalog.materials} lighting={lighting} planDisplay={planDisplay} onCaptureReady={onCaptureReady ?? onFeedbackCaptureReady} aimOnly={exportAim}
+    <Suspense fallback={<p role="status">{t("Loading 3D view…", "Raumsicht wird geladen …")}</p>}><RaumsichtCanvas model={model} layout={layout} venue={venue} resolvedObjects={resolvedObjects} resolvedJoints={resolvedJoints} audience={audience} view={view} assets={assets} workspaceId={workspaceId} materials={catalog.materials} lighting={lighting} planDisplay={planDisplay} onCaptureReady={onCaptureReady ?? onFeedbackCaptureReady} aimOnly={exportAim}
       enhanced={!simple}
       selectedFixtureId={boardOpen ? selectedFixtureId : null}
       onFixtureSelect={boardOpen ? id => selectFixture(id) : undefined}
@@ -233,13 +242,22 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
     <StagePlaceholderList placeholders={model.placeholders} />
     <ul aria-label={t("Parts in the 3D view", "Bauteile in der Raumsicht")}>{resolvedObjects.map(item => <li key={item.object.id}
       data-testid={`stage-object-${item.object.id}`}>{item.object.label}: {item.resolved.name}</li>)}</ul>
-    {/* DOM probes for StageParts multi-material meshes (drei Html is not reliably queryable in e2e). */}
+    {/* DOM probes for StageParts multi-material meshes and StageJoints connectors (drei Html is not reliably queryable in e2e). */}
     <div hidden aria-hidden="true">{resolvedObjects.map(item => {
       const meshSolids = item.resolved.solids.filter(solid => !(solid.kind === 'box' && solid.assetId));
       const slots = new Set(meshSolids.map(solid => solid.material)).size;
       return <span key={item.object.id} data-testid="stage-part" data-object-id={item.object.id}
         data-solids={item.resolved.solids.length} data-slots={slots} />;
-    })}</div>
+    })}{planDisplay.showConnections && resolvedJoints.map(item => (
+      <span key={item.key} data-testid="stage-joint" data-joint-id={item.joint.id ?? item.key}
+        data-kind={item.kind} data-variant={item.variant} data-count={item.hinges.length}
+        data-a={item.joint.a.object} data-b={item.joint.b.object} />
+    ))}</div>
+    {resolvedJoints.length > 0 && <ul aria-label={t("Connections in the 3D view", "Verbindungen in der Raumsicht")}>{resolvedJoints.map(item => (
+      <li key={item.key}>
+        {labelById.get(item.joint.a.object) ?? item.joint.a.object.slice(0, 8)} ↔ {labelById.get(item.joint.b.object) ?? item.joint.b.object.slice(0, 8)}: {item.hinges.length} × DIN 56923 ({item.variant})
+      </li>
+    ))}</ul>}
     <StageLevelList model={model} />
     <StageOverheadList boxes={venue.overheadBoxes ?? []} trusses={venue.trusses ?? []} />
     <StageCurtainList curtains={curtains} />

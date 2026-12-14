@@ -8,6 +8,8 @@ export type PlanDisplayOptions = {
   showTrusses: boolean;
   /** Scheinwerfer markers and fixture-driven look preview beams. */
   showLightingFixtures: boolean;
+  /** Hinge / connector hardware between elements (plan + Raumsicht). */
+  showConnections: boolean;
 };
 
 export const defaultPlanDisplay: PlanDisplayOptions = {
@@ -17,4 +19,5 @@ export const defaultPlanDisplay: PlanDisplayOptions = {
   showTexts: true,
   showTrusses: true,
   showLightingFixtures: true,
+  showConnections: true,
 };

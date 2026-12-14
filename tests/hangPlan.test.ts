@@ -63,7 +63,7 @@ test('light look and active id round-trip on layout', () => {
 test('plan display defaults include truss and lighting fixture toggles', () => {
   assert.deepEqual(defaultPlanDisplay, {
     showUnderlay: true, showObjectNames: true, showDimensions: true, showTexts: true,
-    showTrusses: true, showLightingFixtures: true,
+    showTrusses: true, showLightingFixtures: true, showConnections: true,
   });
 });
 

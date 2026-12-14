@@ -5,6 +5,7 @@ import { Vector2, Vector3, type Object3D } from 'three';
 import type { Asset } from '../../shared/assets.js';
 import { focusTowardPoint, patchFixtureFocus, type HangPlan } from '../../shared/hangPlan.js';
 import type { Layout, VenueGeometry } from '../../shared/layout.js';
+import type { ResolvedJointPlacement } from '../../shared/jointPlacement.js';
 import type { ResolvedLayoutObject } from '../../shared/layoutObjects.js';
 import { defaultLighting, type StageLightingSettings } from '../../shared/lighting.js';
 import type { PartMaterial } from '../../shared/parts/definition.js';
@@ -35,6 +36,7 @@ import { ToolIcon } from './ToolIcon.js';
 import { VenueFloor } from './VenueFloor.js';
 import { useBlockBrowserZoom } from './viewportWheel.js';
 import { StageParts } from './StageParts.js';
+import { StageJoints } from './StageJoints.js';
 import { VenueShellMesh } from './VenueShellMesh.js';
 
 /**
@@ -207,8 +209,8 @@ const RENDERED_DISPLAY: SurfaceDisplay = { shading: 'rendered', textures: true }
 
 import { useLocale } from '../i18n.js';
 
-export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects, audience, view = audience ? 'audience' : 'orbit', assets, workspaceId, materials = [], lighting = defaultLighting, planDisplay = defaultPlanDisplay, onCaptureReady, aimOnly = false, enhanced = true, selectedFixtureId, onFixtureSelect, focusAimMode, onHangPlanChange, lightBoardLive, showFixturePools = false, toolbarHost = null, cameraMemory, ...editing }: {
-  model: StageModel; layout: Layout; venue: VenueGeometry; resolvedObjects: readonly ResolvedLayoutObject[]; audience: boolean; view?: StageViewPreset; assets: Asset[]; workspaceId: string;
+export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects, resolvedJoints = [], audience, view = audience ? 'audience' : 'orbit', assets, workspaceId, materials = [], lighting = defaultLighting, planDisplay = defaultPlanDisplay, onCaptureReady, aimOnly = false, enhanced = true, selectedFixtureId, onFixtureSelect, focusAimMode, onHangPlanChange, lightBoardLive, showFixturePools = false, toolbarHost = null, cameraMemory, ...editing }: {
+  model: StageModel; layout: Layout; venue: VenueGeometry; resolvedObjects: readonly ResolvedLayoutObject[]; resolvedJoints?: readonly ResolvedJointPlacement[]; audience: boolean; view?: StageViewPreset; assets: Asset[]; workspaceId: string;
   /** Catalog materials from `useLayoutParts` — colours for StageParts. */
   materials?: PartMaterial[];
   lighting?: StageLightingSettings;
@@ -341,6 +343,7 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
                   <VenueFloor venue={venue} />
                   <VenueShellMesh shell={venue.shell} />
                   <StageParts objects={resolvedObjects} />
+                  <StageJoints joints={resolvedJoints} />
                   <StageInstanceBatches />
                 </group>
               </group>

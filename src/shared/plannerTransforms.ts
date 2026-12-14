@@ -134,7 +134,9 @@ export function transformLayoutGesture(
     }
   }
   const shapes = objectSnapShapes(resolved);
-  const panelIds = new Set(resolved.filter(item => item.resolved.hingeConnectable).map(item => item.object.id));
+  const panelIds = new Set(resolved
+    .filter(item => item.resolved.hingeConnectable && item.connectors.some(c => c.path.length === 0 && c.kind === 'hinge-edge'))
+    .map(item => item.object.id));
   const moving = candidate.objects.filter(item => ids.has(item.id)).map(item => objectSnapWall(item, shapes.get(item.id), panelIds.has(item.id)));
   const others = [
     ...layout.objects.filter(item => !ids.has(item.id) && shapes.has(item.id)).map(item => objectSnapWall(item, shapes.get(item.id), panelIds.has(item.id))),
