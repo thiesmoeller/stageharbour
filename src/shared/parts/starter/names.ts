@@ -22,6 +22,10 @@ const englishNames: Record<StarterKey, PartNames> = {
   braceBallast: { name: 'Ballasted triangular brace', category: 'Braces' },
   slidingWindow: { name: 'Sliding window', category: 'Walls' },
   sceneryHinge: { name: 'Theatre loose-pin hinge (DIN 56923)', category: 'Technical equipment' },
+  mannequinMale: { name: 'Mannequin (male)', category: 'Performers' },
+  mannequinFemale: { name: 'Mannequin (female)', category: 'Performers' },
+  mannequinChild: { name: 'Mannequin (child)', category: 'Performers' },
+  audienceChair: { name: 'Audience chair', category: 'Furniture' },
 };
 
 const namesById = new Map(

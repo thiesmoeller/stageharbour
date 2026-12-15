@@ -4,7 +4,7 @@ import { DoubleSide, Mesh, Plane, Quaternion, Vector2, Vector3, type Material, t
 import type { VenueGeometry } from '../../shared/layout.js';
 import { hitWorldNormal, instanceOwner } from '../stage/instancing.js';
 import {
-  applyPushPull, classifyLocalFace, inferenceDeltaMm, inferenceFaceAligned, localNormalFromWorld, planRotationFor,
+  applyPushPull, chairDragAxis, classifyLocalFace, inferenceDeltaMm, inferenceFaceAligned, localNormalFromWorld, planRotationFor,
   resolveDragDeltaMm, resolvePushPullFace, stageDeckDragAxisMm,
   type OpeningEdge, type PushPullHandle,
 } from '../../shared/pushPull.js';
@@ -207,6 +207,7 @@ export function PushPullControls({
       const { deltaMm, inferred } = resolveDragDeltaMm(freeDeltaMm, inferenceMm, {
         snapEnabled: snapOn, bypass: active.bypass,
         stageDeckCurrentMm: stageDeckDragAxisMm(active.start, active.handle),
+        chairDragAxis: chairDragAxis(active.start, active.handle),
       });
       snapPoint.copy(active.origin).addScaledVector(active.normal, deltaMm / 1000);
       setHover({ handle: active.handle, point: snapPoint.clone(), normal: active.normal, inferred });

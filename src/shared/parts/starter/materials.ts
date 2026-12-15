@@ -76,4 +76,36 @@ export const STARTER_MATERIALS: PartMaterial[] = [
     kind: 'fabric', key: 'nessel-bemalt', name: 'Bühnennessel, bemalt (B1)',
     weightKgPerM2: 0.32, hemMm: 50, finishFit: 'face', color: '#e8dfc9',
   },
+  {
+    kind: 'hardware', key: 'figur-koerper', name: 'Gliederpuppe · Körper',
+    weightKgPerPiece: 0, color: '#d8c5a8',
+  },
+  {
+    kind: 'hardware', key: 'figur-gelenk', name: 'Gliederpuppe · Gelenk',
+    weightKgPerPiece: 0, color: '#9e8364',
+  },
+  {
+    kind: 'hardware', key: 'figur-akzent-m', name: 'Gliederpuppe · Akzent männlich',
+    weightKgPerPiece: 0, color: '#6c8396',
+  },
+  {
+    kind: 'hardware', key: 'figur-akzent-w', name: 'Gliederpuppe · Akzent weiblich',
+    weightKgPerPiece: 0, color: '#b57b6c',
+  },
+  {
+    kind: 'hardware', key: 'figur-akzent-k', name: 'Gliederpuppe · Akzent Kind',
+    weightKgPerPiece: 0, color: '#7fa089',
+  },
+  {
+    kind: 'hardware', key: 'buche-formholz', name: 'Buche Formholz (natur)',
+    weightKgPerPiece: 0, color: '#d7b07a',
+  },
+  {
+    kind: 'hardware', key: 'polster-dunkelblau', name: 'Stuhlpolster (dunkelblau)',
+    weightKgPerPiece: 0, color: '#1d2d44',
+  },
+  {
+    kind: 'hardware', key: 'chrom-gestell', name: 'Stuhlgestell (Chromrohr)',
+    weightKgPerPiece: 0, color: '#c8cdd2',
+  },
 ];

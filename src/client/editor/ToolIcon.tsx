@@ -25,6 +25,7 @@ const paths = {
   platform: 'm3 10 9-5 9 5-9 5-9-5Zm0 0v5l9 5 9-5v-5M12 15v5',
   stairs: 'M3 20v-5h6v-5h6V5h6v15H3Z',
   table: 'M3 8h18M5 8v11M19 8v11M3 8l2-3h14l2 3',
+  chairRow: 'M3 8h4v5H3V8Zm0 5v4m4-4v4M10 8h4v5h-4V8Zm0 5v4m4-4v4M17 8h4v5h-4V8Zm0 5v4m4-4v4',
   box: 'm3 8 9-5 9 5v8l-9 5-9-5V8Zm0 0 9 5 9-5m-9 5v8',
   person: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0',
   speaker: 'M6 3h12v18H6V3Zm6 6a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 9a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z',

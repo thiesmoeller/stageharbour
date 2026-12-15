@@ -42,6 +42,9 @@ import { clipPlatformToStageDeck, layoutStageDeckModules, snapStageDeckElevation
 import { type OverheadBox, newOverheadBox, EXAMPLE_CEILING_HEIGHT } from '../../shared/overhead.js';
 import { objectOverlapWarnings, overlappingObjectIds } from '../../shared/overlap.js';
 import { newPlaceholder, type Placeholder, type PlaceholderKind } from '../../shared/placeholders.js';
+import {
+  chairColsForWidth, chairDepthForRows, chairRowFromDrawnSegment, chairWidthForCols, layoutChairGrid,
+} from '../../shared/audienceSeating.js';
 import { nearestTrussForHang, trussFromSegment, trussHangWorld, type Truss } from '../../shared/truss.js';
 import {
   builtInFixtureTypes, defaultFocusTowardCentre, emptyHangPlan, newLightingFixture, nextFixtureLabel, type BuiltInFixtureTypeId, type HangPlan, type LightingFixture,
@@ -81,7 +84,7 @@ import { SurfaceRegistryProvider } from './SurfaceRegistryContext.js';
 import { SurfaceRegistryPanel } from './SurfaceRegistryPanel.js';
 
 const MaterialPicker = lazy(() => import('./MaterialPicker.js'));
-type ClickMode = 'select' | 'vertex' | 'edge-parallel' | 'draw-opening' | 'pin' | 'corridor' | 'draw-zone' | 'zone-vertex' | 'place' | 'draw-wall' | 'draw-truss' | 'draw-curtain' | 'place-hang';
+type ClickMode = 'select' | 'vertex' | 'edge-parallel' | 'draw-opening' | 'pin' | 'corridor' | 'draw-zone' | 'zone-vertex' | 'place' | 'draw-wall' | 'draw-chair-row' | 'draw-truss' | 'draw-curtain' | 'place-hang';
 type PlaceKind = 'platform' | 'stair' | 'chair' | 'table' | 'person' | 'speaker' | 'box' | 'overhead' | 'power' | 'audio';
 const CENTRELINE_SELECTION = 'stage-centreline';
 const AUDIENCE_VIEWPOINT_SELECTION = 'audience-viewpoint';
@@ -229,6 +232,8 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
   const [drawingZone, setDrawingZone] = useState<PlanPoint[]>([]);
   const [wallDrawStart, setWallDrawStart] = useState<PlanPoint | undefined>();
   const [wallDrawHover, setWallDrawHover] = useState<PlanPoint | undefined>();
+  const [chairDrawStart, setChairDrawStart] = useState<PlanPoint | undefined>();
+  const [chairDrawHover, setChairDrawHover] = useState<PlanPoint | undefined>();
   const [trussDrawStart, setTrussDrawStart] = useState<PlanPoint | undefined>();
   const [trussDrawHover, setTrussDrawHover] = useState<PlanPoint | undefined>();
   const [curtainDrawStart, setCurtainDrawStart] = useState<PlanPoint | undefined>();
@@ -469,6 +474,21 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       if (!wall || walls.length >= 250) return;
       setWalls(items => [...items, wall]); setSelectedIds([wall.id]);
       setPlaceTypeId(undefined);
+      setClick('select');
+      setSnapStatus(undefined);
+      return;
+    }
+    if (click === 'draw-chair-row') {
+      const bypass = event.altKey || !snapEnabled;
+      if (!chairDrawStart) {
+        setChairDrawStart(point); setChairDrawHover(point);
+        setSnapStatus(t("Set end point · 15° snap · Escape cancels", "Endpunkt setzen · 15°-Winkel · Escape abbricht"));
+        return;
+      }
+      const row = chairRowFromDrawnSegment(crypto.randomUUID(), chairDrawStart, point, { bypass });
+      setChairDrawStart(undefined); setChairDrawHover(undefined);
+      if (!row || placeholders.length >= 250) return;
+      setPlaceholders(items => [...items, row]); setSelectedIds([row.id]);
       setClick('select');
       setSnapStatus(undefined);
       return;
@@ -927,6 +947,17 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
         ? `Wand · ${Math.round(segment.length)} mm · ${degrees}° eingerastet`
         : `Wand · ${Math.round(segment.length)} mm · ${degrees}°`);
     }
+    if (click === 'draw-chair-row' && chairDrawStart) {
+      const bypass = event.altKey || !snapEnabled;
+      const segment = snapDrawSegment(chairDrawStart, point, { bypass });
+      setChairDrawHover(segment.end);
+      const preview = chairRowFromDrawnSegment('preview', chairDrawStart, segment.end, { bypass: true });
+      const cols = preview ? chairColsForWidth(preview.width) : 0;
+      const degrees = Math.round(segment.rotation);
+      setSnapStatus(segment.snapped
+        ? `Stuhlreihe · ${cols} ${cols === 1 ? 'Stuhl' : 'Stühle'} · ${degrees}° eingerastet`
+        : `Stuhlreihe · ${cols} ${cols === 1 ? 'Stuhl' : 'Stühle'} · ${degrees}°`);
+    }
     const edgeDrag = edgeOffsetDrag.current;
     if (edgeDrag) {
       const normal = outlineEdgeOutwardNormal(edgeDrag.start, edgeDrag.edgeIndex);
@@ -1059,7 +1090,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     draft.commit(draftFromVenue(result.venue, draft.value));
     setSelectedIds([]);
   }
-  const gestureActive = () => busyGesture() || drawingZone.length > 0 || !!(wallDrawStart || trussDrawStart || curtainDrawStart);
+  const gestureActive = () => busyGesture() || drawingZone.length > 0 || !!(wallDrawStart || chairDrawStart || trussDrawStart || curtainDrawStart);
   const showViewportToggle = workbench && viewMode === 'split' && (!narrowEditor || !!split.maximized);
   const viewportToggleDisabled = click !== 'select' || gestureActive();
   function historyBlocked() {
@@ -1133,10 +1164,11 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       if (command === 'cancel') {
         if (pastePlacement.current) { cancelPastePlacement(); return; }
         if (objectDrag.current || objectRotate.current || edgeOffsetDrag.current || openingDraw.current || vertexDrag.current !== undefined || zoneVertexDrag.current || corridorVertexDrag.current || centrelineDrag.current || audienceOriginDrag.current || audienceTargetDrag.current || marqueeDrag.current || panDrag.current) endPlanGesture(true);
-        else if (drawingZone.length || trussDrawStart || curtainDrawStart || wallDrawStart) {
+        else if (drawingZone.length || trussDrawStart || curtainDrawStart || wallDrawStart || chairDrawStart) {
           setDrawingZone([]); setTrussDrawStart(undefined); setTrussDrawHover(undefined);
           setCurtainDrawStart(undefined); setCurtainDrawHover(undefined);
           setWallDrawStart(undefined); setWallDrawHover(undefined); setPlaceTypeId(undefined);
+          setChairDrawStart(undefined); setChairDrawHover(undefined);
           setSnapStatus(undefined);
         }
         else if (!transformStart.current) { setSelectedIds([]); setClick('select'); setHoverEdgeIndex(undefined); setOpeningCutAlong(undefined); setHangHover(undefined); }
@@ -1189,6 +1221,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     setTrussDrawStart(undefined); setTrussDrawHover(undefined);
     setCurtainDrawStart(undefined); setCurtainDrawHover(undefined);
     setWallDrawStart(undefined); setWallDrawHover(undefined); setPlaceTypeId(undefined);
+    setChairDrawStart(undefined); setChairDrawHover(undefined);
     setOpeningCutAlong(undefined); setHoverEdgeIndex(undefined); setHangHover(undefined);
     setGuides([]); setSnapStatus(undefined);
   }
@@ -1278,7 +1311,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       </div>}
     </div>
     {!sheetEditorOpen && !readOnly && <div className="tool-rail" role="toolbar" aria-label={t("Venue tools", "Spielstättenwerkzeuge")} inert={busyGesture()}>
-      <button type="button" className="quiet" aria-pressed={click === 'select'} onClick={() => { setClick('select'); setPendingModel(undefined); setDrawingZone([]); setTrussDrawStart(undefined); setCurtainDrawStart(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setPlaceTypeId(undefined); setOpeningCutAlong(undefined); setHoverEdgeIndex(undefined); setHangHover(undefined); }} title={t("Select", "Auswählen")} aria-label={t("Select", "Auswählen")}><ToolIcon name="select" /><span>{t("Select", "Auswahl")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'select'} onClick={() => { setClick('select'); setPendingModel(undefined); setDrawingZone([]); setTrussDrawStart(undefined); setCurtainDrawStart(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setChairDrawStart(undefined); setChairDrawHover(undefined); setPlaceTypeId(undefined); setOpeningCutAlong(undefined); setHoverEdgeIndex(undefined); setHangHover(undefined); }} title={t("Select", "Auswählen")} aria-label={t("Select", "Auswählen")}><ToolIcon name="select" /><span>{t("Select", "Auswahl")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'vertex'} onClick={() => setClick('vertex')} title={t("Add a vertex along the outline", "Eckpunkt auf eine Umrisskante setzen")} aria-label={t("Add vertex", "Eckpunkt hinzufügen")}><ToolIcon name="plus" /><span>{t("Vertex", "Eckpunkt")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'edge-parallel'} onClick={() => { setHoverEdgeIndex(undefined); setClick('edge-parallel'); }} title={t("Offset an outline edge", "Umrisskante parallel verschieben")} aria-label={t("Offset edge", "Kante parallel")}><ToolIcon name="edge" /><span>{t("Edge", "Kante")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'draw-opening'} disabled={!selectedWall || !!selectedWall.typeId} onClick={() => beginDrawOpening()} title={t("Draw a cutout in a fixed wall", "Ausschnitt in feste Wand zeichnen")} aria-label={t("Draw cutout", "Ausschnitt zeichnen")}><ToolIcon name="pushPull" /><span>{t("Cutout", "Ausschnitt")}</span></button>
@@ -1335,6 +1368,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'platform'} disabled={platforms.length >= 250} onClick={() => { setPlaceKind('platform'); setClick('place'); }} title={t("Place platform", "Podest setzen")} aria-label={t("Place platform", "Podest setzen")}><ToolIcon name="platform" /><span>{t("Platform", "Podest")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'stair'} disabled={!platforms[0] || stairs.length >= 250} onClick={() => { setPlaceKind('stair'); setClick('place'); }} title={t("Place stairs", "Treppe setzen")} aria-label={t("Place stairs", "Treppe setzen")}><ToolIcon name="stairs" /><span>{t("Stairs", "Treppe")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'chair'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('chair'); setClick('place'); }} title={t("Place chair", "Stuhl setzen")} aria-label={t("Place chair", "Stuhl setzen")}><ToolIcon name="box" /><span>{t("Chair", "Stuhl")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-chair-row'} disabled={placeholders.length >= 250} onClick={() => { setChairDrawStart(undefined); setChairDrawHover(undefined); setClick('draw-chair-row'); setSnapStatus(t("Draw chair row. Choose a start point. Snaps to 15°. Press Escape to cancel.", "Stuhlreihe zeichnen: Startpunkt · 15°-Winkel · Escape abbricht")); }} title={t("Draw a row of audience chairs along a line", "Stuhlreihe entlang einer Linie zeichnen")} aria-label={t("Draw chair row", "Stuhlreihe zeichnen")}><ToolIcon name="chairRow" /><span>{t("Chair row", "Reihe")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'table'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('table'); setClick('place'); }} title={t("Place table", "Tisch setzen")} aria-label={t("Place table", "Tisch setzen")}><ToolIcon name="table" /><span>{t("Table", "Tisch")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'person'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('person'); setClick('place'); }} title={t("Place person", "Person setzen")} aria-label={t("Place person", "Person setzen")}><ToolIcon name="person" /><span>Person</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'speaker'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('speaker'); setClick('place'); }} title={t("Place speaker", "Lautsprecher setzen")} aria-label={t("Place speaker", "Lautsprecher setzen")}><ToolIcon name="speaker" /><span>{t("Speaker", "Box")}</span></button>
@@ -1576,6 +1610,32 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
                 <g transform={`translate(${preview.x} ${-preview.y}) rotate(${-preview.rotation})`}>
                   <rect x={-resolved.width / 2} y={-resolved.thickness / 2} width={resolved.width} height={resolved.thickness}
                     fill="rgba(182,124,53,0.4)" stroke="#b67c35" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                </g>
+              </g>;
+            })()}
+            {chairDrawStart && chairDrawHover && (Math.hypot(chairDrawHover.x - chairDrawStart.x, chairDrawHover.y - chairDrawStart.y) >= 1) && (() => {
+              const preview = chairRowFromDrawnSegment('preview', chairDrawStart, chairDrawHover, { bypass: true });
+              if (!preview) {
+                return <line data-testid="venue-chair-row-draw-preview" pointerEvents="none"
+                  x1={chairDrawStart.x} y1={-chairDrawStart.y} x2={chairDrawHover.x} y2={-chairDrawHover.y}
+                  stroke="#5a6e52" strokeWidth="3" strokeDasharray="12 8" vectorEffect="non-scaling-stroke" />;
+              }
+              const grid = layoutChairGrid(preview.width, preview.depth);
+              return <g data-testid="venue-chair-row-draw-preview" pointerEvents="none">
+                <line x1={chairDrawStart.x} y1={-chairDrawStart.y} x2={chairDrawHover.x} y2={-chairDrawHover.y}
+                  stroke="#5a6e52" strokeWidth="3" strokeDasharray="12 8" vectorEffect="non-scaling-stroke" />
+                <g transform={`translate(${preview.x} ${-preview.y}) rotate(${-preview.rotation})`}>
+                  {grid.chairs.map((seat, idx) => <g key={idx}>
+                    <rect x={seat.x - grid.chairWidth / 2} y={-seat.y - grid.chairDepth / 2}
+                      width={grid.chairWidth} height={grid.chairDepth * 0.55}
+                      fill="rgba(143,160,122,0.55)" stroke="#5a6e52" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                    <rect x={seat.x - grid.chairWidth / 2} y={-seat.y - grid.chairDepth / 2}
+                      width={grid.chairWidth} height={grid.chairDepth * 0.18}
+                      fill="rgba(111,128,95,0.75)" stroke="#5a6e52" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                  </g>)}
+                  <text y={-grid.chairDepth / 2 - 140} textAnchor="middle" fontSize="150" fill="#2c3e26">
+                    {grid.cols} {grid.cols === 1 ? 'Stuhl' : 'Stühle'}
+                  </text>
                 </g>
               </g>;
             })()}
@@ -1924,8 +1984,22 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
             })()}
             {selectedObject?.kind === 'placeholder' && (() => {
               const item = placeholders.find(entry => entry.id === selected)!;
+              const chairGrid = item.kind === 'chair' ? layoutChairGrid(item.width, item.depth) : undefined;
               return <div className="numeric-fields">
                 <label>Bezeichnung<input value={item.label} onChange={event => setPlaceholders(items => items.map(entry => entry.id === item.id ? { ...entry, label: event.target.value } : entry))} /></label>
+                {chairGrid && <>
+                  <label>Plätze / Reihe<input aria-label={`${item.label} Plätze pro Reihe`} type="number" min={1} max={200} value={chairGrid.cols}
+                    onChange={event => {
+                      const cols = Math.max(1, Math.min(200, Math.round(Number(event.target.value) || 1)));
+                      setPlaceholders(items => items.map(entry => entry.id === item.id ? { ...entry, width: chairWidthForCols(cols) } : entry));
+                    }} /></label>
+                  <label>Reihen<input aria-label={`${item.label} Reihen`} type="number" min={1} max={100} value={chairGrid.rows}
+                    onChange={event => {
+                      const rows = Math.max(1, Math.min(100, Math.round(Number(event.target.value) || 1)));
+                      setPlaceholders(items => items.map(entry => entry.id === item.id ? { ...entry, depth: chairDepthForRows(rows) } : entry));
+                    }} /></label>
+                  <p className="muted">{chairGrid.count} {chairGrid.count === 1 ? 'Stuhl' : 'Stühle'} · In 3D mit Größe ziehen (P) Stühle oder Reihen hinzufügen/entfernen.</p>
+                </>}
                 {([['x', 'X'], ['y', 'Y'], ['rotation', 'Drehung'], ['width', 'Breite'], ['depth', 'Tiefe'], ['height', 'Höhe']] as const).map(([key, label]) =>
                   <label key={key}>{label}<input aria-label={`${item.label} ${label}`} type="number" value={item[key]}
                     onChange={event => setPlaceholders(items => items.map(entry => entry.id === item.id ? { ...entry, [key]: Number(event.target.value) } : entry))} /></label>)}

@@ -5,6 +5,7 @@ import {
 import type { OverheadBox } from './overhead.js';
 import type { Placeholder } from './placeholders.js';
 import type { PlanPoint } from './venue.js';
+import { snapChairResizeDelta } from './audienceSeating.js';
 import { snapStageDeckElevation, snapStageDeckResizeDelta, snapStageDeckSize } from './stageDeck.js';
 
 export type Vec3 = { x: number; y: number; z: number };
@@ -175,12 +176,16 @@ function resizePlaceholder(item: Placeholder, face: LocalFace, delta: number): P
   if (face === 'ny') return item;
   if (face === 'px' || face === 'nx') {
     const sign: 1 | -1 = face === 'px' ? 1 : -1;
-    const centre = shiftPlan(item, axes.width, sign * delta / 2);
-    return { ...item, width: clampDim(item.width + delta), x: centre.x, y: centre.y };
+    const step = item.kind === 'chair' ? snapChairResizeDelta(item.width, delta, 'width') : delta;
+    if (step === 0) return item;
+    const centre = shiftPlan(item, axes.width, sign * step / 2);
+    return { ...item, width: clampDim(item.width + step), x: centre.x, y: centre.y };
   }
   const sign: 1 | -1 = face === 'pz' ? 1 : -1;
-  const centre = shiftPlan(item, axes.depth, sign * delta / 2);
-  return { ...item, depth: clampDim(item.depth + delta), x: centre.x, y: centre.y };
+  const step = item.kind === 'chair' ? snapChairResizeDelta(item.depth, delta, 'depth') : delta;
+  if (step === 0) return item;
+  const centre = shiftPlan(item, axes.depth, sign * step / 2);
+  return { ...item, depth: clampDim(item.depth + step), x: centre.x, y: centre.y };
 }
 
 function resizeStair(stair: StairUnit, face: LocalFace, delta: number): StairUnit {
@@ -353,21 +358,44 @@ export function stageDeckDragAxisMm(venue: VenueGeometry, handle: PushPullHandle
   return handle.face === 'px' || handle.face === 'nx' ? box.width : box.depth;
 }
 
+/** Current plan size along a dragged audience chair side/front-back face, or undefined. */
+export function chairDragAxis(
+  venue: VenueGeometry,
+  handle: PushPullHandle,
+): { currentMm: number; axis: 'width' | 'depth' } | undefined {
+  if (handle.kind !== 'placeholder' || handle.face === 'py' || handle.face === 'ny') return undefined;
+  const item = venue.placeholders?.find(entry => entry.id === handle.id);
+  if (!item || item.kind !== 'chair') return undefined;
+  return handle.face === 'px' || handle.face === 'nx'
+    ? { currentMm: item.width, axis: 'width' }
+    : { currentMm: item.depth, axis: 'depth' };
+}
+
 /**
  * Prefer geometry inference (flush to pointed faces) over the grid when available.
- * Bühnenelement cover-snaps the target onto the 0,5 m module grid so the highlight matches
- * the committed outline. Alt / snap-off keeps the free pointer delta.
+ * Bühnenelement cover-snaps the target onto the 0,5 m module grid and audience chairs snap
+ * onto discrete chair/row steps so the highlight matches the committed outline.
+ * Alt / snap-off keeps the free pointer delta.
  */
 export function resolveDragDeltaMm(
   freeDeltaMm: number,
   inferenceMm: number | undefined,
-  opts: { snapEnabled: boolean; bypass: boolean; gridMm?: number; stageDeckCurrentMm?: number },
+  opts: {
+    snapEnabled: boolean;
+    bypass: boolean;
+    gridMm?: number;
+    stageDeckCurrentMm?: number;
+    chairDragAxis?: { currentMm: number; axis: 'width' | 'depth' };
+  },
 ): { deltaMm: number; inferred: boolean } {
   if (opts.bypass || !opts.snapEnabled) return { deltaMm: freeDeltaMm, inferred: false };
   const inferred = inferenceMm !== undefined && Number.isFinite(inferenceMm);
   const target = inferred ? inferenceMm! : freeDeltaMm;
   if (opts.stageDeckCurrentMm !== undefined) {
     return { deltaMm: snapStageDeckResizeDelta(opts.stageDeckCurrentMm, target), inferred };
+  }
+  if (opts.chairDragAxis) {
+    return { deltaMm: snapChairResizeDelta(opts.chairDragAxis.currentMm, target, opts.chairDragAxis.axis), inferred };
   }
   if (inferred) return { deltaMm: inferenceMm!, inferred: true };
   const grid = opts.gridMm ?? 5;

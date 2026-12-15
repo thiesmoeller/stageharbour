@@ -138,8 +138,9 @@ const CATEGORY_ICONS: Record<string, Parameters<typeof ToolIcon>[0]['name']> = {
 };
 /** The part a category offers first: the everyday one, not the alphabetically first. */
 const PRIMARY_PARTS: string[] = [
-  STARTER_PART_IDS.wall, STARTER_PART_IDS.brace, STARTER_PART_IDS.deck, STARTER_PART_IDS.table,
-  STARTER_PART_IDS.box, STARTER_PART_IDS.person, STARTER_PART_IDS.speaker,
+  STARTER_PART_IDS.wall, STARTER_PART_IDS.brace, STARTER_PART_IDS.deck, STARTER_PART_IDS.audienceChair, STARTER_PART_IDS.table,
+  STARTER_PART_IDS.box, STARTER_PART_IDS.mannequinMale, STARTER_PART_IDS.mannequinFemale,
+  STARTER_PART_IDS.mannequinChild, STARTER_PART_IDS.person, STARTER_PART_IDS.speaker,
 ];
 const choiceKey = (choice: InsertChoice) => `${choice.partId}:${choice.variant ?? ''}`;
 

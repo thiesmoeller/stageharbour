@@ -1,5 +1,7 @@
 import type { PartDefinition, PartRef } from '../definition.js';
+import { buildAudienceChairGeometry } from './audienceChairGeometry.js';
 import { bakePodesteGeometry } from './bakePodeste.js';
+import { buildMannequinGeometry, type MannequinFigureKind, type MannequinPose } from './mannequinGeometry.js';
 
 const id = (serial: number) => `5a17e9a0-0000-4000-8000-${String(serial).padStart(12, '0')}`;
 
@@ -748,11 +750,133 @@ export const STARTER_SCENERY_HINGE: PartDefinition = {
   traits: { stock: 'count' },
 };
 
+const POSE_CODE: Record<MannequinPose, number> = { standing: 0, sitting: 1, walking: 2 };
+const POSE_LABEL: Record<MannequinPose, string> = { standing: 'Stehend', sitting: 'Sitzend', walking: 'Gehend' };
+
+function mannequinPart(
+  serial: number,
+  name: string,
+  description: string,
+  kind: MannequinFigureKind,
+  defaultHeightMm: number,
+  heightsMm: readonly number[],
+  entries: readonly { pose: MannequinPose; heightMm: number }[],
+): PartDefinition {
+  const variants = entries.map(({ pose, heightMm }) => ({
+    key: `${pose}-${Math.round(heightMm / 10)}`,
+    label: `${POSE_LABEL[pose]} · ${Math.round(heightMm / 10)} cm`,
+    values: { pose: POSE_CODE[pose], H: heightMm },
+    geometry: buildMannequinGeometry({ kind, pose, heightMm }),
+  }));
+  return {
+    id: id(serial),
+    revision: 1,
+    name,
+    category: 'Darsteller',
+    description,
+    parameters: [
+      {
+        key: 'pose', label: 'Haltung', type: 'count', default: 0, scope: 'variant',
+        values: [0, 1, 2], valueLabels: ['Stehend', 'Sitzend', 'Gehend'],
+      },
+      {
+        key: 'H', label: 'Körpergröße', type: 'length', default: defaultHeightMm, scope: 'variant',
+        values: [...heightsMm],
+      },
+    ],
+    variants,
+    bodies: [],
+    geometry: variants[0]!.geometry,
+    traits: { stock: 'none', planSymbol: 'footprint' },
+  };
+}
+
+/** Sculpted low-poly architectural male mannequin in standing, sitting and walking poses. */
+export const STARTER_MANNEQUIN_MALE: PartDefinition = mannequinPart(
+  18,
+  'Figur Mann',
+  'Architektur-Gliederpuppe (männlich) im Low-Poly-Design für schnelle Stellproben und Sichtlinien — stehend, sitzend und gehend in drei Körpergrößen.',
+  'male',
+  1800,
+  [1650, 1800, 1950],
+  [
+    { pose: 'standing', heightMm: 1800 },
+    { pose: 'standing', heightMm: 1650 },
+    { pose: 'standing', heightMm: 1950 },
+    { pose: 'sitting', heightMm: 1800 },
+    { pose: 'walking', heightMm: 1800 },
+    { pose: 'walking', heightMm: 1950 },
+  ],
+);
+
+/** Sculpted low-poly architectural female mannequin in standing, sitting and walking poses. */
+export const STARTER_MANNEQUIN_FEMALE: PartDefinition = mannequinPart(
+  19,
+  'Figur Frau',
+  'Architektur-Gliederpuppe (weiblich) im Low-Poly-Design für schnelle Stellproben und Sichtlinien — stehend, sitzend und gehend in drei Körpergrößen.',
+  'female',
+  1680,
+  [1550, 1680, 1800],
+  [
+    { pose: 'standing', heightMm: 1680 },
+    { pose: 'standing', heightMm: 1550 },
+    { pose: 'standing', heightMm: 1800 },
+    { pose: 'sitting', heightMm: 1680 },
+    { pose: 'walking', heightMm: 1680 },
+    { pose: 'walking', heightMm: 1550 },
+  ],
+);
+
+/** Sculpted low-poly architectural child / youth mannequin in standing, sitting and walking poses. */
+export const STARTER_MANNEQUIN_CHILD: PartDefinition = mannequinPart(
+  20,
+  'Figur Kind',
+  'Architektur-Gliederpuppe (Kind / Jugend) im Low-Poly-Design für Größenvergleiche und Sichtlinien — stehend, sitzend und gehend.',
+  'child',
+  1200,
+  [1200, 1450],
+  [
+    { pose: 'standing', heightMm: 1200 },
+    { pose: 'standing', heightMm: 1450 },
+    { pose: 'sitting', heightMm: 1200 },
+    { pose: 'walking', heightMm: 1200 },
+  ],
+);
+
+/** Stacking bent-plywood audience chair (Reihenstuhl) with navy upholstery and chrome tubular frame. */
+export const STARTER_AUDIENCE_CHAIR: PartDefinition = (() => {
+  const empty = buildAudienceChairGeometry('none');
+  const withMale = buildAudienceChairGeometry('male');
+  const withFemale = buildAudienceChairGeometry('female');
+  return {
+    id: id(21),
+    revision: 1,
+    name: 'Publikumsstuhl',
+    category: 'Möbel',
+    description: 'Stapelbarer Publikumsstuhl aus naturbelassenem Buche-Formholz mit dunkelblauem Sitz- und Rückenpolster sowie Chromrohrgestell — leer oder mit sitzender Figur.',
+    parameters: [
+      {
+        key: 'seated', label: 'Besetzung', type: 'count', default: 0, scope: 'variant',
+        values: [0, 1, 2], valueLabels: ['Ohne Person', 'Zuschauer (Mann)', 'Zuschauerin (Frau)'],
+      },
+    ],
+    variants: [
+      { key: 'leer', label: 'Ohne Person', values: { seated: 0 }, geometry: empty },
+      { key: 'besetzt-mann', label: 'Mit Zuschauer (Mann)', values: { seated: 1 }, geometry: withMale },
+      { key: 'besetzt-frau', label: 'Mit Zuschauerin (Frau)', values: { seated: 2 }, geometry: withFemale },
+    ],
+    bodies: [],
+    geometry: empty,
+    traits: { stock: 'none', planSymbol: 'footprint' },
+  };
+})();
+
 export const STARTER_PARTS: PartDefinition[] = [
   STARTER_BRACE, STARTER_DECK_LEG, STARTER_DECK, STARTER_WALL, STARTER_TABLE, STARTER_DOOR,
   STARTER_CHAIR, STARTER_PERSON, STARTER_SPEAKER, STARTER_BOX, STARTER_STAIR,
   STARTER_FLOATING_PLATFORM, STARTER_SOLID_PLATFORM, STARTER_PIPE_CLOTH_FLAT, STARTER_BRACE_BALLAST,
   STARTER_SLIDING_WINDOW, STARTER_SCENERY_HINGE,
+  STARTER_MANNEQUIN_MALE, STARTER_MANNEQUIN_FEMALE, STARTER_MANNEQUIN_CHILD, STARTER_AUDIENCE_CHAIR,
 ];
 
 export const STARTER_PART_IDS = {
@@ -773,4 +897,8 @@ export const STARTER_PART_IDS = {
   braceBallast: STARTER_BRACE_BALLAST.id,
   slidingWindow: STARTER_SLIDING_WINDOW.id,
   sceneryHinge: STARTER_SCENERY_HINGE.id,
+  mannequinMale: STARTER_MANNEQUIN_MALE.id,
+  mannequinFemale: STARTER_MANNEQUIN_FEMALE.id,
+  mannequinChild: STARTER_MANNEQUIN_CHILD.id,
+  audienceChair: STARTER_AUDIENCE_CHAIR.id,
 } as const;
