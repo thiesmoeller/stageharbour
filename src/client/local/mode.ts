@@ -25,9 +25,9 @@ const demoCapabilities: LocalCapabilities = {
   issuedDocuments: false,
   uploads: false,
   identity: false,
-  members: false,
+  members: true,
   polyHaven: true,
-  brandingAdmin: false,
+  brandingAdmin: true,
   packages: false,
 };
 

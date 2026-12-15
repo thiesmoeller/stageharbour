@@ -35,7 +35,7 @@ test('reviewing a handoff keeps the two shows distinct after a workspace restore
   await button('Save workspace…').click();
   const backup = await (await download).path();
   const json = await readFile(backup, 'utf8');
-  expect(JSON.parse(json).management).toHaveLength(3);
+  expect(JSON.parse(json).management.filter((row: { sourceId?: string }) => row.sourceId)).toHaveLength(3);
   expect(json).not.toMatch(/rentCents|priceCents|guaranteeCents|Saal A · Miete/);
   await button('Reset sample workspace').click();
   await page.getByRole('dialog').getByRole('button', {name:'Reset', exact:true}).click();
@@ -53,7 +53,8 @@ test('reviewing a handoff keeps the two shows distinct after a workspace restore
   const file = page.waitForEvent('download');
   await button('Export .ics calendar').click();
   const ics = await readFile(await (await file).path(), 'utf8');
-  expect(new Set(ics.match(/^UID:managed-.*$/gm)).size).toBe(2);
+  const showEvents = ics.split('BEGIN:VEVENT').filter(block => block.includes('Opening weekend'));
+  expect(new Set(showEvents.flatMap(block => block.match(/^UID:managed-.*$/gm) ?? [])).size).toBe(2);
   expect(ics).not.toContain('Februar · Saal A');
   await timeline.getByRole('link',{name:'Opening weekend · 2'}).click();
   await expect(page.getByRole('heading', { name:'Tour and venues' })).toBeVisible();
@@ -87,4 +88,22 @@ test('preview a milestone template, apply once and open its deadline from the ca
   await page.getByLabel('Task deadlines').check();
   await page.getByRole('link',{name:'Prepare panels'}).click();
   await expect(page.getByLabel('Task title')).toHaveValue('Prepare panels');
+});
+
+test('local demo starts with populated My tasks and working Administration member management', async ({ context, page }) => {
+  const root = await serveLocalDemo(context, build!);
+  await page.goto(root + '#/next/my-work');
+  await expect(page.getByText('Bühnenwände für Probeaufbau prüfen').first()).toBeVisible();
+  await expect(page.getByText('Bautag · Bühnenwände').first()).toBeVisible();
+
+  await page.getByRole('link', { name: 'Administration', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Demo-Nutzer' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Alex Technik' })).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).fill('Robin Regie');
+  await page.getByLabel('Email address', { exact: true }).fill('robin@local.test');
+  await page.getByRole('button', { name: /Invite/ }).click();
+  await expect(page.getByText('Invitation sent to robin@local.test.')).toBeVisible();
+
+  await page.goto(root + '#/next/productions/' + LOCAL_SEED_IDS.production + '/management/people');
+  await expect(page.locator('form').filter({ hasText: 'Robin Regie' })).toBeVisible();
 });

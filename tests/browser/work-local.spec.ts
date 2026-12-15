@@ -27,9 +27,9 @@ test('a volunteer can review a build day, accept a vacancy and find the job and 
   await page.getByRole('combobox', { name: 'Stage layout', exact: true }).selectOption({ label: 'Bühnenbild 1 · v0' });
   await button('Save task').click();
   await button('Board').click();
-  await expect(page.getByRole('article')).toContainText('Build two door walls');
+  await expect(page.getByRole('article').filter({ hasText: 'Build two door walls' })).toBeVisible();
   await button('Timeline').click();
-  await expect(page.getByRole('article')).toContainText('30 Jan 2099');
+  await expect(page.getByRole('article').filter({ hasText: 'Build two door walls' })).toContainText('30 Jan 2099');
   await button('New milestone').click();
   await page.getByLabel('Milestone title').fill('Trial assembly');
   await page.getByLabel('Target date').fill('2099-02-06');
@@ -49,9 +49,10 @@ test('a volunteer can review a build day, accept a vacancy and find the job and 
   await button('Preview session').click();
   await expect(page.getByText(/1 vacancy/)).toBeVisible();
   await button('Confirm session').click();
-  await expect(button('Edit session')).toBeVisible();
+  const workshop = page.getByRole('article').filter({ hasText: 'Saturday workshop' });
+  await expect(workshop.getByRole('button', { name: 'Edit session', exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByText(/1 vacancy/)).toBeVisible();
+  await expect(workshop.getByText(/1 vacancy/)).toBeVisible();
 
   await page.goto(management + 'mine');
   await page.getByLabel('View for').selectOption({ label: 'Jan' });

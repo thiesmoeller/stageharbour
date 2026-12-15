@@ -5,7 +5,7 @@ import {
 } from '../../shared/surfaceRegistry.js';
 import { ApiError, request, upload } from '../api.js';
 import { localCapabilities } from '../local/mode.js';
-import { surfaceTextureUrl, useSurfaceRegistry } from './SurfaceRegistryContext.js';
+import { SurfaceTextureImage, useSurfaceRegistry } from './SurfaceRegistryContext.js';
 
 const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp';
 
@@ -143,7 +143,7 @@ export function SurfaceRegistryPanel({ readOnly = false }: { readOnly?: boolean 
       <p className="muted">glTF&nbsp;2.0 Metallic-Roughness · PNG/JPEG/WebP · Normalmaps im OpenGL-Format (+Y).</p>
       <div className="surface-registry-list">
         {registry.surfaces.filter(surface => !surface.archived).map(surface => <article key={surface.id} className="surface-registry-item">
-          <img src={surfaceTextureUrl(registry.workspaceId, surface.definition.maps.baseColor)} alt="" />
+          <SurfaceTextureImage workspaceId={registry.workspaceId} fileId={surface.definition.maps.baseColor} />
           <div><strong>{surface.name}</strong><br />
             <span className="muted">{surface.scope === 'workspace' ? 'Arbeitsbereich' : 'Nur diese Produktion'} · {surface.definition.tileWidthMm} × {surface.definition.tileHeightMm} mm</span>
           </div>

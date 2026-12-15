@@ -1,8 +1,11 @@
 import { useMemo } from 'react';
-import type { Material } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Uint32BufferAttribute, type Material } from 'three';
 import { layoutChairGrid } from '../../shared/audienceSeating.js';
+import type { GeometryDocument } from '../../shared/parts/modelGeometry/document.js';
+import { placementOf } from '../../shared/parts/modelGeometry/placement.js';
+import { buildMannequinGeometry } from '../../shared/parts/starter/mannequinGeometry.js';
 import type { PlaceholderSolid } from '../../shared/placeholders.js';
-import { UNIT_BOX, UNIT_SPHERE } from '../stage/geometryCache.js';
+import { UNIT_BOX, geometryKey } from '../stage/geometryCache.js';
 import { placeMatrix, primitiveInstance, type StageInstance } from '../stage/instancing.js';
 import type { FlatMaterialSpec } from '../stage/surfaceMaterials.js';
 import { useElementInstances, useFlatMaterials } from './stageMaterialHooks.js';
@@ -13,10 +16,65 @@ const MATERIALS = {
   chairPad: { color: '#1d2d44' },    // Stuhlpolster (dunkelblau)
   chairLeg: { color: '#c8cdd2', roughness: 0.35, metalness: 0.65 }, // Chromrohrgestell
   person: { color: '#c4a574' }, speaker: { color: '#6a7d92' }, box: { color: '#a09070' },
-  figure: { color: '#d8c5a8' }, figureAccent: { color: '#6c8396' }, figureJoint: { color: '#9e8364' },
+  figureBody: { color: '#d8c5a8', roughness: 0.72 },
+  figureJoint: { color: '#9e8364', roughness: 0.65 },
+  figureAccentMale: { color: '#5b768f', roughness: 0.78 },
+  figureAccentFemale: { color: '#8f626e', roughness: 0.78 },
 } as const satisfies Record<string, FlatMaterialSpec>;
 
 const SOLID = { cast: true, receive: true }, CAST = { cast: true };
+
+type SeatedKind = 'male' | 'female';
+type MaterialSlot = 'figureBody' | 'figureJoint' | 'figureAccentMale' | 'figureAccentFemale';
+
+function geometryForMaterial(doc: GeometryDocument, materialKey: string): BufferGeometry {
+  const subset: GeometryDocument = { ...doc, bodies: doc.bodies.filter(body => body.material === materialKey) };
+  const place = placementOf(subset);
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(place.mesh.positions, 3));
+  geo.setIndex(new Uint32BufferAttribute(new Uint32Array(place.mesh.indices), 1));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function seatedMannequinParts(kind: SeatedKind) {
+  let cachedDoc: GeometryDocument | undefined;
+  const doc = () => (cachedDoc ??= buildMannequinGeometry({ kind, pose: 'sitting', heightMm: kind === 'male' ? 1800 : 1680 }));
+  const accentKey = kind === 'male' ? 'figur-akzent-m' : 'figur-akzent-w';
+  const accentSlot: MaterialSlot = kind === 'male' ? 'figureAccentMale' : 'figureAccentFemale';
+  return [
+    {
+      slot: 'figureBody' as MaterialSlot,
+      shape: { key: geometryKey('venue-mannequin-seated', kind, 'body'), build: () => geometryForMaterial(doc(), 'figur-koerper') },
+    },
+    {
+      slot: 'figureJoint' as MaterialSlot,
+      shape: { key: geometryKey('venue-mannequin-seated', kind, 'joint'), build: () => geometryForMaterial(doc(), 'figur-gelenk') },
+    },
+    {
+      slot: accentSlot,
+      shape: { key: geometryKey('venue-mannequin-seated', kind, 'accent'), build: () => geometryForMaterial(doc(), accentKey) },
+    },
+  ] as const;
+}
+
+const SEATED_MANNEQUINS = {
+  male: seatedMannequinParts('male'),
+  female: seatedMannequinParts('female'),
+} as const;
+
+/** Deterministic pseudo-random unit floats in [0, 1) from chair block ID and seat index. */
+function seatRandom(id: string, index: number, salt: number): number {
+  let h = 2166136261 ^ index ^ (salt * 16777619);
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  h ^= h >>> 13;
+  h = Math.imul(h, 0x5bd1e995);
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
 
 function chairInstances(item: PlaceholderSolid, materials: Record<keyof typeof MATERIALS, Material>): StageInstance[] {
   const grid = layoutChairGrid(item.size.x, item.size.z);
@@ -28,7 +86,8 @@ function chairInstances(item: PlaceholderSolid, materials: Record<keyof typeof M
   const leg = Math.max(14, Math.min(w, d) * 0.042);
   const blockBase = placeMatrix(undefined, [item.center.x, item.center.y - h / 2, item.center.z], [1, 1, 1], [0, item.rotationY, 0]);
   const parts: StageInstance[] = [];
-  for (const seat of grid.chairs) {
+  for (let seatIndex = 0; seatIndex < grid.chairs.length; seatIndex++) {
+    const seat = grid.chairs[seatIndex]!;
     const base = placeMatrix(blockBase, [seat.x, 0, seat.y]);
     parts.push(
       // Moulded blonde beech plywood L-shell (seat pan, waterfall front lip, slightly reclined backrest).
@@ -50,14 +109,15 @@ function chairInstances(item: PlaceholderSolid, materials: Record<keyof typeof M
         primitiveInstance(UNIT_BOX, placeMatrix(base, [sx * (w * 0.40), seatH - shellT * 2.2, 0], [leg, leg, d * 0.64]), materials.chairLeg, CAST)),
     );
     if (item.seatedFigure) {
-      const figure = placeMatrix(base, [0, seatH + padT, d * 0.02]);
-      const head = Math.min(w, d) * 0.14;
-      parts.push(
-        primitiveInstance(UNIT_BOX, placeMatrix(figure, [0, h * 0.24, -d * 0.08], [w * 0.46, h * 0.34, d * 0.28], [-0.08, 0, 0]), materials.figureAccent, CAST),
-        primitiveInstance(UNIT_SPHERE, placeMatrix(figure, [0, h * 0.52, -d * 0.09], [head, head * 1.15, head * 1.05]), materials.figure, CAST),
-        primitiveInstance(UNIT_BOX, placeMatrix(figure, [0, h * 0.07, d * 0.14], [w * 0.40, h * 0.13, d * 0.42]), materials.figure, CAST),
-        primitiveInstance(UNIT_BOX, placeMatrix(figure, [0, -seatH * 0.44, d * 0.34], [w * 0.34, seatH * 0.85, d * 0.18]), materials.figure, CAST),
-      );
+      const kind: SeatedKind = seatRandom(item.id, seatIndex, 1) < 0.5 ? 'male' : 'female';
+      const dx = (seatRandom(item.id, seatIndex, 2) - 0.5) * 36;
+      const dz = -90 + (seatRandom(item.id, seatIndex, 3) - 0.5) * 30;
+      const yaw = Math.PI + (seatRandom(item.id, seatIndex, 4) - 0.5) * 0.28;
+      const scaleFactor = (h / 820) * (0.95 + seatRandom(item.id, seatIndex, 5) * 0.1);
+      const figureMatrix = placeMatrix(base, [dx, 0, dz], [scaleFactor, scaleFactor, scaleFactor], [0, yaw, 0]);
+      for (const part of SEATED_MANNEQUINS[kind]) {
+        parts.push(primitiveInstance(part.shape, figureMatrix, materials[part.slot], CAST));
+      }
     }
   }
   return parts;

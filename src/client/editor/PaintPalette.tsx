@@ -11,7 +11,7 @@ import {
 import { ApiError, request, upload } from '../api.js';
 import { useLocale } from '../i18n.js';
 import { MATERIAL_LIBRARY, libraryMaterial, toLibraryRef } from '../stage/materialLibrary.js';
-import { surfaceTextureUrl, useSurfaceRegistry } from './SurfaceRegistryContext.js';
+import { SurfaceTextureImage, useSurfaceRegistry, useSurfaceTextureSrc } from './SurfaceRegistryContext.js';
 
 const TEXTURED_CATEGORIES = new Set([
   'wood', 'stone', 'brick', 'tile', 'concrete', 'metal', 'fabric', 'leather', 'roofing', 'ground', 'glass',
@@ -75,9 +75,7 @@ export function PaintPalette({
   const selectedRegistry = brush?.kind === 'registry'
     ? registry.surfaces.find(surface => surface.id === brush.surfaceId)
     : undefined;
-  const thumbUrl = selectedRegistry && registry.workspaceId
-    ? surfaceTextureUrl(registry.workspaceId, selectedRegistry.definition.maps.baseColor)
-    : undefined;
+  const thumbUrl = useSurfaceTextureSrc(registry.workspaceId, selectedRegistry?.definition.maps.baseColor);
 
   const filteredLibrary = libraryQuery.trim()
     ? libraryItems.filter(item =>
@@ -192,7 +190,7 @@ export function PaintPalette({
               scaleMm: surface.definition.tileWidthMm,
               rotationDeg: brush && 'rotationDeg' in brush ? brush.rotationDeg : 0,
             })}>
-            <img src={surfaceTextureUrl(registry.workspaceId, surface.definition.maps.baseColor)} alt="" loading="lazy" />
+            <SurfaceTextureImage workspaceId={registry.workspaceId} fileId={surface.definition.maps.baseColor} loading="lazy" />
             <span>{surface.name}</span>
           </button>;
         })}

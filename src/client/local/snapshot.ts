@@ -3,7 +3,7 @@ import { schedulePayloadSchema, type SchedulePayload } from '../../shared/schedu
 import { managementRecordSchema, type ManagementRecord } from '../../shared/management.js';
 import { validateManagement, type ManagementReferences } from '../../shared/managementRules.js';
 import { assetListSchema, type Asset } from '../../shared/assets.js';
-import { brandingSchema, roleSchema, type Branding } from '../../shared/contracts.js';
+import { brandingSchema, membersSchema, roleSchema, type Branding, type Member } from '../../shared/contracts.js';
 import { surfaceListSchema, type SurfaceRecord } from '../../shared/surfaceRegistry.js';
 import { documentDraftSchema, type DocumentDraft } from '../../shared/exportDocument.js';
 import { inventorySchema, type Inventory } from '../../shared/inventory.js';
@@ -55,6 +55,7 @@ export type LocalSnapshot = {
   surfaces: SurfaceRecord[];
   schedule?: SchedulePayload;
   management: ManagementRecord[];
+  members?: Member[];
 };
 
 const localUserSchema = z.strictObject({
@@ -114,6 +115,7 @@ export const localSnapshotSchema = z.strictObject({
   surfaces: surfaceListSchema.default([]),
   schedule: schedulePayloadSchema.optional(),
   management: z.array(managementRecordSchema),
+  members: membersSchema.optional(),
 });
 
 /** Files and stored snapshots get the catalog first, then every persisted play layout is upgraded once. */
@@ -162,10 +164,20 @@ export function parseSnapshot(data: unknown): LocalSnapshot {
   return parsed;
 }
 
+export function snapshotMembers(snapshot: LocalSnapshot): Member[] {
+  if (snapshot.members?.length) return snapshot.members;
+  return [{
+    userId: snapshot.user.id,
+    name: snapshot.user.name,
+    email: snapshot.user.email,
+    role: snapshot.workspace.role,
+  }];
+}
+
 export function localManagementReferences(snapshot: LocalSnapshot): ManagementReferences {
   const ids = (rows: {id: string}[]) => new Set(rows.map(row => row.id));
   return {
-    accounts: [{ id: snapshot.user.id, name: snapshot.user.name }],
+    accounts: snapshotMembers(snapshot).map(member => ({ id: member.userId, name: member.name })),
     calendar: ids(snapshot.schedule?.members ?? []),
     productions: ids(snapshot.productions),
     venues: ids(snapshot.venues),

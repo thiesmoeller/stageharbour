@@ -6,7 +6,8 @@ import { demoSchedule } from './scheduleSeed.js';
 import { assetListSchema, assetSchema, createAssetSchema, renameAssetSchema } from '../../shared/assets.js';
 import { meshAssetDependencies } from '../../shared/parts/assetDependencies.js';
 import { validateGlbBytes } from '../../shared/glbBytes.js';
-import { importCatalogSurfaceSchema, surfaceRecordSchema } from '../../shared/surfaceRegistry.js';
+import { createSurfaceSchema, importCatalogSurfaceSchema, surfaceRecordSchema } from '../../shared/surfaceRegistry.js';
+import { invitationSchema, roleSchema } from '../../shared/contracts.js';
 import { importPolyHavenModelSchema, modelCatalogSchema } from '../../shared/polyHaven.js';
 import { ApiError, type ApiTransport } from '../api.js';
 import { getLocalBlob, putLocalBlob } from './blobs.js';
@@ -59,7 +60,7 @@ import { boundsFromOutline } from '../../shared/venue.js';
 import { z } from 'zod';
 import { createPartsHandler, stockPart, type PartsHandlerOptions } from './partsTransport.js';
 import { match, pathOnly, queryOf } from './route.js';
-import { localManagementReferences, type LocalScene, type LocalSnapshot, type LocalVenueVersion } from './snapshot.js';
+import { localManagementReferences, snapshotMembers, type LocalScene, type LocalSnapshot, type LocalVenueVersion } from './snapshot.js';
 import type { LocalStore } from './store.js';
 
 function fail(status: number, message: string): never {
@@ -320,8 +321,88 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
           draft.management = plan.records;
         });
       }
-      const { id, name } = snapshot.user;
-      return managementView(snapshot.management, { userId: id, role: snapshot.workspace.role }, [{ id, name }]);
+      const { id } = snapshot.user;
+      const accounts = snapshotMembers(snapshot).map(member => ({ id: member.userId, name: member.name }));
+      return managementView(snapshot.management, { userId: id, role: snapshot.workspace.role }, accounts);
+    }
+    params = match(path, '/api/workspaces/:workspaceId/members');
+    if (params && method === 'GET') {
+      const snapshot = store.getSnapshot();
+      requireWorkspace(snapshot, params.workspaceId!);
+      return snapshotMembers(snapshot);
+    }
+    params = match(path, '/api/workspaces/:workspaceId/invitations');
+    if (params && method === 'POST') {
+      const workspaceId = params.workspaceId!;
+      const invite = invitationSchema.parse(body);
+      const email = invite.email.trim().toLowerCase();
+      await store.mutate(draft => {
+        requireWorkspace(draft, workspaceId);
+        const members = [...snapshotMembers(draft)];
+        if (members.some(member => member.email.toLowerCase() === email)) {
+          fail(409, 'Diese Person gehört bereits zum Arbeitsbereich.');
+        }
+        members.push({ userId: `local-${crypto.randomUUID()}`, name: invite.name.trim(), email, role: invite.role });
+        draft.members = members;
+      });
+      return { email, name: invite.name.trim(), role: invite.role };
+    }
+    params = match(path, '/api/workspaces/:workspaceId/members/:userId');
+    if (params && method === 'PATCH') {
+      const workspaceId = params.workspaceId!;
+      const userId = params.userId!;
+      const { role } = z.object({ role: roleSchema }).parse(body);
+      const saved = await store.mutate(draft => {
+        requireWorkspace(draft, workspaceId);
+        const members = [...snapshotMembers(draft)];
+        const index = members.findIndex(member => member.userId === userId);
+        if (index < 0) fail(404, 'Mitglied nicht gefunden.');
+        const current = members[index]!;
+        if (current.role === 'administrator' && role !== 'administrator'
+          && members.filter(member => member.role === 'administrator').length <= 1) {
+          fail(409, 'Die letzte Administration kann nicht herabgestuft werden.');
+        }
+        members[index] = { ...current, role };
+        draft.members = members;
+        if (userId === draft.user.id) draft.workspace.role = role;
+      });
+      return snapshotMembers(saved).find(member => member.userId === userId);
+    }
+    if (params && method === 'DELETE') {
+      const workspaceId = params.workspaceId!;
+      const userId = params.userId!;
+      await store.mutate(draft => {
+        requireWorkspace(draft, workspaceId);
+        const members = [...snapshotMembers(draft)];
+        const target = members.find(member => member.userId === userId);
+        if (!target) fail(404, 'Mitglied nicht gefunden.');
+        if (target.role === 'administrator'
+          && members.filter(member => member.role === 'administrator').length <= 1) {
+          fail(409, 'Die letzte Administration kann nicht entfernt werden.');
+        }
+        draft.members = members.filter(member => member.userId !== userId);
+        draft.management = draft.management.filter(row => !(row.kind === 'grant' && row.userId === userId));
+      });
+      return { ok: true };
+    }
+    params = match(path, '/api/workspaces/:workspaceId/branding');
+    if (params && method === 'PUT') {
+      const workspaceId = params.workspaceId!;
+      const input = z.object({
+        productName: z.string().trim().min(1).max(80),
+        tagline: z.string().trim().max(120),
+        footerText: z.string().trim().max(200),
+      }).parse(body);
+      const saved = await store.mutate(draft => {
+        requireWorkspace(draft, workspaceId);
+        draft.branding = { ...draft.branding, ...input };
+      });
+      return saved.branding;
+    }
+    params = match(path, '/api/workspaces/:workspaceId/audit');
+    if (params && method === 'GET') {
+      requireWorkspace(store.getSnapshot(), params.workspaceId!);
+      return [];
     }
     params = match(path, '/api/workspaces/:workspaceId/schedule');
     if (params && method === 'GET') {
@@ -1215,6 +1296,25 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
       requireWorkspace(snapshot, params.workspaceId!);
       return snapshot.surfaces.filter(item => !item.archived);
     }
+    if (params && method === 'POST') {
+      const workspaceId = params.workspaceId!;
+      const input = createSurfaceSchema.parse(body);
+      const record = surfaceRecordSchema.parse({
+        id: crypto.randomUUID(),
+        workspaceId,
+        productionId: input.scope === 'production' ? (input.productionId ?? null) : null,
+        scope: input.scope,
+        name: input.name,
+        description: input.description,
+        archived: false,
+        definition: input.definition,
+      });
+      await store.mutate(draft => {
+        requireWorkspace(draft, workspaceId);
+        draft.surfaces.push(record);
+      });
+      return record;
+    }
 
     params = match(path, '/api/workspaces/:workspaceId/productions/:productionId');
     if (params && method === 'PATCH') {
@@ -1260,6 +1360,15 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
     },
     async upload(path, file) {
       await store.refresh?.();
+      const surfaceFile = match(pathOnly(path), '/api/workspaces/:workspaceId/surfaces/files');
+      if (surfaceFile) {
+        requireWorkspace(store.getSnapshot(), surfaceFile.workspaceId!);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!bytes.length || bytes.length > 10 * 1024 * 1024) fail(400, 'Ungültige Bilddatei.');
+        const fileId = crypto.randomUUID();
+        await putLocalBlob(`${surfaceFile.workspaceId}/surface/${fileId}`, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        return { fileId };
+      }
       const params = match(pathOnly(path), '/api/workspaces/:workspaceId/assets/files');
       if (!params) fail(501, 'Uploads sind im lokalen Demo-Modus nicht verfügbar.');
       requireWorkspace(store.getSnapshot(), params.workspaceId!);
@@ -1286,7 +1395,13 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
         requireWorkspace(store.getSnapshot(), texture.workspaceId!);
         const bytes = await getLocalBlob(`${texture.workspaceId}/surface/${texture.fileId}`);
         if (!bytes) fail(404, 'Textur nicht verfügbar.');
-        return new Blob([bytes], { type: 'image/jpeg' });
+        const head = new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength));
+        const mime = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47
+          ? 'image/png'
+          : head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46
+            ? 'image/webp'
+            : 'image/jpeg';
+        return new Blob([bytes], { type: mime });
       }
       const pdf = match(pathOnly(path), '/api/workspaces/:workspaceId/productions/:productionId/construction-pdf');
       if (pdf) {

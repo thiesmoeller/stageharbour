@@ -2,6 +2,7 @@ import { DEFAULT_BRANDING } from '../../shared/contracts.js';
 import { EMPTY_BALLAST_STOCK } from '../../shared/ballast.js';
 import { groupWallType } from '../../shared/inventory.js';
 import { STARTER_PART_IDS } from '../../shared/parts/starter/index.js';
+import { addDaysIso } from '../../shared/schedule.js';
 import { emptyCatalog, ensureStarterCatalog } from './catalog.js';
 import { SNAPSHOT_SCHEMA_VERSION, type LocalSnapshot } from './snapshot.js';
 
@@ -20,6 +21,13 @@ export const LOCAL_SEED_IDS = {
   openingDoor: 'a8000000-0000-4000-8000-000000000001',
   panelPlain: 'a9000000-0000-4000-8000-000000000001',
   panelDoor: 'a9000000-0000-4000-8000-000000000002',
+  personDemo: 'aa000000-0000-4000-8000-000000000001',
+  personTech: 'aa000000-0000-4000-8000-000000000002',
+  grantDemo: 'aa000000-0000-4000-8000-000000000011',
+  grantTech: 'aa000000-0000-4000-8000-000000000012',
+  taskWalls: 'aa000000-0000-4000-8000-000000000021',
+  taskLight: 'aa000000-0000-4000-8000-000000000022',
+  sessionBuild: 'aa000000-0000-4000-8000-000000000031',
 } as const;
 
 export function createSeedSnapshot(): LocalSnapshot {
@@ -31,6 +39,10 @@ export function createSeedSnapshot(): LocalSnapshot {
     depth: 6000,
   };
   const now = new Date();
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(now);
+  const buildDay = addDaysIso(today, 4);
+  const wallsDue = addDaysIso(today, 5);
+  const lightDue = addDaysIso(today, 10);
   return {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
     savedAt: now.toISOString(),
@@ -98,6 +110,43 @@ export function createSeedSnapshot(): LocalSnapshot {
     catalog: ensureStarterCatalog(emptyCatalog(), now),
     assets: [],
     surfaces: [],
-    management: [],
+    members: [
+      { userId: 'local-user', name: 'Demo-Nutzer', email: 'demo@local.test', role: 'administrator' },
+      { userId: 'local-editor', name: 'Alex Technik', email: 'alex@local.test', role: 'editor' },
+      { userId: 'local-viewer', name: 'Sam Bühne', email: 'sam@local.test', role: 'viewer' },
+    ],
+    management: [
+      { id: LOCAL_SEED_IDS.personDemo, revision: 1, kind: 'person', name: 'Demo-Nutzer', skills: ['Bühnenbau', 'Technik'] },
+      { id: LOCAL_SEED_IDS.personTech, revision: 1, kind: 'person', name: 'Alex Technik', skills: ['Licht', 'Ton'] },
+      { id: LOCAL_SEED_IDS.grantDemo, revision: 1, kind: 'grant', userId: 'local-user', personId: LOCAL_SEED_IDS.personDemo, participate: true, coordinate: true },
+      { id: LOCAL_SEED_IDS.grantTech, revision: 1, kind: 'grant', userId: 'local-editor', personId: LOCAL_SEED_IDS.personTech, participate: true, coordinate: false },
+      {
+        id: LOCAL_SEED_IDS.taskWalls, revision: 1, kind: 'task', productionId: LOCAL_SEED_IDS.production,
+        title: 'Bühnenwände für Probeaufbau prüfen', department: 'construction', state: 'open',
+        ownerId: LOCAL_SEED_IDS.personDemo, contributors: [], effortHours: 3, due: wallsDue,
+        requires: [], notes: 'Verbindungsbeschläge und Stützdreiecke vor dem Bautag kontrollieren.',
+        criteria: 'Alle drei Wandelemente stehen standsicher im Grundriss.', waitingReason: '', fixed: false,
+        documents: [],
+      },
+      {
+        id: LOCAL_SEED_IDS.taskLight, revision: 1, kind: 'task', productionId: LOCAL_SEED_IDS.production,
+        title: 'Lichtplan mit Technik abstimmen', department: 'technical', state: 'active',
+        ownerId: LOCAL_SEED_IDS.personDemo, contributors: [LOCAL_SEED_IDS.personTech], effortHours: 2, due: lightDue,
+        requires: [], notes: 'Scheinwerferpositionen an der vorderen Traverse abgleichen.',
+        criteria: 'Lichtstimmung für Szene 1 bestätigt.', waitingReason: '', fixed: false,
+        documents: [],
+      },
+      {
+        id: LOCAL_SEED_IDS.sessionBuild, revision: 1, kind: 'session', productionId: LOCAL_SEED_IDS.production,
+        title: 'Bautag · Bühnenwände', type: 'workshop', allDay: false,
+        start: `${buildDay}T10:00:00`, end: `${buildDay}T15:00:00`,
+        location: 'Werkstatt / Beispielsaal', resourceIds: [], taskIds: [LOCAL_SEED_IDS.taskWalls],
+        skills: ['Bühnenbau'], headcount: 3, notes: 'Akkuschrauber und Arbeitshandschuhe mitbringen.',
+        invitations: [
+          { personId: LOCAL_SEED_IDS.personDemo, reply: 'invited' },
+          { personId: LOCAL_SEED_IDS.personTech, reply: 'confirmed' },
+        ],
+      },
+    ],
   };
 }
