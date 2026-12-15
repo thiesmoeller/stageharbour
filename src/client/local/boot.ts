@@ -1,3 +1,7 @@
+import { replaceWorkspaceSchedule, syncProductionBookingsToSchedule } from '../schedule/scheduleStore.js';
+import { demoProductionPlan } from '../productionPlanning/sample.js';
+import { demoSchedule } from './scheduleSeed.js';
+import { LOCAL_SEED_IDS } from './seed.js';
 import { setApiTransport, type ApiTransport } from '../api.js';
 import { isLocalMode } from './mode.js';
 import { openLocalStore, type LocalStore } from './store.js';
@@ -12,10 +16,15 @@ export function installLocalModeWhenReady(transport: ApiTransport): void {
 let localStore: LocalStore | undefined;
 let localModeReady: Promise<void> = Promise.resolve();
 
-if (isLocalMode()) {
+// Keep demo fixtures and planning budgets out of the hosted bundle.
+if (import.meta.env?.VITE_LOCAL_MODE === '1' || import.meta.env?.VITE_LOCAL_MODE === 'true') {
   localModeReady = (async () => {
     const store = await openLocalStore();
     localStore = store;
+    const snapshot = store.getSnapshot();
+    replaceWorkspaceSchedule(snapshot.schedule ?? demoSchedule());
+    const production = snapshot.productions.find(item => item.id === LOCAL_SEED_IDS.production);
+    if (production) syncProductionBookingsToSchedule(production.id, demoProductionPlan(production.id, production.name));
     installLocalModeWhenReady(createLocalTransport(store));
   })();
 }

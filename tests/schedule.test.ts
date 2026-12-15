@@ -129,3 +129,26 @@ test('exportScheduleIcs excludes private nicht_da events by default and emits va
   assert.match(ics, /DTSTART;VALUE=DATE:20270219/);
   assert.match(ics, /END:VCALENDAR/);
 });
+
+test('holiday import handles multi-day breaks, unfolded names and skips duplicate, invalid, timed and repeating dates', async () => {
+  const { importHolidayIcs } = await import('../src/client/schedule/holidayImport.js');
+  const date = 'DTSTART;VALUE=DATE:20270220';
+  const event = (fields: string) => 'BEGIN:VEVENT\r\nSUMMARY:Winter\\, school\r\n  break\r\n' + fields + '\r\nEND:VEVENT';
+  const file = ['BEGIN:VCALENDAR', 'VERSION:2.0',
+    event(date + '\r\nDTEND;VALUE=DATE:20270224'),
+    event(date + '\r\nDURATION:P4D'),
+    event('DTSTART;VALUE=DATE:20270401'),
+    event('DTSTART;VALUE=DATE:20270230'),
+    event('DTSTART:20270220T100000Z'),
+    event(date + '\r\nRRULE:FREQ=YEARLY'),
+    event(date + '\r\nSTATUS:CANCELLED'),
+    event(date + '\r\nDTEND;VALUE=DATE:20270219'),
+    'END:VCALENDAR'].join('\r\n');
+  const { holidays, skipped } = importHolidayIcs(file, 'school');
+  assert.equal(skipped, 6);
+  assert.deepEqual(holidays.map(({ name, start, end, kind }) => ({ name, start, end, kind })), [
+    { name: 'Winter, school break', start: '2027-02-20', end: '2027-02-24', kind: 'school' },
+    { name: 'Winter, school break', start: '2027-04-01', end: '2027-04-02', kind: 'school' },
+  ]);
+  assert.throws(() => importHolidayIcs('not a calendar', 'public'));
+});

@@ -158,3 +158,22 @@ test('a concurrent scene save is checked against the revision inside the storage
   ), { status: 409 });
   assert.deepEqual(store.getSnapshot().scenes[0]!.layout, newer);
 });
+
+test('schedule edits survive file roundtrip and stale tabs cannot overwrite an import', async () => {
+  const store = memoryStore();
+  const client = createLocalTransport(store);
+  const path = `/api/workspaces/${LOCAL_SEED_IDS.workspace}/schedule`;
+  const initial = await client.request(path) as import('../src/shared/schedule.js').SchedulePayload;
+  const holidayCalendars = [{ name: 'Region.ics', holidays: [
+    { id: 'regional', name: 'Local festival', kind: 'public', start: '2027-02-20', end: '2027-02-21' },
+  ] }];
+  const events = [...initial.events, {
+    id: 'new', title: 'Rehearsal', eventType: 'probentermin', allDay: true, start: '2027-02-20', end: '2027-02-21',
+  }];
+  await client.request(path, { ...initial, events, holidayCalendars }, 'PUT');
+  await assert.rejects(client.request(path, initial, 'PUT'), { status: 409 });
+  const restored = memoryStore(JSON.parse(JSON.stringify(serializeSnapshot(store.getSnapshot()))));
+  assert.deepEqual(await createLocalTransport(restored).request(path), {
+    ...initial, version: 1, events, holidayCalendars,
+  });
+});

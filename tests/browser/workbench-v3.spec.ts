@@ -1206,3 +1206,88 @@ test('team schedule syncs production bookings and flags member unavailability co
   await expect(page.locator('.production-plan-schedule-list')).toContainText('Generalprobe mit Licht & Ton');
   await expect(page.locator('.production-plan-schedule-list')).toContainText('Aufbau Bühne & Transporter 3,5t');
 });
+
+test('team schedule survives incomplete dates, reload and absence correction', async ({ page }) => {
+  await page.goto(localUrl + '#/next/schedule');
+  const submit = page.getByRole('button', { name: 'In Kalender eintragen' });
+  await expect(submit).toBeEnabled();
+  await page.getByLabel('Von', { exact: true }).fill('');
+  await page.getByLabel('Bis (einschl.)').fill('');
+  await expect(submit).toBeDisabled();
+  await page.getByLabel('Von', { exact: true }).fill('2027-02-20');
+  await page.getByLabel('Bis (einschl.)').fill('2027-02-20');
+  await page.getByLabel('Termintyp').selectOption('nicht_da');
+  await page.getByLabel('Mitglied').selectOption('dani');
+  await page.getByLabel('Titel', { exact: true }).fill('Korrekturtest');
+  await submit.click();
+  const timeline = page.locator('.schedule-timeline');
+  await expect(timeline).toContainText('1 nicht da: Dani');
+  await page.reload();
+  await expect(timeline).toContainText('1 nicht da: Dani');
+  await page.locator('summary', { hasText: 'Abwesenheiten' }).click();
+  await page.locator('.schedule-timeline-row', { hasText: 'Korrekturtest' }).getByRole('button').click();
+  await expect(timeline).not.toContainText('1 nicht da: Dani');
+  await page.reload();
+  await expect(timeline).toContainText('Februar · Saal A');
+  await expect(timeline).not.toContainText('1 nicht da: Dani');
+});
+
+test('regional holiday calendars persist in planning, can be replaced and stay out of team exports', async ({ page }) => {
+  await page.goto(localUrl + '#/next/schedule');
+  const panel = page.locator('.holiday-calendars');
+  const open = () => panel.locator('summary').click();
+  const upload = async (label: string) => {
+    await panel.getByLabel('Kalenderart').selectOption('school');
+    await panel.locator('input').setInputFiles({
+      name: 'Schulferien.ics', mimeType: 'text/calendar',
+      buffer: Buffer.from(['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'SUMMARY:' + label,
+        'DTSTART;VALUE=DATE:20270219', 'DTEND;VALUE=DATE:20270221', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')),
+    });
+  };
+  await open();
+  await upload('Regionale Winterferien');
+  await panel.getByRole('button', { name: 'Kalender hinzufügen' }).click();
+  await expect(page.locator('.schedule-grid .schedule-holiday-pill')).toHaveCount(2);
+  await expect(page.locator('.schedule-form')).toContainText('Regionale Winterferien');
+  await page.goto(localUrl + '#' + v3);
+  await page.getByRole('link', { name: 'Produktionsplanung' }).click();
+  await page.reload();
+  await page.getByRole('tab', { name: /Termine/ }).click();
+  await expect(page.locator('.production-plan-schedule-list')).toContainText('Regionale Winterferien');
+  await page.goto(localUrl + '#/next/schedule');
+  await open();
+  await upload('Winterpause');
+  await panel.getByRole('button', { name: 'Kalender ersetzen' }).click();
+  await expect(page.locator('.schedule-form')).toContainText('Winterpause');
+  await expect(page.locator('.schedule-form')).not.toContainText('Regionale Winterferien');
+  const exportFile = page.waitForEvent('download');
+  await page.getByRole('button', { name: '.ics Kalender exportieren' }).click();
+  const text = await readFile(await (await exportFile).path(), 'utf8');
+  expect(text).toContain('Februar · Saal A');
+  expect(text).not.toContain('Winterpause');
+  await panel.getByRole('button', { name: 'Kalender entfernen' }).click();
+  await expect(page.locator('.schedule-grid .schedule-holiday-pill')).toHaveCount(0);
+});
+
+test('booking changes and calendar IDs stay consistent across planning visits', async ({ page }) => {
+  async function visitPlan() {
+    await page.goto(localUrl + '#' + v3);
+    await page.getByRole('link', { name: 'Produktionsplanung' }).click();
+    const card = page.locator('.production-plan-venue-card', { hasText: 'Februar · Saal A' });
+    await card.getByRole('button', { name: 'Bearbeiten' }).click();
+    return card.locator('input[type=date]').first();
+  }
+  async function exportDates() {
+    await page.goto(localUrl + '#/next/schedule');
+    const file = page.waitForEvent('download');
+    await page.getByRole('button', { name: '.ics Kalender exportieren' }).click();
+    const ics = await readFile(await (await file).path(), 'utf8');
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270226');
+    return ics.match(/^UID:booking-.*$/gm);
+  }
+  await (await visitPlan()).fill('2027-02-26');
+  const ids = await exportDates();
+  expect(ids).toHaveLength(3);
+  await expect(await visitPlan()).toHaveValue('2027-02-26');
+  expect(await exportDates()).toEqual(ids);
+});

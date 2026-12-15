@@ -41,7 +41,7 @@ after(async () => {
 test('schedule GET/PUT persists members and events with optimistic concurrency', async () => {
   const initial = await app.inject({ url: `${base}/schedule`, headers: adminHeaders });
   assert.equal(initial.statusCode, 200, initial.body);
-  assert.deepEqual(initial.json(), { version: 0, members: [], events: [] });
+  assert.deepEqual(initial.json(), { version: 0, members: [], events: [], holidayCalendars: [] });
 
   const member = { id: 'm-anna', name: 'Anna', color: '#2563eb', role: 'Technik' };
   const rehearsal = {
@@ -64,11 +64,14 @@ test('schedule GET/PUT persists members and events with optimistic concurrency',
     personId: member.id,
   };
 
+  const holidayCalendars = [{ name: 'Local.ics', holidays: Array.from({ length: 180 }, (_, i) => ({
+    id: `day-${i}`, name: `Regional festival ${i}`, kind: 'public', start: '2026-10-12', end: '2026-10-13',
+  })) }];
   const firstSave = await app.inject({
     method: 'PUT',
     url: `${base}/schedule`,
     headers: adminHeaders,
-    payload: { version: 0, members: [member], events: [rehearsal, unavailable] },
+    payload: { version: 0, members: [member], events: [rehearsal, unavailable], holidayCalendars },
   });
   assert.equal(firstSave.statusCode, 200, firstSave.body);
   assert.equal(firstSave.json().version, 1);
@@ -76,6 +79,7 @@ test('schedule GET/PUT persists members and events with optimistic concurrency',
   const reloaded = await app.inject({ url: `${base}/schedule`, headers: adminHeaders });
   assert.equal(reloaded.statusCode, 200, reloaded.body);
   assert.equal(reloaded.json().version, 1);
+  assert.deepEqual(reloaded.json().holidayCalendars, holidayCalendars);
   assert.equal(reloaded.json().members.length, 1);
   assert.equal(reloaded.json().events.length, 2);
 
@@ -105,6 +109,7 @@ test('schedule GET/PUT persists members and events with optimistic concurrency',
   });
   assert.equal(secondSave.statusCode, 200, secondSave.body);
   assert.equal(secondSave.json().version, 2);
+  assert.deepEqual(secondSave.json().holidayCalendars, holidayCalendars);
 });
 
 test('calendar subscription feeds serve RFC 5545 ICS without auth and stop working after revoke', async () => {
@@ -148,7 +153,7 @@ test('calendar subscription feeds serve RFC 5545 ICS without auth and stop worki
   assert.match(defaultIcs.body, /BEGIN:VCALENDAR/);
   assert.match(defaultIcs.body, /Generalprobe/);
   assert.match(defaultIcs.body, /Aufbau Hauptbühne/);
-  assert.doesNotMatch(defaultIcs.body, /Urlaub/);
+  assert.doesNotMatch(defaultIcs.body, /Urlaub|Regional festival/);
 
   // Unauthenticated full feed includes nicht_da
   const fullIcs = await app.inject({ url: fullFeed.feedPath });

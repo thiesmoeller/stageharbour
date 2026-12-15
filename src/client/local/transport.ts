@@ -1,3 +1,5 @@
+import { schedulePayloadSchema } from '../../shared/schedule.js';
+import { demoSchedule } from './scheduleSeed.js';
 import { assetListSchema, assetSchema, createAssetSchema, renameAssetSchema } from '../../shared/assets.js';
 import { meshAssetDependencies } from '../../shared/parts/assetDependencies.js';
 import { validateGlbBytes } from '../../shared/glbBytes.js';
@@ -286,7 +288,24 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
     const parts = await handleParts({ path, method, query: queryOf(pathRaw), body });
     if (parts) return parts.value;
 
-    let params = match(path, '/api/workspaces/:workspaceId/scenes');
+    let params = match(path, '/api/workspaces/:workspaceId/schedule');
+    if (params && method === 'GET') {
+      const snapshot = store.getSnapshot();
+      requireWorkspace(snapshot, params.workspaceId!);
+      return snapshot.schedule ?? demoSchedule();
+    }
+    if (params && method === 'PUT') {
+      const workspaceId = params.workspaceId!;
+      const input = schedulePayloadSchema.parse(body);
+      const saved = await store.mutate(draft => {
+        requireWorkspace(draft, workspaceId);
+        if ((draft.schedule?.version ?? 0) !== input.version) fail(409, 'Bitte den Kalender neu laden.');
+        draft.schedule = { ...input, version: input.version + 1,
+          holidayCalendars: input.holidayCalendars ?? draft.schedule?.holidayCalendars ?? [] };
+      });
+      return saved.schedule;
+    }
+    params = match(path, '/api/workspaces/:workspaceId/scenes');
     if (params && method === 'GET') {
       const snapshot = store.getSnapshot();
       requireWorkspace(snapshot, params.workspaceId!);

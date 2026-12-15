@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { schedulePayloadSchema, type SchedulePayload } from '../../shared/schedule.js';
 import { assetListSchema, type Asset } from '../../shared/assets.js';
 import { brandingSchema, roleSchema, type Branding } from '../../shared/contracts.js';
 import { surfaceListSchema, type SurfaceRecord } from '../../shared/surfaceRegistry.js';
@@ -50,6 +51,7 @@ export type LocalSnapshot = {
   catalog: LocalCatalog;
   assets: Asset[];
   surfaces: SurfaceRecord[];
+  schedule?: SchedulePayload;
 };
 
 const localUserSchema = z.strictObject({
@@ -107,6 +109,7 @@ export const localSnapshotSchema = z.strictObject({
   catalog: localCatalogSchema,
   assets: assetListSchema.default([]),
   surfaces: surfaceListSchema.default([]),
+  schedule: schedulePayloadSchema.optional(),
 });
 
 /** Files and stored snapshots get the catalog first, then every persisted play layout is upgraded once. */

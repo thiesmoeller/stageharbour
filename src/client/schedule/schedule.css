@@ -273,3 +273,13 @@
   background: #e8eef0;
   color: #42575c;
 }
+
+.holiday-calendars summary { font-weight: 600; cursor: pointer; }
+.holiday-calendars > :not(summary) { margin: .75rem 0 0; overflow-wrap: anywhere; }
+.holiday-calendars select { width: auto; font-size: .9rem; }
+.schedule-header .muted, .schedule-header label, .schedule-form label { margin: 0; }
+.schedule-header .muted, .holiday-calendars .muted { color: #526661; font-size: .85rem; }
+.schedule-form-row > label { min-width: 0; }
+.schedule-form input[type="date"] { min-width: 0; }
+.schedule-day > span { max-width: 100%; }
+.schedule-month-nav { flex-wrap: wrap; }

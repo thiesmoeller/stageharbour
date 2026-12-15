@@ -1,3 +1,4 @@
+import { LOCAL_SEED_IDS } from '../local/seed.js';
 import { blankTerms, emptyProductionPlan, type ProductionPlan } from '../../shared/productionPlanning.js';
 
 export function samplePlan(name: string): ProductionPlan {
@@ -19,14 +20,31 @@ export function samplePlan(name: string): ProductionPlan {
       { id: crypto.randomUUID(), name: 'Saal B · Mindestgage', terms: host },
     ],
     bookings: [
-      { id: crypto.randomUUID(), label: 'Februar · Saal A', venueName: 'Saal A', status: 'confirmed', terms: { ...terms },
+      { id: 'ab000000-0000-4000-8000-000000000001', label: 'Februar · Saal A', venueName: 'Saal A', status: 'confirmed', terms: { ...terms },
         performances: [performance('2027-02-20', 65), performance('2027-02-20', 75)],
         transport: [{ id: crypto.randomUUID(), vehicle: 'Transporter 3,5t', count: 1, days: 2, dailyRateCents: 6000, fuelAndExtraCents: 2500 }],
         costs: [] },
-      { id: crypto.randomUUID(), label: 'Juni · Saal B', venueName: 'Saal B', status: 'option', terms: { ...host },
+      { id: 'ab000000-0000-4000-8000-000000000002', label: 'Juni · Saal B', venueName: 'Saal B', status: 'option', terms: { ...host },
         performances: [performance('2027-06-05', 80)],
         transport: [{ id: crypto.randomUUID(), vehicle: 'Transporter 3,5t', count: 1, days: 1, dailyRateCents: 6000, fuelAndExtraCents: 2500 }],
         costs: [] },
     ],
   };
+}
+
+// Keep fictional budgets in this tab only. Calendar exports need the same booking
+// identity before the first visit to planning and on subsequent visits.
+const demoPlans = new Map<string, ProductionPlan>();
+
+export function demoProductionPlan(productionId: string, name: string): ProductionPlan {
+  let plan = demoPlans.get(productionId);
+  if (!plan) {
+    plan = productionId === LOCAL_SEED_IDS.production ? samplePlan(name) : emptyProductionPlan(name);
+    demoPlans.set(productionId, plan);
+  }
+  return { ...plan, name };
+}
+
+export function updateDemoPlan(productionId: string, plan: ProductionPlan): void {
+  demoPlans.set(productionId, plan);
 }

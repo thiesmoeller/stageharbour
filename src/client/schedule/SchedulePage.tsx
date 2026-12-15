@@ -1,62 +1,70 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   addDaysIso, exportScheduleIcs, findAvailabilityConflicts, findHolidayOverlaps,
-  HAMBURG_HOLIDAYS, importTerminPlanerJson, scheduleEventSchema,
+  importTerminPlanerJson, isValidIsoDate, scheduleEventSchema, type HolidayCalendar, type SchedulePayload,
   type ScheduleEvent, type ScheduleEventType, type ScheduleMember,
 } from '../../shared/schedule.js';
 import { ApiError, request } from '../api.js';
+import { useLocale } from '../i18n.js';
+import { localCapabilities } from '../local/mode.js';
+import { HolidayCalendars } from './HolidayCalendars.js';
+import { getLocalStore } from '../local/boot.js';
+import { replaceWorkspaceSchedule, useWorkspaceSchedule } from './scheduleStore.js';
+import './schedule.css';
 
 async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
   return await request(path, body, method) as T;
 }
-import { useLocale } from '../i18n.js';
-import { localCapabilities } from '../local/mode.js';
-import { DEMO_PRODUCTION_ID, replaceWorkspaceSchedule, useWorkspaceSchedule } from './scheduleStore.js';
-import './schedule.css';
 
 type FilterMode = 'all' | 'shows' | 'rehearsals' | 'unavailable';
 type FeedSummary = { id: string; label: string; includeUnavailable: boolean; createdAt: string };
 
 export default function SchedulePage({ workspaceId, canEdit = true }: {
-  workspaceId?: string;
+  workspaceId: string;
   canEdit?: boolean;
 }) {
   const { t, locale } = useLocale();
-  const { members, manualEvents, events, addEvent, removeEvent, mergeImported } = useWorkspaceSchedule();
-  const hosted = !localCapabilities.local && !!workspaceId;
+  const { members, manualEvents, events, holidays } = useWorkspaceSchedule();
+  const hosted = !localCapabilities.local;
+  const [productions] = useState(() => hosted ? [] : getLocalStore().getSnapshot().productions);
+  const [productionId, setProductionId] = useState(productions.length === 1 ? productions[0]!.id : '');
 
-  const [serverVersion, setServerVersion] = useState(0);
+  const [version, setVersion] = useState<number>();
+  const [calendars, setCalendars] = useState<HolidayCalendar[]>([]);
   const [saving, setSaving] = useState(false);
   const [conflicted, setConflicted] = useState(false);
   const [feeds, setFeeds] = useState<FeedSummary[]>([]);
   const [feedLabel, setFeedLabel] = useState('');
   const [newFeedUrl, setNewFeedUrl] = useState('');
 
-  const [month, setMonth] = useState({ year: 2027, month: 1 }); // Feb 2027 (0-indexed) where sample bookings live
-  const [selectedDay, setSelectedDay] = useState('2027-02-20');
+  const [today] = useState(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()));
+  const [selectedDay, setSelectedDay] = useState(hosted ? today : '2027-02-20');
+  const [month, setMonth] = useState(() => ({ year: Number(selectedDay.slice(0, 4)), month: Number(selectedDay.slice(5, 7)) - 1 }));
   const [filter, setFilter] = useState<FilterMode>('all');
 
   // Quick-add form state
   const [eventType, setEventType] = useState<ScheduleEventType>('probentermin');
-  const [personId, setPersonId] = useState(members[0]?.id ?? '');
+  const [selectedPerson, setSelectedPerson] = useState('');
+  const personId = members.some(m => m.id === selectedPerson) ? selectedPerson : members[0]?.id ?? '';
   const [title, setTitle] = useState('');
-  const [startDate, setStartDate] = useState('2027-02-20');
-  const [endDateInclusive, setEndDateInclusive] = useState('2027-02-20');
+  const [startDate, setStartDate] = useState(selectedDay);
+  const [endDateInclusive, setEndDateInclusive] = useState(selectedDay);
   const [location, setLocation] = useState('');
   const [comment, setComment] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
-  const loadHosted = useCallback(async () => {
-    if (!hosted || !workspaceId) return;
+  const loadSchedule = useCallback(async () => {
+    setError('');
     try {
-      const data = await api<{ version: number; members: ScheduleMember[]; events: ScheduleEvent[] }>(
+      const data = await api<SchedulePayload>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/schedule`,
       );
-      setServerVersion(data.version);
+      setVersion(data.version);
+      setCalendars(data.holidayCalendars ?? []);
       setConflicted(false);
-      replaceWorkspaceSchedule(data.members, data.events);
-      if (canEdit) {
+      replaceWorkspaceSchedule(data);
+      if (hosted && canEdit) {
         const feedData = await api<{ feeds: FeedSummary[] }>(
           `/api/workspaces/${encodeURIComponent(workspaceId)}/schedule/feeds`,
         );
@@ -68,21 +76,24 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
   }, [hosted, workspaceId, canEdit, t]);
 
   useEffect(() => {
-    void loadHosted();
-  }, [loadHosted]);
+    void loadSchedule();
+  }, [loadSchedule]);
 
-  async function persistHosted(nextMembers: ScheduleMember[], nextManualEvents: ScheduleEvent[]) {
-    if (!hosted || !workspaceId) return true;
+  async function persist(nextMembers: ScheduleMember[], nextManualEvents: ScheduleEvent[], holidayCalendars = calendars) {
+    if (!canEdit || version === undefined || saving || conflicted) return false;
+    setError('');
+    setNotice('');
     setSaving(true);
     try {
-      const saved = await api<{ version: number; members: ScheduleMember[]; events: ScheduleEvent[] }>(
+      const saved = await api<SchedulePayload>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/schedule`,
-        { version: serverVersion, members: nextMembers, events: nextManualEvents },
+        { version, members: nextMembers, events: nextManualEvents, holidayCalendars },
         'PUT',
       );
-      setServerVersion(saved.version);
+      setVersion(saved.version);
+      setCalendars(saved.holidayCalendars ?? []);
       setConflicted(false);
-      replaceWorkspaceSchedule(saved.members, saved.events);
+      replaceWorkspaceSchedule(saved);
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -125,17 +136,17 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
     : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   const draftSpan = useMemo(() => {
-    const safeEnd = endDateInclusive >= startDate ? endDateInclusive : startDate;
-    return { start: startDate, end: addDaysIso(safeEnd, 1), allDay: true };
+    if (!isValidIsoDate(startDate) || !isValidIsoDate(endDateInclusive) || endDateInclusive < startDate) return null;
+    return { start: startDate, end: addDaysIso(endDateInclusive, 1), allDay: true };
   }, [startDate, endDateInclusive]);
 
   const draftConflicts = useMemo(
-    () => eventType === 'nicht_da' ? [] : findAvailabilityConflicts(events, members, draftSpan),
+    () => !draftSpan || eventType === 'nicht_da' ? [] : findAvailabilityConflicts(events, members, draftSpan),
     [eventType, events, members, draftSpan],
   );
   const draftHolidays = useMemo(
-    () => findHolidayOverlaps(HAMBURG_HOLIDAYS, draftSpan),
-    [draftSpan],
+    () => draftSpan ? findHolidayOverlaps(holidays, draftSpan) : [],
+    [holidays, draftSpan],
   );
 
   function shiftMonth(delta: number) {
@@ -147,9 +158,10 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
 
   function pickDay(iso: string) {
     setSelectedDay(iso);
+    setMonth({ year: Number(iso.slice(0, 4)), month: Number(iso.slice(5, 7)) - 1 });
     setStartDate(iso);
     setEndDateInclusive(iso);
-    setError('');
+    if (!conflicted && version !== undefined) setError('');
   }
 
   async function handleCreate(event: FormEvent) {
@@ -157,7 +169,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
     if (!canEdit) return;
     setError('');
     setNotice('');
-    const safeEnd = endDateInclusive >= startDate ? endDateInclusive : startDate;
+    if (!draftSpan) return;
     const member = memberById.get(personId);
     const computedTitle = title.trim()
       || (eventType === 'nicht_da' && member ? t(`${member.name} unavailable`, `${member.name} nicht da`) : typeLabels[eventType]);
@@ -166,10 +178,8 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
       id: `evt-${crypto.randomUUID()}`,
       eventType,
       title: computedTitle,
-      allDay: true,
-      start: startDate,
-      end: addDaysIso(safeEnd, 1),
-      ...(eventType === 'nicht_da' ? { personId } : { productionId: DEMO_PRODUCTION_ID }),
+      ...draftSpan,
+      ...(eventType === 'nicht_da' ? { personId } : productionId ? { productionId } : {}),
       ...(location.trim() ? { location: location.trim() } : {}),
       ...(comment.trim() ? { comment: comment.trim() } : {}),
       source: 'manual',
@@ -180,12 +190,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
       setError(parsed.error.issues[0]?.message ?? t('Invalid event.', 'Ungültiger Termin.'));
       return;
     }
-    if (hosted) {
-      const ok = await persistHosted(members, [...manualEvents, parsed.data]);
-      if (!ok) return;
-    } else {
-      addEvent(parsed.data);
-    }
+    if (!await persist(members, [...manualEvents, parsed.data])) return;
     setTitle('');
     setComment('');
     setNotice(t('Event added to schedule.', 'Termin zum Kalender hinzugefügt.'));
@@ -195,11 +200,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
     if (!canEdit) return;
     setError('');
     setNotice('');
-    if (hosted) {
-      await persistHosted(members, manualEvents.filter(e => e.id !== id));
-    } else {
-      removeEvent(id);
-    }
+    await persist(members, manualEvents.filter(e => e.id !== id));
   }
 
   function handleExportIcs() {
@@ -223,17 +224,17 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
     try {
       const parsed = JSON.parse(await file.text());
       const result = importTerminPlanerJson(parsed, members);
-      if (hosted) {
-        const existingIds = new Set(manualEvents.map(e => e.id));
-        const mergedEvents = [...manualEvents, ...result.events.filter(e => !existingIds.has(e.id))];
-        const ok = await persistHosted(result.members, mergedEvents);
-        if (!ok) return;
-      } else {
-        mergeImported(result.members, result.events);
-      }
+      const ids = new Set(manualEvents.map(e => e.id));
+      const fresh = result.events.filter(e => {
+        if (ids.has(e.id)) return false;
+        ids.add(e.id);
+        return true;
+      });
+      if (!await persist(result.members, [...manualEvents, ...fresh])) return;
+      const skipped = result.skippedCount + result.events.length - fresh.length;
       setNotice(t(
-        `Imported ${result.importedCount} events from termin_planer (${result.skippedCount} skipped).`,
-        `${result.importedCount} Termine aus termin_planer importiert (${result.skippedCount} übersprungen).`,
+        `Imported ${fresh.length} events from termin_planer (${skipped} skipped).`,
+        `${fresh.length} Termine aus termin_planer importiert (${skipped} übersprungen).`,
       ));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('Import failed.', 'Import fehlgeschlagen.'));
@@ -275,9 +276,12 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
   }
 
   const timelineEvents = useMemo(
-    () => events.filter(e => e.eventType !== 'nicht_da').sort((a, b) => a.start.localeCompare(b.start)),
+    () => events.filter(e => e.eventType !== 'nicht_da'),
     [events],
   );
+
+  const busy = saving || version === undefined || conflicted;
+  const absences = events.filter(e => e.eventType === 'nicht_da');
 
   return <section className="schedule-page">
     <div className="schedule-header">
@@ -285,33 +289,43 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
         <h2>{t('Team Schedule & Availability', 'Termine & Verfügbarkeit')}</h2>
         <p className="muted" style={{ margin: '.25rem 0 0' }}>
           {t(
-            'Rehearsals, build days, confirmed & option bookings, member absences (Nicht da) and Hamburg holidays in one place.',
-            'Proben, Aufbautermine, bestätigte & geplante Gastspiele, Abwesenheiten (Nicht da) und Hamburger Ferien an einem Ort.',
+            'Rehearsals, build days, confirmed & option bookings, member absences (Nicht da) and regional holidays in one place.',
+            'Proben, Aufbautermine, Gastspiele, Abwesenheiten und regionale Ferien und Feiertage im Überblick.',
           )}
         </p>
       </div>
+      {!hosted && <small className="muted">{t(
+        'Workspace files include team events, absences and imported holidays. Demo bookings from production planning last until reload.',
+        'Teamtermine, Abwesenheiten und Ferienkalender werden lokal und in der Arbeitsbereichsdatei gespeichert. Gastspiele aus der Demoplanung gelten bis zum Neuladen.',
+      )}</small>}
       <div className="schedule-header-actions">
-        <label className="schedule-import-label">
+        {canEdit && <label className="schedule-import-label">
           {t('Import termin_planer JSON', 'termin_planer JSON importieren')}
-          <input type="file" accept=".json,application/json" onChange={event => void handleImportJson(event)} />
-        </label>
-        <button type="button" onClick={handleExportIcs}>{t('Export .ics calendar', '.ics Kalender exportieren')}</button>
+          <input type="file" accept=".json,application/json" disabled={busy} onChange={event => void handleImportJson(event)} />
+        </label>}
+        <button type="button" disabled={version === undefined} onClick={handleExportIcs}>{t('Export .ics calendar', '.ics Kalender exportieren')}</button>
       </div>
     </div>
 
     {notice && <p className="success" role="status" style={{ margin: 0 }}>{notice}</p>}
-    {error && <div className="error" role="alert" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.75rem' }}>
-      <span>{error}</span>
-      {conflicted && <button type="button" className="quiet" onClick={() => void loadHosted()}>{t('Reload latest', 'Aktuellen Stand laden')}</button>}
+    {(error || conflicted) && <div className="error" role="alert" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.75rem' }}>
+      <span>{error || t('Reload before editing.', 'Vor dem Bearbeiten neu laden.')}</span>
+      {(conflicted || version === undefined) && <button type="button" className="quiet" onClick={() => void loadSchedule()}>{t('Reload latest', 'Aktuellen Stand laden')}</button>}
     </div>}
+
+    <HolidayCalendars calendars={calendars} canEdit={canEdit} saving={busy}
+      onSave={next => persist(members, manualEvents, next)} />
 
     <div className="schedule-toolbar">
       <div className="schedule-month-nav">
         <button type="button" className="quiet" aria-label={t('Previous month', 'Vorheriger Monat')} onClick={() => shiftMonth(-1)}>◀</button>
         <strong>{monthLabel}</strong>
         <button type="button" className="quiet" aria-label={t('Next month', 'Nächster Monat')} onClick={() => shiftMonth(1)}>▶</button>
-        <button type="button" className="quiet" onClick={() => { setMonth({ year: 2027, month: 1 }); pickDay('2027-02-20'); }}>Feb 2027</button>
-        <button type="button" className="quiet" onClick={() => { setMonth({ year: 2027, month: 5 }); pickDay('2027-06-05'); }}>Jun 2027</button>
+        <button type="button" className="quiet" onClick={() => pickDay(today)}>{t('Today', 'Heute')}</button>
+        {!hosted && <>
+          <button type="button" className="quiet" onClick={() => pickDay('2027-02-20')}>Feb 2027</button>
+          <button type="button" className="quiet" onClick={() => pickDay('2027-06-05')}>Jun 2027</button>
+        </>}
       </div>
       <div className="schedule-filters" role="group" aria-label={t('Filter events', 'Termine filtern')}>
         {([
@@ -338,7 +352,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
               const endDay = e.allDay ? e.end.slice(0, 10) : addDaysIso(e.end.slice(0, 10), 1);
               return startDay < dayEnd && day.iso < endDay;
             });
-            const dayHolidays = HAMBURG_HOLIDAYS.filter(h => h.start < dayEnd && day.iso < h.end);
+            const dayHolidays = holidays.filter(h => h.start < dayEnd && day.iso < h.end);
             const hasGroupEvent = dayEvents.some(e => e.eventType !== 'nicht_da');
             const conflicts = hasGroupEvent ? findAvailabilityConflicts(events, members, { start: day.iso, end: dayEnd, allDay: true }) : [];
 
@@ -377,7 +391,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
           <span><i className="schedule-swatch type-probentermin" style={{ background: '#d4e5f4', border: '1px solid #9cc0df' }} />{t('Rehearsal', 'Probentermin')}</span>
           <span><i className="schedule-swatch type-aufbautermin" style={{ background: '#fef3dc', border: '1px solid #e7c27b' }} />{t('Build / Load-in', 'Aufbautermin')}</span>
           <span><i className="schedule-swatch" style={{ background: '#c96a5b' }} />{t('Unavailable (Nicht da)', 'Nicht da')}</span>
-          <span><i className="schedule-swatch" style={{ background: '#e4f1fb' }} />{t('Hamburg holiday', 'Ferien / Feiertag HH')}</span>
+          <span><i className="schedule-swatch" style={{ background: '#e4f1fb' }} />{t('Holiday', 'Ferien / Feiertag')}</span>
         </div>
       </div>
 
@@ -393,8 +407,14 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
               <option value="auffuehrung">{typeLabels.auffuehrung}</option>
             </select>
           </label>
+          {eventType !== 'nicht_da' && productions.length > 0 && <label>{t('Production', 'Produktion')}
+            <select value={productionId} onChange={event => setProductionId(event.target.value)}>
+              <option value="">{t('Whole team', 'Gesamtes Team')}</option>
+              {productions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>}
           {eventType === 'nicht_da' && <label>{t('Team member', 'Mitglied')}
-            <select value={personId} onChange={event => setPersonId(event.target.value)}>
+            <select value={personId} onChange={event => setSelectedPerson(event.target.value)}>
               {members.map(m => <option key={m.id} value={m.id}>{m.name}{m.role ? ` (${m.role})` : ''}</option>)}
             </select>
           </label>}
@@ -422,7 +442,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
             <input value={comment} maxLength={500} onChange={event => setComment(event.target.value)} />
           </label>
 
-          {eventType !== 'nicht_da' && (draftConflicts.length > 0 ? (
+          {draftSpan && eventType !== 'nicht_da' && (draftConflicts.length > 0 ? (
             <div className="schedule-conflict-box" role="status">
               <strong>{t('Availability conflict:', 'Verfügbarkeitskonflikt:')}</strong>{' '}
               {draftConflicts.map(c => `${c.memberName}${c.comment ? ` (${c.comment})` : ''}`).join(', ')}
@@ -435,12 +455,12 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
 
           {draftHolidays.length > 0 && (
             <div className="schedule-conflict-box">
-              <strong>{t('Hamburg holiday:', 'Ferien / Feiertag HH:')}</strong>{' '}
+              <strong>{t('Holiday', 'Ferien / Feiertag')}</strong>{' '}
               {draftHolidays.map(h => h.name).join(', ')}
             </div>
           )}
 
-          <button type="submit" disabled={!canEdit || saving}>{t('Add to schedule', 'In Kalender eintragen')}</button>
+          <button type="submit" disabled={!canEdit || busy || !draftSpan || (eventType === 'nicht_da' && !personId)}>{t('Add to schedule', 'In Kalender eintragen')}</button>
         </form>
       </aside>
     </div>
@@ -450,7 +470,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
       <div className="schedule-timeline">
         {timelineEvents.map(evt => {
           const conflicts = findAvailabilityConflicts(events, members, evt);
-          const holidays = findHolidayOverlaps(HAMBURG_HOLIDAYS, evt);
+          const overlaps = findHolidayOverlaps(holidays, evt);
           return <div key={evt.id} className="schedule-timeline-row">
             <div className="schedule-timeline-main">
               <strong>{evt.title}</strong>
@@ -464,7 +484,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
               {evt.source === 'booking' && (
                 <span className="schedule-badge-source">{t('Synced from booking', 'Aus Gastspiel')}</span>
               )}
-              {holidays.map(h => (
+              {overlaps.map(h => (
                 <span key={h.id} className="schedule-holiday-pill">{h.name}</span>
               ))}
               {conflicts.length > 0 ? (
@@ -479,13 +499,22 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
               )}
               {evt.source !== 'booking' && canEdit && (
                 <button type="button" className="quiet" style={{ padding: '.25rem .55rem', fontSize: '.78rem' }}
-                  onClick={() => void handleRemove(evt.id)}>{t('Remove', 'Entfernen')}</button>
+                  disabled={busy} onClick={() => void handleRemove(evt.id)}>{t('Remove', 'Entfernen')}</button>
               )}
             </div>
           </div>;
         })}
       </div>
     </article>
+
+    {absences.length > 0 && <details className="schedule-calendar-card">
+      <summary>{t('Absences', 'Abwesenheiten')} ({absences.length})</summary>
+      {absences.map(evt => <div key={evt.id} className="schedule-timeline-row">
+        <span>{memberById.get(evt.personId ?? '')?.name} · {evt.title} · {formatEventDate(evt, locale)}</span>
+        {canEdit && <button type="button" className="quiet" disabled={busy}
+          onClick={() => void handleRemove(evt.id)}>{t('Remove absence', 'Abwesenheit entfernen')}</button>}
+      </div>)}
+    </details>}
 
     {hosted && canEdit && <article className="schedule-calendar-card">
       <h3 style={{ marginTop: 0 }}>{t('Live calendar subscriptions (.ics feed)', 'Live-Kalender-Abos (.ics-Feed)')}</h3>

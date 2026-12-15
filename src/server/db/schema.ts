@@ -11,7 +11,7 @@ import type { AssetDefinition } from '../../shared/assets.js';
 import type { SurfaceDefinition } from '../../shared/surfaceRegistry.js';
 import type { DocumentDraft } from '../../shared/exportDocument.js';
 import type { PartDefinition, PartMaterial } from '../../shared/parts/definition.js';
-import type { ScheduleEvent, ScheduleMember } from '../../shared/schedule.js';
+import type { HolidayCalendar, ScheduleEvent, ScheduleMember } from '../../shared/schedule.js';
 
 const dates = () => ({
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -374,6 +374,7 @@ export const workspaceSchedule = pgTable('workspace_schedule', {
   version: integer('version').notNull().default(0),
   members: jsonb('members').notNull().default([]).$type<ScheduleMember[]>(),
   events: jsonb('events').notNull().default([]).$type<ScheduleEvent[]>(),
+  holidayCalendars: jsonb('holiday_calendars').notNull().default([]).$type<HolidayCalendar[]>(),
   updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
   ...dates(),
 }, t => [

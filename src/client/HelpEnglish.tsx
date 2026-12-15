@@ -40,6 +40,16 @@ export function HelpEnglish() {
       <p>Use your browser’s install icon or menu, when offered, to open StageHarbour in its own window. You can also use the same workspace directly in the browser.</p>
       <p>The hosted application requires a connection. Local demo data is stored in the browser and subject to its storage limits. Use <strong>Save workspace…</strong> to back up your data to a file.</p>
     </Topic>
+    <Topic id="schedule" title="Team schedule">
+      <p>In <a href="#/next/schedule">Schedule</a>, pick a day and add a rehearsal, build day or show.
+        Choose <strong>Unavailable</strong> to record an absence. Open <strong>Absences</strong> to remove one.</p>
+      <p>Open <strong>Public &amp; school holidays</strong>, choose an .ics file of individual all-day events,
+        review the count and add the calendar. Uploading the same filename lets you replace it.
+        Holidays appear as reminders and stay out of team calendar exports.</p>
+      <p>In the browser demo, production planning shows conflicts with bookings. Workspace files include team events and absences.
+        Planning changes last until you reload. Try fictional payments in Treasury. They reset when you leave the page.</p>
+    </Topic>
+
     <Topic id="werkzeuge" title="Tools">
       <p>Scene and venue editors open on a large floor plan. Switch between the floor plan, 3D view, or split view on wider screens. The right dock offers details, the library, lighting, and display controls. Entries stay in place when you switch panels. Pin the library to keep it open after placing an object.</p>
       <p>On wide screens, use the <strong>View</strong> menu to show the library beside the plan. <strong>Objects</strong> opens the object tree. <strong>Focus mode</strong> expands the drawing area. Change its <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> shortcut in the View menu.</p>

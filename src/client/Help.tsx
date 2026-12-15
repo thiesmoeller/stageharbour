@@ -4,6 +4,7 @@ import { useLocale } from './i18n.js';
 
 const HELP_TOPICS = [
   { topic: 'ablauf', english: 'Workflow', german: 'Ablauf' },
+  { topic: 'schedule', english: 'Team schedule', german: 'Teamkalender' },
   { topic: 'werkzeuge', english: 'Tools', german: 'Werkzeuge' },
   { topic: 'gesten', english: 'Gestures and navigation', german: 'Gesten & Navigation' },
   { topic: 'kuerzel', english: 'Keyboard shortcuts', german: 'Tastatur' },
@@ -79,6 +80,18 @@ function HelpGerman() {
         oder das Browsermenü in einem eigenen Fenster öffnen. Sie können denselben Arbeitsbereich auch direkt im Browser verwenden.</p>
       <p>Die gehostete Anwendung benötigt eine Verbindung. Der lokale Demo-Modus speichert seine Daten im Browser
         und verwendet dessen Speicherlimits. Sichern Sie Ihre lokalen Daten über „Arbeitsbereich speichern…“ als Datei.</p>
+    </section>
+
+    <section id="hilfe-schedule">
+      <h2>Teamkalender</h2>
+      <p>Unter <a href="#/next/schedule">Termine</a> einen Tag wählen und eine Probe, einen Aufbau oder ein Gastspiel eintragen.
+        Mit <strong>Nicht da</strong> eine Abwesenheit erfassen. Unter <strong>Abwesenheiten</strong> lässt sich ein Eintrag wieder entfernen.</p>
+      <p>Unter <strong>Feiertage &amp; Schulferien</strong> eine .ics-Datei mit ganztägigen Einzelterminen auswählen,
+        die Anzahl prüfen und den Kalender hinzufügen. Eine gleichnamige Datei kann den bisherigen Kalender ersetzen.
+        Ferien und Feiertage erscheinen als Hinweise und bleiben beim Kalenderexport außen vor.</p>
+      <p>In der Browserdemo zeigt die Produktionsplanung Überschneidungen mit Gastspielen.
+        Teamtermine und Abwesenheiten sind in der Arbeitsbereichsdatei enthalten. Die Beispielplanung gilt bis zum Neuladen.
+        In der Theaterkasse nur fiktive Zahlungen ausprobieren. Beim Verlassen der Seite werden sie verworfen.</p>
     </section>
 
     <section id="hilfe-werkzeuge">

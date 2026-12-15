@@ -5,37 +5,11 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorSchema, workspaceParamsSchema } from '../../shared/contracts.js';
 import {
-  exportScheduleIcs, scheduleEventSchema, scheduleMemberSchema,
+  exportScheduleIcs, schedulePayloadSchema,
 } from '../../shared/schedule.js';
 import type { Database } from '../db/connection.js';
 import { scheduleFeedToken, workspace, workspaceSchedule } from '../db/schema.js';
 import { AccessError, type createAccess } from '../identity/access.js';
-
-const schedulePayloadSchema = z.object({
-  version: z.int().nonnegative(),
-  members: z.array(scheduleMemberSchema).max(200),
-  events: z.array(scheduleEventSchema).max(10_000),
-}).strict().superRefine((payload, ctx) => {
-  const memberIds = new Set<string>();
-  for (let i = 0; i < payload.members.length; i++) {
-    const id = payload.members[i]!.id;
-    if (memberIds.has(id)) {
-      ctx.addIssue({ code: 'custom', path: ['members', i, 'id'], message: 'Doppelte Mitglieds-ID.' });
-    }
-    memberIds.add(id);
-  }
-  const eventIds = new Set<string>();
-  for (let i = 0; i < payload.events.length; i++) {
-    const event = payload.events[i]!;
-    if (eventIds.has(event.id)) {
-      ctx.addIssue({ code: 'custom', path: ['events', i, 'id'], message: 'Doppelte Termin-ID.' });
-    }
-    eventIds.add(event.id);
-    if (event.personId && !memberIds.has(event.personId)) {
-      ctx.addIssue({ code: 'custom', path: ['events', i, 'personId'], message: 'Unbekanntes Teammitglied.' });
-    }
-  }
-});
 
 const feedSummarySchema = z.object({
   id: z.guid(),
@@ -90,11 +64,13 @@ export function registerScheduleRoutes(
       version: workspaceSchedule.version,
       members: workspaceSchedule.members,
       events: workspaceSchedule.events,
+      holidayCalendars: workspaceSchedule.holidayCalendars,
     }).from(workspaceSchedule).where(eq(workspaceSchedule.workspaceId, workspaceId));
-    return row ?? { version: 0, members: [], events: [] };
+    return row ?? { version: 0, members: [], events: [], holidayCalendars: [] };
   });
 
   api.put('/api/workspaces/:workspaceId/schedule', {
+    bodyLimit: 4 * 1024 * 1024,
     schema: {
       params: workspaceParamsSchema,
       body: schedulePayloadSchema,
@@ -104,7 +80,7 @@ export function registerScheduleRoutes(
     requireOrigin(request);
     const { workspaceId } = request.params;
     const actor = await access(request, workspaceId, ['administrator', 'editor']);
-    const { version, members, events } = request.body;
+    const { version, members, events, holidayCalendars } = request.body;
 
     return db.transaction(async tx => {
       const [existing] = await tx.select({ version: workspaceSchedule.version })
@@ -120,9 +96,10 @@ export function registerScheduleRoutes(
           version: 1,
           members,
           events,
+          holidayCalendars,
           updatedBy: actor.user.id,
         });
-        return { version: 1, members, events };
+        return { version: 1, members, events, holidayCalendars: holidayCalendars ?? [] };
       }
 
       if (existing.version !== version) {
@@ -135,6 +112,7 @@ export function registerScheduleRoutes(
           version: nextVersion,
           members,
           events,
+          holidayCalendars,
           updatedBy: actor.user.id,
           updatedAt: new Date(),
         })
@@ -142,12 +120,12 @@ export function registerScheduleRoutes(
           eq(workspaceSchedule.workspaceId, workspaceId),
           eq(workspaceSchedule.version, version),
         ))
-        .returning({ version: workspaceSchedule.version });
+        .returning({ holidayCalendars: workspaceSchedule.holidayCalendars });
 
       if (updated.length === 0) {
         throw new AccessError(409, 'Jemand hat den Kalender geändert. Bitte aktuellen Stand laden.');
       }
-      return { version: nextVersion, members, events };
+      return { version: nextVersion, members, events, holidayCalendars: updated[0]!.holidayCalendars };
     });
   });
 

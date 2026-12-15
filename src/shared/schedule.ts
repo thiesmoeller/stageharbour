@@ -102,13 +102,53 @@ export const scheduleEventSchema = z.object({
 
 export type ScheduleEvent = z.infer<typeof scheduleEventSchema>;
 
-export interface HolidaySpan {
-  id: string;
-  name: string;
-  kind: 'public' | 'school';
-  start: string; // inclusive YYYY-MM-DD
-  end: string;   // exclusive YYYY-MM-DD
-}
+export const holidaySpanSchema = z.strictObject({
+  id: z.string().min(1).max(100),
+  name: z.string().trim().min(1).max(200),
+  kind: z.enum(['public', 'school']),
+  start: z.iso.date(),
+  end: z.iso.date(),
+}).refine(day => day.start < day.end);
+
+export type HolidaySpan = z.infer<typeof holidaySpanSchema>;
+
+export const holidayCalendarsSchema = z.array(z.strictObject({
+  name: z.string().trim().min(1).max(150),
+  holidays: z.array(holidaySpanSchema).min(1).max(2000),
+})).max(20).refine(calendars =>
+  new Set(calendars.map(c => c.name)).size === calendars.length
+  && calendars.reduce((total, c) => total + c.holidays.length, 0) <= 2000);
+
+export type HolidayCalendar = z.infer<typeof holidayCalendarsSchema>[number];
+
+export const schedulePayloadSchema = z.object({
+  version: z.int().nonnegative(),
+  holidayCalendars: holidayCalendarsSchema.optional(),
+  members: z.array(scheduleMemberSchema).max(200),
+  events: z.array(scheduleEventSchema).max(10_000),
+}).strict().superRefine((payload, ctx) => {
+  const memberIds = new Set<string>();
+  for (let i = 0; i < payload.members.length; i++) {
+    const id = payload.members[i]!.id;
+    if (memberIds.has(id)) {
+      ctx.addIssue({ code: 'custom', path: ['members', i, 'id'], message: 'Doppelte Mitglieds-ID.' });
+    }
+    memberIds.add(id);
+  }
+  const eventIds = new Set<string>();
+  for (let i = 0; i < payload.events.length; i++) {
+    const event = payload.events[i]!;
+    if (eventIds.has(event.id)) {
+      ctx.addIssue({ code: 'custom', path: ['events', i, 'id'], message: 'Doppelte Termin-ID.' });
+    }
+    eventIds.add(event.id);
+    if (event.personId && !memberIds.has(event.personId)) {
+      ctx.addIssue({ code: 'custom', path: ['events', i, 'personId'], message: 'Unbekanntes Teammitglied.' });
+    }
+  }
+});
+
+export type SchedulePayload = z.infer<typeof schedulePayloadSchema>;
 
 export interface ScheduleConflict {
   memberId: string;

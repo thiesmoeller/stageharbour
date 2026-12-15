@@ -4,7 +4,7 @@ import {
   summarizeTourLogistics, vehicleRentalCost, type Booking, type ForecastScenario, type ProductionPlan,
 } from '../../shared/productionPlanning.js';
 import {
-  addDaysIso, findAvailabilityConflicts, findHolidayOverlaps, HAMBURG_HOLIDAYS,
+  addDaysIso, findAvailabilityConflicts, findHolidayOverlaps,
   type ScheduleConflict,
 } from '../../shared/schedule.js';
 import { useLocale } from '../i18n.js';
@@ -437,7 +437,7 @@ export function PlanningWorkspace({ plan, onChange, productionId, links = [], ve
             <div className="production-plan-schedule-list">
               {productionScheduleEvents.map(evt => {
                 const conflicts = findAvailabilityConflicts(schedule.events, schedule.members, evt);
-                const holidays = findHolidayOverlaps(HAMBURG_HOLIDAYS, evt);
+                const holidays = findHolidayOverlaps(schedule.holidays, evt);
                 const dateFmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
                 const startText = dateFmt.format(new Date(`${evt.start.slice(0, 10)}T00:00:00Z`));
                 const timeText = evt.allDay ? '' : ` · ${evt.start.slice(11, 16)}–${evt.end.slice(11, 16)}`;
