@@ -42,7 +42,24 @@ function placePlacementMesh(mesh: PlacementMesh, placement: PartPlacement): Plac
     positions[i + 1] = world.y;
     positions[i + 2] = world.z;
   }
-  return { positions, indices: mesh.indices };
+  const yaw = placementRotationY(placement);
+  const cos = Math.cos(yaw), sin = Math.sin(yaw);
+  const groups = mesh.groups?.map(group => group.normal
+    ? {
+      ...group,
+      normal: {
+        x: group.normal.x * cos + group.normal.z * sin,
+        y: group.normal.y,
+        z: -group.normal.x * sin + group.normal.z * cos,
+      },
+    }
+    : group);
+  return {
+    positions,
+    indices: mesh.indices,
+    ...(mesh.uvs ? { uvs: mesh.uvs } : {}),
+    ...(groups ? { groups } : {}),
+  };
 }
 
 /** A point of the part-local plan (x, y = part z) in the plan of the Bühnenbild. */

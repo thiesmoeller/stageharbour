@@ -22,6 +22,8 @@ test('Raumsicht letters match Designer select/move/rotate/push-pull', () => {
   assert.equal(stageViewToolForKey('M'), 'translate');
   assert.equal(stageViewToolForKey('q'), 'rotate');
   assert.equal(stageViewToolForKey('p'), 'pushPull');
+  assert.equal(stageViewToolForKey('b'), 'paint');
+  assert.equal(stageViewToolForKey('B'), 'paint');
   assert.equal(toolForKey(' '), 'select');
   assert.equal(toolForKey('m'), 'move');
   assert.equal(toolForKey('q'), 'rotate');

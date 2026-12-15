@@ -204,8 +204,9 @@ test('buildPartGeometry keeps child solids when placementMesh is set', () => {
     dropped.geometry.getAttribute('position').count,
     authoredOnly.geometry.getAttribute('position').count + childOnly.geometry.getAttribute('position').count,
   );
-  assert.ok(dropped.slots.some(slot => slot.material === 'geometry'));
+  // Authored mesh carries the parent's baked stock material (`birch-12`) and per-face keys,
+  // while child solids contribute their own materials (`steckfuss-rohr-50`) without duplicating parent vertices.
+  assert.ok(dropped.slots.some(slot => slot.material === 'birch-12' && slot.face?.startsWith('face/')));
   assert.ok(dropped.slots.some(slot => slot.material === 'steckfuss-rohr-50'));
-  // Parent formula solid (empty path) must not be duplicated beside the authored mesh.
-  assert.equal(dropped.slots.filter(slot => slot.material === 'birch-12').length, 0);
+  assert.equal(dropped.slots.filter(slot => slot.material === 'geometry').length, 0);
 });

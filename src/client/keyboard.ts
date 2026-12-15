@@ -24,8 +24,8 @@ export function isTypingTarget(target: EventTarget | null) {
   return !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes(type);
 }
 
-/** Raumsicht tool modes that share Designer letters (Space / M / Q / P). */
-export type StageViewTool = 'select' | 'translate' | 'rotate' | 'pushPull';
+/** Raumsicht tool modes that share Designer letters (Space / M / Q / P / B). */
+export type StageViewTool = 'select' | 'translate' | 'rotate' | 'pushPull' | 'paint';
 
 /** Map a key to a Raumsicht tool. Returns undefined for keys that are not tool shortcuts. */
 export function stageViewToolForKey(key: string): StageViewTool | undefined {
@@ -34,6 +34,7 @@ export function stageViewToolForKey(key: string): StageViewTool | undefined {
     case 'm': return 'translate';
     case 'q': return 'rotate';
     case 'p': return 'pushPull';
+    case 'b': return 'paint';
     default: return undefined;
   }
 }

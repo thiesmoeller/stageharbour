@@ -18,7 +18,7 @@ import { newPlaceholder } from '../../shared/placeholders.js';
 import { layoutSupportOptions, resolveLayoutObjectDetails, type ResolvedLayoutObject } from '../../shared/layoutObjects.js';
 import { overlappingResolvedObjectIds } from '../../shared/overlap.js';
 import { SNAP_NOTICE, planRotationAt, snapStatusText, type SnapGuide } from '../../shared/snapping.js';
-import { selectionPivot } from '../../shared/editing.js';
+import { paintObjectFace, selectionPivot } from '../../shared/editing.js';
 import { objectSnapShapes, transformLayoutGesture, type GestureConnection, type TransformOperation } from '../../shared/plannerTransforms.js';
 import { resizedScene, sceneResizeDocument } from '../../shared/sceneResize.js';
 import { clipboardPivot, copySelection, cutSelection, pasteClipboard, removeSelection, type ClipboardMember, type LayoutClipboard } from '../../shared/clipboard.js';
@@ -1707,6 +1707,9 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     onClearSelection={() => { if (!busyGesture()) setSelectedIds([]); }}
     onTransform={readOnly ? undefined : stageTransform}
     onPushPull={readOnly ? undefined : stageResize}
+    onPaintFace={readOnly ? undefined : (objectId, face, finish, options) => {
+      if (!busyGesture()) commit(paintObjectFace(state.present, objectId, face, finish, options));
+    }}
     resizeScope="scene" resizeDocument={resizeDocument}
     onLightingChange={readOnly ? undefined : lighting => { if (!busyGesture()) commit({ ...state.present, lighting }); }}
     onLightLooksChange={readOnly ? undefined : patch => { if (!busyGesture()) commit({ ...state.present, ...patch }); }}

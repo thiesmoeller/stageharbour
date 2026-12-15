@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { copySelection, pasteClipboard, removeSelection } from '../src/shared/clipboard.js';
-import { applyObjectFinishes, transformSelection } from '../src/shared/editing.js';
+import { applyObjectFinishes, paintObjectFace, transformSelection } from '../src/shared/editing.js';
 import { formGroup, groupPivot } from '../src/shared/groups.js';
 import { emptyLayout, layoutSchema, type Layout, type LayoutObject } from '../src/shared/layout.js';
 import { layoutV1ToV2, layoutV1Schema, migrateLayout } from '../src/shared/layoutMigrate.js';
@@ -220,6 +220,18 @@ test('generic selection, transform, groups, finishes and clipboard preserve obje
   ]);
   layout = applyObjectFinishes(layout, [a.id], { front: { kind: 'library', ref: 'black' } });
   assert.deepEqual(layout.objects[0]?.finishes?.front, { kind: 'library', ref: 'black' });
+
+  // Direct face painter: single face, Shift all-matching-parts, and clear.
+  const ralPaint = { kind: 'paint', ral: '3000' } as const;
+  layout = paintObjectFace(layout, a.id, 'front', ralPaint);
+  assert.deepEqual(layout.objects[0]?.finishes?.front, ralPaint);
+  assert.equal(layout.objects[1]?.finishes?.front, undefined);
+  layout = paintObjectFace(layout, a.id, 'front', ralPaint, { allMatchingFaces: true });
+  assert.deepEqual(layout.objects[0]?.finishes?.front, ralPaint);
+  assert.deepEqual(layout.objects[1]?.finishes?.front, ralPaint);
+  layout = paintObjectFace(layout, a.id, 'front', undefined, { allMatchingFaces: true });
+  assert.equal(layout.objects[0]?.finishes, undefined);
+  assert.equal(layout.objects[1]?.finishes, undefined);
 
   const copied = copySelection(layout, [member(a.id), member(b.id)])!;
   const generated = [

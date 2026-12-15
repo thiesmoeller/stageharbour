@@ -2597,22 +2597,19 @@ function GeometryMeshes({ definition, resolved, materials: _materials, colors, h
     return buildAuthoredGeometry(resolved.placementMesh);
   }, [hasBodies, resolved?.placementMesh]);
   useEffect(() => () => authored?.geometry.dispose(), [authored]);
-  // Single fill when bodies share no distinct materials; otherwise faces carry colour.
-  const sharedMaterial = useMemo(() => {
-    const keys = [...new Set([...bodyMaterial.values()].filter((key): key is string => !!key))];
-    if (keys.length !== 1) return undefined;
-    return keys[0];
-  }, [bodyMaterial]);
-  const display = useMemo(() => new MeshStandardMaterial({
-    color: (sharedMaterial && colors.get(sharedMaterial)) || FALLBACK_COLOR,
-    roughness: 0.82, metalness: 0, side: DoubleSide,
-    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-  }), [colors, sharedMaterial]);
-  useEffect(() => () => display.dispose(), [display]);
+  const authoredMaterials = useMemo(() => {
+    if (!authored) return [];
+    return authored.slots.map(slot => new MeshStandardMaterial({
+      color: colors.get(slot.material) ?? FALLBACK_COLOR,
+      roughness: 0.82, metalness: 0, side: DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    }));
+  }, [authored, colors]);
+  useEffect(() => () => authoredMaterials.forEach(mat => mat.dispose()), [authoredMaterials]);
 
   return <>
     {authored && (
-      <mesh geometry={authored.geometry} material={display} castShadow receiveShadow raycast={() => null} dispose={null} />
+      <mesh geometry={authored.geometry} material={authoredMaterials} castShadow receiveShadow raycast={() => null} dispose={null} />
     )}
     {picks.map(pickSolid => {
       const role = definition.geometry?.faces.find(face => face.id === pickSolid.faceId)?.role;

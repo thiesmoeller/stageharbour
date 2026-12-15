@@ -3,11 +3,31 @@ import { cross, dot, length, sub, type Bounds3, type Vec2, type Vec3 } from '../
 import { bodyFaces, type GeometryDocument, type GeometryFace } from './document.js';
 import { loopPositions, triangleArea } from './validate.js';
 
+export type PlacementMeshGroup = {
+  /** Start offset in `indices`. */
+  start: number;
+  /** Number of entries in `indices` (multiple of 3). */
+  count: number;
+  /** Stock material key from `GeometryBody.material`, or `'geometry'` when unset. */
+  material: string;
+  /** Stable face key (`face/<GeometryFace.id>`). */
+  face?: string;
+  /** Outward unit normal of the face in mesh coordinates. */
+  normal?: Vec3;
+  /** Planar face width and height in millimetres (for real-world texture tiling). */
+  faceWidthMm?: number;
+  faceHeightMm?: number;
+};
+
 export type PlacementMesh = {
   /** Flat xyz triples. */
   positions: number[];
   /** Triangle indices into positions/3. */
   indices: number[];
+  /** Flat UV pairs (2 per vertex, normalized 0..1 across each face's bounding box). */
+  uvs?: number[];
+  /** Per-face material and face-id ranges into `indices`. */
+  groups?: PlacementMeshGroup[];
 };
 
 export type GeometryPlacement = {
@@ -195,35 +215,87 @@ function planOutlineOf(doc: GeometryDocument): Vec2[] {
   return [...lower, ...upper];
 }
 
+function normalize3(v: Vec3): Vec3 {
+  const len = length(v);
+  return len > EPS ? { x: v.x / len, y: v.y / len, z: v.z / len } : { x: 1, y: 0, z: 0 };
+}
+
+/**
+ * Orthonormal UV basis in a planar face: vertical/sloped faces keep V upright (+Y) so
+ * wallpapers and wood grain run vertically; horizontal faces align U with +X.
+ */
+function facePlanarUvs(points: readonly Vec3[], normal: Vec3): { uvs: number[]; widthMm: number; heightMm: number } {
+  const n = normalize3(normal);
+  let uAxis: Vec3;
+  let vAxis: Vec3;
+  if (Math.abs(n.y) > 0.9) {
+    uAxis = { x: 1, y: 0, z: 0 };
+    vAxis = normalize3(cross(n, uAxis));
+    uAxis = normalize3(cross(vAxis, n));
+  } else {
+    // Project world +Y onto the face plane so V points upward.
+    vAxis = normalize3({ x: -n.x * n.y, y: 1 - n.y * n.y, z: -n.z * n.y });
+    uAxis = normalize3(cross(vAxis, n));
+  }
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  const projected: [number, number][] = [];
+  for (const p of points) {
+    const u = dot(p, uAxis);
+    const v = dot(p, vAxis);
+    projected.push([u, v]);
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  const widthMm = Math.max(1, maxU - minU);
+  const heightMm = Math.max(1, maxV - minV);
+  const uvs: number[] = [];
+  for (const [u, v] of projected) {
+    uvs.push((u - minU) / widthMm, (v - minV) / heightMm);
+  }
+  return { uvs, widthMm, heightMm };
+}
+
 /** Kernel-free placement representation for the Scene Designer. */
 export function placementOf(doc: GeometryDocument): GeometryPlacement {
   const positions: number[] = [];
   const indices: number[] = [];
+  const uvs: number[] = [];
+  const groups: PlacementMeshGroup[] = [];
   const allPoints: Vec3[] = [];
 
-  for (const body of doc.bodies) {
-    for (const f of bodyFaces(doc, body)) {
-      const tri = triangulateGeometryFace(doc, f);
-      const base = positions.length / 3;
-      for (const p of tri.positions) {
-        positions.push(p.x, p.y, p.z);
-        allPoints.push(p);
-      }
-      for (const i of tri.indices) indices.push(base + i);
+  const appendFace = (f: GeometryFace, material: string) => {
+    const tri = triangulateGeometryFace(doc, f);
+    if (tri.indices.length === 0) return;
+    const base = positions.length / 3;
+    const start = indices.length;
+    const planar = facePlanarUvs(tri.positions, f.normal);
+    for (const p of tri.positions) {
+      positions.push(p.x, p.y, p.z);
+      allPoints.push(p);
     }
+    for (const value of planar.uvs) uvs.push(value);
+    for (const i of tri.indices) indices.push(base + i);
+    groups.push({
+      start,
+      count: tri.indices.length,
+      material,
+      face: `face/${f.id}`,
+      normal: normalize3(f.normal),
+      faceWidthMm: planar.widthMm,
+      faceHeightMm: planar.heightMm,
+    });
+  };
+
+  for (const body of doc.bodies) {
+    const material = body.material ?? 'geometry';
+    for (const f of bodyFaces(doc, body)) appendFace(f, material);
   }
 
   // Include loose faces (authoring surfaces) for bounds when no body yet.
   if (doc.bodies.length === 0) {
-    for (const f of doc.faces.filter(face => face.role === 'face')) {
-      const tri = triangulateGeometryFace(doc, f);
-      const base = positions.length / 3;
-      for (const p of tri.positions) {
-        positions.push(p.x, p.y, p.z);
-        allPoints.push(p);
-      }
-      for (const i of tri.indices) indices.push(base + i);
-    }
+    for (const f of doc.faces.filter(face => face.role === 'face')) appendFace(f, 'geometry');
   }
 
   const bounds = boundsOf(allPoints.length ? allPoints : doc.vertices.map(v => v.position));
@@ -257,7 +329,7 @@ export function placementOf(doc: GeometryDocument): GeometryPlacement {
   if (area < EPS) triangleCount = Math.max(triangleCount, indices.length > 0 ? 1 : 0);
 
   return {
-    mesh: { positions, indices },
+    mesh: { positions, indices, ...(uvs.length ? { uvs } : {}), ...(groups.length ? { groups } : {}) },
     bounds,
     planOutline: planOutlineOf(doc),
     insertionPoint,

@@ -18,7 +18,7 @@ import {
   DECK_GEOMETRY_BAKE_HEIGHT_MM, layoutStageDeckModules, stageDeckCatalogKey, stageDeckLegPositions,
   type StageDeckModule,
 } from '../stageDeck.js';
-import { placementOf, type PlacementMesh } from './modelGeometry/index.js';
+import { placementOf, type PlacementMesh, type PlacementMeshGroup } from './modelGeometry/index.js';
 import { repeatLevels } from './sites.js';
 
 /** What a placement supplies when a part is resolved. */
@@ -325,7 +325,12 @@ function shiftPlacementMeshY(mesh: PlacementMesh, dy: number): PlacementMesh {
   if (Math.abs(dy) <= 1e-12) return mesh;
   const positions = mesh.positions.slice();
   for (let i = 1; i < positions.length; i += 3) positions[i]! += dy;
-  return { positions, indices: mesh.indices };
+  return {
+    positions,
+    indices: mesh.indices,
+    ...(mesh.uvs ? { uvs: mesh.uvs } : {}),
+    ...(mesh.groups ? { groups: mesh.groups } : {}),
+  };
 }
 
 function shiftBoundsY(bounds: Bounds3, dy: number): Bounds3 {
@@ -344,6 +349,8 @@ function composeStageDeckPlacement(
   const dy = heightMm - DECK_GEOMETRY_BAKE_HEIGHT_MM;
   const positions: number[] = [];
   const indices: number[] = [];
+  const uvs: number[] = [];
+  const groups: PlacementMeshGroup[] = [];
   let bounds: Bounds3 | undefined;
   for (const module of modules) {
     const key = stageDeckCatalogKey(module.width, module.depth);
@@ -355,7 +362,9 @@ function composeStageDeckPlacement(
     const catalogD = Number(variant.values.T);
     const needsRotate = Math.abs(module.width - catalogW) > 1e-6 || Math.abs(module.depth - catalogD) > 1e-6;
     const base = positions.length / 3;
+    const indexBase = indices.length;
     const mesh = placed.mesh;
+    const vertCount = mesh.positions.length / 3;
     for (let i = 0; i < mesh.positions.length; i += 3) {
       let x = mesh.positions[i]!;
       let y = mesh.positions[i + 1]! + dy;
@@ -385,10 +394,33 @@ function composeStageDeckPlacement(
         }
         : { min: { ...point }, max: { ...point } };
     }
+    if (mesh.uvs && mesh.uvs.length === vertCount * 2) {
+      for (let i = 0; i < mesh.uvs.length; i++) uvs.push(mesh.uvs[i]!);
+    } else {
+      for (let i = 0; i < vertCount; i++) uvs.push(0, 0);
+    }
     for (const index of mesh.indices) indices.push(base + index);
+    if (mesh.groups?.length) {
+      for (const group of mesh.groups) {
+        const normal = group.normal && needsRotate
+          ? { x: group.normal.z, y: group.normal.y, z: -group.normal.x }
+          : group.normal;
+        groups.push({ ...group, start: indexBase + group.start, ...(normal ? { normal } : {}) });
+      }
+    } else if (mesh.indices.length) {
+      groups.push({ start: indexBase, count: mesh.indices.length, material: 'geometry' });
+    }
   }
   if (!bounds || !indices.length) return undefined;
-  return { mesh: { positions, indices }, bounds };
+  return {
+    mesh: {
+      positions,
+      indices,
+      ...(uvs.length ? { uvs } : {}),
+      ...(groups.length ? { groups } : {}),
+    },
+    bounds,
+  };
 }
 
 function resolveStageDeckLegs(node: NodeBuilder, width: number, depth: number, run: Run, stack: string[]): void {
@@ -972,18 +1004,52 @@ function transformPlacementMesh(mesh: PlacementMesh, transform: RigidTransform):
     }), transform.translation);
     positions.push(p.x, p.y, p.z);
   }
-  return { positions, indices: [...mesh.indices] };
+  const groups = mesh.groups?.map(group => ({
+    ...group,
+    ...(group.normal ? { normal: rotate(transform.rotation, group.normal) } : {}),
+  }));
+  return {
+    positions,
+    indices: [...mesh.indices],
+    ...(mesh.uvs ? { uvs: [...mesh.uvs] } : {}),
+    ...(groups ? { groups } : {}),
+  };
 }
 
 function mergePlacementMeshes(meshes: readonly PlacementMesh[]): PlacementMesh {
   const positions: number[] = [];
   const indices: number[] = [];
+  const uvs: number[] = [];
+  const groups: PlacementMeshGroup[] = [];
+  const hasAnyUvs = meshes.some(mesh => (mesh.uvs?.length ?? 0) > 0);
+  const hasAnyGroups = meshes.some(mesh => (mesh.groups?.length ?? 0) > 0);
   for (const mesh of meshes) {
     const base = positions.length / 3;
+    const indexBase = indices.length;
+    const vertCount = mesh.positions.length / 3;
     for (let i = 0; i < mesh.positions.length; i++) positions.push(mesh.positions[i]!);
+    if (hasAnyUvs) {
+      if (mesh.uvs && mesh.uvs.length === vertCount * 2) {
+        for (let i = 0; i < mesh.uvs.length; i++) uvs.push(mesh.uvs[i]!);
+      } else {
+        for (let i = 0; i < vertCount; i++) uvs.push(0, 0);
+      }
+    }
     for (let i = 0; i < mesh.indices.length; i++) indices.push(mesh.indices[i]! + base);
+    if (hasAnyGroups) {
+      if (mesh.groups?.length) {
+        for (const group of mesh.groups) groups.push({ ...group, start: indexBase + group.start });
+      } else if (mesh.indices.length) {
+        groups.push({ start: indexBase, count: mesh.indices.length, material: 'geometry' });
+      }
+    }
   }
-  return { positions, indices };
+  return {
+    positions,
+    indices,
+    ...(hasAnyUvs ? { uvs } : {}),
+    ...(hasAnyGroups ? { groups } : {}),
+  };
 }
 
 function lift(node: Node, prefix: string, key: string, index: number[], transform: RigidTransform, into: NodeBuilder) {

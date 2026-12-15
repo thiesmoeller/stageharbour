@@ -470,12 +470,14 @@ test('a part geometry has one material slot per stock material and finishable fa
   assertFinite(built.geometry);
   assertGroupsCover(built.geometry);
   // ADR 0015: plate+frame come from placementMesh; Steckfüße stay formula solids.
+  // Authored placementMesh preserves per-body materials, trait faces (`belag`), and planar UVs.
   assert.ok(deck.placementMesh);
-  assert.deepEqual(built.slots[0], { index: 0, material: 'geometry' });
+  assert.deepEqual(built.slots[0], { index: 0, material: 'birch-12', face: 'belag' });
+  assert.ok(built.slots.some(slot => slot.material === 'buehnenrahmen-40x68'));
   assert.ok(built.slots.some(slot => slot.material === 'gummifuss-50'));
   assert.ok(built.slots.some(slot => slot.material === 'steckfuss-rohr-50'));
-  assert.equal(built.slots.filter(slot => slot.material === 'birch-12').length, 0);
-  assert.equal(built.slots.filter(slot => slot.material === 'buehnenrahmen-40x68').length, 0);
+  const deckUvs = attribute(built.geometry, 'uv');
+  assert.ok(deckUvs.some(value => value > 0.5), 'authored placementMesh has non-zero planar UVs');
   // Authored mesh + eight leg solids (4× gummi box + 4× tube as boxes of 24 verts).
   const childOnly = buildPartGeometry({
     solids: deck.solids.filter(solid => solid.path.length > 0),
@@ -534,6 +536,19 @@ test('placed parts: geometry of the placed solids equals the local geometry move
     assertFinite(world.geometry);
     assertWindingMatchesNormals(world.geometry, label);
   }
+});
+
+test('faceSplits splits finishable faces into lower and upper band slots with real-world slotSizes', () => {
+  const wallResolved = resolvePart(STARTER_WALL, { variant: 'doorLeft' }, STARTER_CONTEXT);
+  const split = buildPartGeometry(wallResolved, { faceSplits: { front: 1000 } });
+  assertFinite(split.geometry);
+  assertGroupsCover(split.geometry);
+  const lowerIndex = split.slots.findIndex(slot => slot.face === 'front' && slot.band === 'lower');
+  const upperIndex = split.slots.findIndex(slot => slot.face === 'front' && slot.band === 'upper');
+  assert.ok(lowerIndex >= 0, 'has front lower band slot');
+  assert.ok(upperIndex >= 0, 'has front upper band slot');
+  assert.deepEqual(split.slotSizes[lowerIndex], { widthMm: 1200, heightMm: 2400 });
+  assert.deepEqual(split.slotSizes[upperIndex], { widthMm: 1200, heightMm: 2400 });
 });
 
 test('geometry builds without a DOM', () => {

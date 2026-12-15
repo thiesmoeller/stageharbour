@@ -17,6 +17,8 @@ export type GeometryOptions = {
    * `mm`: the same mapping left in millimetres.
    */
   uv?: 'face' | 'mm';
+  /** Optional horizontal band split height (mm from face bottom) per finishable face key. */
+  faceSplits?: Readonly<Record<string, number>>;
 };
 
 type SideMesh = { side: Exclude<PartFaceSide, 'all'>; indices: number[] };
@@ -272,28 +274,115 @@ export type PartGeometrySlot = {
   index: number;
   /** Stock material of the solids drawn with this slot. */
   material: string;
-  /** Face key (as in `ResolvedPart.faces`) when the slot is a finishable face. */
+  /** Face key (as in `ResolvedPart.faces`, or `face/<id>` for authored geometry) when finishable. */
   face?: string;
+  /** Present only when a finishable face is split horizontally into lower/upper bands. */
+  band?: 'lower' | 'upper';
 };
 
-export type PartGeometry = { geometry: BufferGeometry; slots: PartGeometrySlot[] };
+export type PartGeometrySlotSize = { widthMm: number; heightMm: number };
+
+export type PartGeometry = {
+  geometry: BufferGeometry;
+  slots: PartGeometrySlot[];
+  /** Planar face dimensions (mm) parallel to `slots`, used for real-world texture tiling. */
+  slotSizes: PartGeometrySlotSize[];
+};
+
+function solidSideSizeMm(solid: ResolvedSolid, side: SideMesh['side']): PartGeometrySlotSize {
+  if (solid.kind === 'sheet') {
+    const bounds = polygonBounds(solid.outline);
+    if (side === 'edge') return { widthMm: Math.max(1, solid.thickness), heightMm: Math.max(1, bounds.height) };
+    return { widthMm: Math.max(1, bounds.width), heightMm: Math.max(1, bounds.height) };
+  }
+  if (side === 'left' || side === 'right') return { widthMm: Math.max(1, solid.size.z), heightMm: Math.max(1, solid.size.y) };
+  if (side === 'top' || side === 'bottom') return { widthMm: Math.max(1, solid.size.x), heightMm: Math.max(1, solid.size.z) };
+  return { widthMm: Math.max(1, solid.size.x), heightMm: Math.max(1, solid.size.y) };
+}
 
 /**
- * Indexed mesh from editable geometry (ADR 0014). One material slot; finishes attach later
- * via stable face ids on the geometry document, not triangle indices.
+ * Clips a list of indexed triangles against a horizontal UV split `v = vSplit`, appending any
+ * interpolated seam vertices directly into `positions`/`normals`/`uvs`.
  */
-export function buildAuthoredGeometry(
+function clipTrianglesByV(
+  positions: number[],
+  normals: number[],
+  uvs: number[],
+  indices: readonly number[],
+  vSplit: number,
+): { lower: number[]; upper: number[] } {
+  const lower: number[] = [];
+  const upper: number[] = [];
+  const lerpVert = (a: number, b: number, t: number): number => {
+    const idx = positions.length / 3;
+    const ax = positions[a * 3]!, ay = positions[a * 3 + 1]!, az = positions[a * 3 + 2]!;
+    const bx = positions[b * 3]!, by = positions[b * 3 + 1]!, bz = positions[b * 3 + 2]!;
+    positions.push(ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t);
+    const anx = normals[a * 3]!, any = normals[a * 3 + 1]!, anz = normals[a * 3 + 2]!;
+    const bnx = normals[b * 3]!, bny = normals[b * 3 + 1]!, bnz = normals[b * 3 + 2]!;
+    const nx = anx + (bnx - anx) * t, ny = any + (bny - any) * t, nz = anz + (bnz - anz) * t;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    normals.push(nx / len, ny / len, nz / len);
+    const au = uvs[a * 2]!, av = uvs[a * 2 + 1]!;
+    const bu = uvs[b * 2]!, bv = uvs[b * 2 + 1]!;
+    uvs.push(au + (bu - au) * t, av + (bv - av) * t);
+    return idx;
+  };
+  const clipPoly = (poly: number[], keepLower: boolean): number[] => {
+    const out: number[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
+      const va = uvs[a * 2 + 1]!, vb = uvs[b * 2 + 1]!;
+      const inA = keepLower ? va <= vSplit + 1e-6 : va >= vSplit - 1e-6;
+      const inB = keepLower ? vb <= vSplit + 1e-6 : vb >= vSplit - 1e-6;
+      if (inA) out.push(a);
+      if (inA !== inB && Math.abs(vb - va) > 1e-9) {
+        const t = Math.max(0, Math.min(1, (vSplit - va) / (vb - va)));
+        out.push(lerpVert(a, b, t));
+      }
+    }
+    return out;
+  };
+  const fan = (poly: number[], target: number[]) => {
+    for (let i = 1; i + 1 < poly.length; i++) target.push(poly[0]!, poly[i]!, poly[i + 1]!);
+  };
+  for (let i = 0; i < indices.length; i += 3) {
+    const tri = [indices[i]!, indices[i + 1]!, indices[i + 2]!];
+    const v0 = uvs[tri[0]! * 2 + 1]!, v1 = uvs[tri[1]! * 2 + 1]!, v2 = uvs[tri[2]! * 2 + 1]!;
+    if (v0 <= vSplit + 1e-6 && v1 <= vSplit + 1e-6 && v2 <= vSplit + 1e-6) {
+      lower.push(tri[0]!, tri[1]!, tri[2]!);
+    } else if (v0 >= vSplit - 1e-6 && v1 >= vSplit - 1e-6 && v2 >= vSplit - 1e-6) {
+      upper.push(tri[0]!, tri[1]!, tri[2]!);
+    } else {
+      fan(clipPoly(tri, true), lower);
+      fan(clipPoly(tri, false), upper);
+    }
+  }
+  return { lower, upper };
+}
+
+type TraitFaceMatcher = { key: string; material: string; normal: { x: number; y: number; z: number } };
+
+function appendAuthoredMesh(
   mesh: NonNullable<ResolvedPart['placementMesh']>,
-  material = 'geometry',
-): PartGeometry {
-  const positions = mesh.positions;
-  const nCount = positions.length / 3;
+  positions: number[],
+  normals: number[],
+  uvs: number[],
+  slots: PartGeometrySlot[],
+  slotSizes: PartGeometrySlotSize[],
+  groups: Map<string, { indices: number[]; slot: number }>,
+  defaultMaterial: string,
+  traitMatchers: readonly TraitFaceMatcher[],
+  faceSplits?: Readonly<Record<string, number>>,
+): void {
+  const authoredPositions = mesh.positions;
+  const nCount = authoredPositions.length / 3;
   const accum = Array.from({ length: nCount }, () => ({ x: 0, y: 0, z: 0 }));
   for (let i = 0; i < mesh.indices.length; i += 3) {
     const ia = mesh.indices[i]!, ib = mesh.indices[i + 1]!, ic = mesh.indices[i + 2]!;
-    const ax = positions[ia * 3]!, ay = positions[ia * 3 + 1]!, az = positions[ia * 3 + 2]!;
-    const bx = positions[ib * 3]!, by = positions[ib * 3 + 1]!, bz = positions[ib * 3 + 2]!;
-    const cx = positions[ic * 3]!, cy = positions[ic * 3 + 1]!, cz = positions[ic * 3 + 2]!;
+    const ax = authoredPositions[ia * 3]!, ay = authoredPositions[ia * 3 + 1]!, az = authoredPositions[ia * 3 + 2]!;
+    const bx = authoredPositions[ib * 3]!, by = authoredPositions[ib * 3 + 1]!, bz = authoredPositions[ib * 3 + 2]!;
+    const cx = authoredPositions[ic * 3]!, cy = authoredPositions[ic * 3 + 1]!, cz = authoredPositions[ic * 3 + 2]!;
     const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
     const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
     const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
@@ -301,17 +390,88 @@ export function buildAuthoredGeometry(
       accum[idx]!.x += nx; accum[idx]!.y += ny; accum[idx]!.z += nz;
     }
   }
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  for (const n of accum) {
+  const base = positions.length / 3;
+  const hasUvs = !!(mesh.uvs && mesh.uvs.length === nCount * 2);
+  for (let i = 0; i < nCount; i++) {
+    positions.push(authoredPositions[i * 3]!, authoredPositions[i * 3 + 1]!, authoredPositions[i * 3 + 2]!);
+    const n = accum[i]!;
     const len = Math.hypot(n.x, n.y, n.z) || 1;
     normals.push(n.x / len, n.y / len, n.z / len);
-    uvs.push(0, 0);
+    if (hasUvs) uvs.push(mesh.uvs![i * 2]!, mesh.uvs![i * 2 + 1]!);
+    else uvs.push(0, 0);
   }
-  return {
-    geometry: toGeometry(positions, normals, uvs, [{ indices: [...mesh.indices], slot: 0 }]),
-    slots: [{ index: 0, material }],
+
+  const ensureSlot = (
+    key: string,
+    slotDef: Omit<PartGeometrySlot, 'index'>,
+    size: PartGeometrySlotSize,
+  ) => {
+    let group = groups.get(key);
+    if (!group) {
+      group = { indices: [], slot: slots.length };
+      groups.set(key, group);
+      slots.push({ index: slots.length, ...slotDef });
+      slotSizes.push(size);
+    }
+    return group;
   };
+
+  if (mesh.groups?.length) {
+    for (const meshGroup of mesh.groups) {
+      const mat = meshGroup.material || defaultMaterial;
+      let resolvedFace = meshGroup.face;
+      if (meshGroup.normal && traitMatchers.length) {
+        const gn = meshGroup.normal;
+        const matched = traitMatchers.find(
+          m => m.material === mat && (m.normal.x * gn.x + m.normal.y * gn.y + m.normal.z * gn.z) > 0.99,
+        );
+        if (matched) resolvedFace = matched.key;
+      }
+      const size: PartGeometrySlotSize = {
+        widthMm: Math.max(1, meshGroup.faceWidthMm ?? 1000),
+        heightMm: Math.max(1, meshGroup.faceHeightMm ?? 1000),
+      };
+      const slice: number[] = [];
+      const end = Math.min(mesh.indices.length, meshGroup.start + meshGroup.count);
+      for (let i = meshGroup.start; i < end; i++) slice.push(base + mesh.indices[i]!);
+      const splitMm = resolvedFace !== undefined ? faceSplits?.[resolvedFace] : undefined;
+      if (resolvedFace !== undefined && splitMm !== undefined && splitMm > 0 && splitMm < size.heightMm) {
+        const { lower, upper } = clipTrianglesByV(positions, normals, uvs, slice, splitMm / size.heightMm);
+        if (lower.length) {
+          const g = ensureSlot(`face|${resolvedFace}|lower|${mat}`, { material: mat, face: resolvedFace, band: 'lower' }, size);
+          for (const idx of lower) g.indices.push(idx);
+        }
+        if (upper.length) {
+          const g = ensureSlot(`face|${resolvedFace}|upper|${mat}`, { material: mat, face: resolvedFace, band: 'upper' }, size);
+          for (const idx of upper) g.indices.push(idx);
+        }
+      } else {
+        const key = resolvedFace !== undefined ? `face|${resolvedFace}|${mat}` : `material|${mat}`;
+        const g = ensureSlot(key, { material: mat, ...(resolvedFace !== undefined ? { face: resolvedFace } : {}) }, size);
+        for (const idx of slice) g.indices.push(idx);
+      }
+    }
+    return;
+  }
+
+  const group = ensureSlot(`authored|${defaultMaterial}`, { material: defaultMaterial }, { widthMm: 1000, heightMm: 1000 });
+  for (const index of mesh.indices) group.indices.push(base + index);
+}
+
+/**
+ * Indexed mesh from editable geometry (ADR 0014), preserving per-body material slots,
+ * stable face keys (`face/<id>`), and planar UVs.
+ */
+export function buildAuthoredGeometry(
+  mesh: NonNullable<ResolvedPart['placementMesh']>,
+  material = 'geometry',
+): PartGeometry {
+  const positions: number[] = [], normals: number[] = [], uvs: number[] = [];
+  const slots: PartGeometrySlot[] = [];
+  const slotSizes: PartGeometrySlotSize[] = [];
+  const groups = new Map<string, { indices: number[]; slot: number }>();
+  appendAuthoredMesh(mesh, positions, normals, uvs, slots, slotSizes, groups, material, []);
+  return { geometry: toGeometry(positions, normals, uvs, [...groups.values()]), slots, slotSizes };
 }
 
 /**
@@ -327,8 +487,12 @@ export function buildPartGeometry(
   options: GeometryOptions = {},
 ): PartGeometry {
   const hasAuthored = !!(part.placementMesh && part.placementMesh.indices.length > 0);
-  if (hasAuthored && !part.solids.some(solid => solid.path.length > 0)) {
-    return buildAuthoredGeometry(part.placementMesh!);
+  const solidMaterialById = new Map(part.solids.map(solid => [solid.id, solid.material]));
+  const traitMatchers: TraitFaceMatcher[] = [];
+  for (const face of part.faces) {
+    if (!face.plane) continue;
+    const mat = solidMaterialById.get(face.solid);
+    if (mat) traitMatchers.push({ key: face.key, material: mat, normal: face.plane.normal });
   }
   const faceOf = new Map<string, string>();
   for (const face of part.faces) {
@@ -336,39 +500,30 @@ export function buildPartGeometry(
     if (!faceOf.has(key)) faceOf.set(key, face.key);
   }
   const slots: PartGeometrySlot[] = [];
+  const slotSizes: PartGeometrySlotSize[] = [];
   const groups = new Map<string, { indices: number[]; slot: number }>();
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [];
 
   if (hasAuthored) {
-    const mesh = part.placementMesh!;
-    const authoredPositions = mesh.positions;
-    const nCount = authoredPositions.length / 3;
-    const accum = Array.from({ length: nCount }, () => ({ x: 0, y: 0, z: 0 }));
-    for (let i = 0; i < mesh.indices.length; i += 3) {
-      const ia = mesh.indices[i]!, ib = mesh.indices[i + 1]!, ic = mesh.indices[i + 2]!;
-      const ax = authoredPositions[ia * 3]!, ay = authoredPositions[ia * 3 + 1]!, az = authoredPositions[ia * 3 + 2]!;
-      const bx = authoredPositions[ib * 3]!, by = authoredPositions[ib * 3 + 1]!, bz = authoredPositions[ib * 3 + 2]!;
-      const cx = authoredPositions[ic * 3]!, cy = authoredPositions[ic * 3 + 1]!, cz = authoredPositions[ic * 3 + 2]!;
-      const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
-      const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
-      const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-      for (const idx of [ia, ib, ic]) {
-        accum[idx]!.x += nx; accum[idx]!.y += ny; accum[idx]!.z += nz;
-      }
-    }
-    const base = positions.length / 3;
-    for (let i = 0; i < nCount; i++) {
-      positions.push(authoredPositions[i * 3]!, authoredPositions[i * 3 + 1]!, authoredPositions[i * 3 + 2]!);
-      const n = accum[i]!;
-      const len = Math.hypot(n.x, n.y, n.z) || 1;
-      normals.push(n.x / len, n.y / len, n.z / len);
-      uvs.push(0, 0);
-    }
-    const group = { indices: [] as number[], slot: slots.length };
-    groups.set('authored|geometry', group);
-    slots.push({ index: slots.length, material: 'geometry' });
-    for (const index of mesh.indices) group.indices.push(base + index);
+    appendAuthoredMesh(
+      part.placementMesh!, positions, normals, uvs, slots, slotSizes, groups, 'geometry', traitMatchers, options.faceSplits,
+    );
   }
+
+  const ensureSolidSlot = (
+    key: string,
+    slotDef: Omit<PartGeometrySlot, 'index'>,
+    size: PartGeometrySlotSize,
+  ) => {
+    let group = groups.get(key);
+    if (!group) {
+      group = { indices: [], slot: slots.length };
+      groups.set(key, group);
+      slots.push({ index: slots.length, ...slotDef });
+      slotSizes.push(size);
+    }
+    return group;
+  };
 
   const solids = hasAuthored
     ? part.solids.filter(solid => solid.path.length > 0)
@@ -381,17 +536,27 @@ export function buildPartGeometry(
     for (const value of mesh.uvs) uvs.push(value);
     for (const side of mesh.sides) {
       const face = faceOf.get(`${solid.id}|${side.side}`) ?? faceOf.get(`${solid.id}|all`);
-      const key = face !== undefined ? `face|${face}|${solid.material}` : `material|${solid.material}`;
-      let group = groups.get(key);
-      if (!group) {
-        group = { indices: [], slot: slots.length };
-        groups.set(key, group);
-        slots.push({ index: slots.length, material: solid.material, ...(face !== undefined ? { face } : {}) });
+      const size = solidSideSizeMm(solid, side.side);
+      const shifted = side.indices.map(index => base + index);
+      const splitMm = face !== undefined && options.uv !== 'mm' ? options.faceSplits?.[face] : undefined;
+      if (face !== undefined && splitMm !== undefined && splitMm > 0 && splitMm < size.heightMm) {
+        const { lower, upper } = clipTrianglesByV(positions, normals, uvs, shifted, splitMm / size.heightMm);
+        if (lower.length) {
+          const g = ensureSolidSlot(`face|${face}|lower|${solid.material}`, { material: solid.material, face, band: 'lower' }, size);
+          for (const idx of lower) g.indices.push(idx);
+        }
+        if (upper.length) {
+          const g = ensureSolidSlot(`face|${face}|upper|${solid.material}`, { material: solid.material, face, band: 'upper' }, size);
+          for (const idx of upper) g.indices.push(idx);
+        }
+      } else {
+        const key = face !== undefined ? `face|${face}|${solid.material}` : `material|${solid.material}`;
+        const g = ensureSolidSlot(key, { material: solid.material, ...(face !== undefined ? { face } : {}) }, size);
+        for (const idx of shifted) g.indices.push(idx);
       }
-      for (const index of side.indices) group.indices.push(base + index);
     }
   }
-  return { geometry: toGeometry(positions, normals, uvs, [...groups.values()]), slots };
+  return { geometry: toGeometry(positions, normals, uvs, [...groups.values()]), slots, slotSizes };
 }
 
 /**

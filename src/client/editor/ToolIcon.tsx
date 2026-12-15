@@ -13,6 +13,8 @@ const paths = {
   rotate: 'M20 7v5h-5M20 12a8 8 0 1 0-2 6',
   /** Face + outward arrow — Größe ziehen / push-pull (not the fit-corners expand). */
   pushPull: 'M4 5h10v14H4V5Zm10 5h6m-2.5-3L21 12l-3.5 3',
+  /** Paint bucket + drop — Material / Tapete auf Flächen auftragen (B). */
+  paint: 'm19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11ZM5 2l5 5M2 13h15m3 4c0 1.7-1 3-2 3s-2-1.3-2-3c0-1.2 2-3.5 2-3.5s2 2.3 2 3.5Z',
   tray: 'M3 4h18v16H3V4Zm11 0v16m3-12h1m-1 4h1m-1 4h1',
   back: 'M15 5 8 12l7 7M8 12h13',
   forward: 'M9 5l7 7-7 7m7-7H3',

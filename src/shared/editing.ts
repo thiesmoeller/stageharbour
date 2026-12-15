@@ -56,6 +56,21 @@ export function applyObjectFinishes(
   });
 }
 
+export function paintObjectFace(
+  layout: Layout,
+  objectId: string,
+  face: string,
+  finish: PartFaceFinish | undefined,
+  options?: { allMatchingFaces?: boolean },
+): Layout {
+  const target = layout.objects.find(object => object.id === objectId);
+  if (!target) return layout;
+  const targetIds = options?.allMatchingFaces
+    ? layout.objects.filter(object => object.part.id === target.part.id).map(object => object.id)
+    : [objectId];
+  return applyObjectFinishes(layout, targetIds, { [face]: finish });
+}
+
 /** Kept as a user action name: paint the standard wall face traits uniformly. */
 export function applyWallFinish(layout: Layout, objectIds: readonly string[], finish: string | undefined): Layout {
   const uniform = applyUniformFinish(finish ? { kind: 'library', ref: finish } : undefined);

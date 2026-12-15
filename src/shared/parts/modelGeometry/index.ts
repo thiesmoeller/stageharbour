@@ -53,6 +53,7 @@ export {
   placementOf,
   type GeometryPlacement,
   type PlacementMesh,
+  type PlacementMeshGroup,
 } from './placement.js';
 export { documentValid, loopPositions, polygonNormal } from './validate.js';
 export { repairSelfIntersectingPolygon3, repairSelfIntersectingRing } from './polygonRepair.js';

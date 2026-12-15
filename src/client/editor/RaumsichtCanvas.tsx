@@ -11,6 +11,7 @@ import { defaultLighting, type StageLightingSettings } from '../../shared/lighti
 import type { PartMaterial } from '../../shared/parts/definition.js';
 import type { PlanDisplayOptions } from '../../shared/planDisplay.js';
 import { defaultPlanDisplay } from '../../shared/planDisplay.js';
+import type { SurfaceFinish } from '../../shared/surfaces.js';
 import type { StageModel } from '../../shared/transforms.js';
 import { trussHangWorld } from '../../shared/truss.js';
 import { stageViewCamera, stageViewEye, type StageBounds, type StageViewPreset, type Vec3, type Viewport } from '../stage/cameraFraming.js';
@@ -31,7 +32,8 @@ import { stageElements } from './stageElements.js';
 import { StageLighting } from './StageLighting.js';
 import { StageDisplay } from './stageMaterialHooks.js';
 import { StageTransformControls } from './StageTransformControls.js';
-import { isCommandMenuTarget, isDocumentNavigation, isTypingTarget, modalOwnsKeyboard, stageViewToolForKey } from '../keyboard.js';
+import { isCommandMenuTarget, isDocumentNavigation, isTypingTarget, modalOwnsKeyboard, stageViewToolForKey, type StageViewTool } from '../keyboard.js';
+import { PaintPalette } from './PaintPalette.js';
 import { ToolIcon } from './ToolIcon.js';
 import { VenueFloor } from './VenueFloor.js';
 import { useBlockBrowserZoom } from './viewportWheel.js';
@@ -236,7 +238,9 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   useEffect(() => {
     if (editing.frameSelectionRequest) frame(true);
   }, [editing.frameSelectionRequest]);
-  const [mode, setMode] = useState<'select' | 'translate' | 'rotate' | 'pushPull'>('select');
+  const [mode, setMode] = useState<StageViewTool>('select');
+  const [paintBrush, setPaintBrush] = useState<SurfaceFinish | undefined>({ kind: 'paint', ral: '9010' });
+  const [paintStatus, setPaintStatus] = useState('');
   const [detailed, setDetailed] = useState(false);
   const [theme, setThemeState] = useState<LightThemeId>(readStoredTheme);
   function setTheme(next: LightThemeId) { setThemeState(next); storeTheme(next); }
@@ -271,12 +275,13 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
         if (!editing.onTransform) return;
       }
       if (next === 'pushPull' && !editing.onPushPull) return;
+      if (next === 'paint' && !editing.onPaintFace) return;
       event.preventDefault();
       setMode(next);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [aimOnly, mode, editing.onTransform, editing.onPushPull]);
+  }, [aimOnly, mode, editing.onTransform, editing.onPushPull, editing.onPaintFace]);
   // The stage is drawn mirrored in X, so audience-left is on the left of the picture.
   const mirrorWidth = model.floor.width;
   const viewTarget: Vec3 = [(mirrorWidth - target.x) / 1000, target.y / 1000, target.z / 1000];
@@ -291,6 +296,7 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   const elements = useMemo(() => stageElements(layout, venue), [layout, venue]);
   const stageTop = Math.max(3000, venue.ceilingHeight ?? 0, ...model.walls.map(wall => wall.center.y + wall.size.y / 2));
   const bounds: StageBounds = { min: [0, 0, 0], max: [model.floor.width / 1000, stageTop / 1000, model.floor.depth / 1000] };
+  const paintMode = mode === 'paint' && !!editing.onPaintFace;
   const interaction = useMemo(() => ({
     assets, workspaceId, mirrorWidth, model, venueEditable: editing.venueEditable,
     selectedIds: editing.selectedIds ?? [], onSelect: editing.onSelect,
@@ -298,8 +304,24 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
     selectedFixtureId, onFixtureSelect: onFixtureSelect ? (id: string) => onFixtureSelect(id) : undefined,
     lightBoardLive: hangLit ? lightBoardLive : undefined,
     materials,
-  }), [assets, workspaceId, mirrorWidth, model, editing.venueEditable, editing.selectedIds, editing.onSelect, hangPlan, planDisplay,
-    venue.width, venue.depth, selectedFixtureId, onFixtureSelect, hangLit, lightBoardLive, materials]);
+    paintMode,
+    onPaintFace: editing.onPaintFace
+      ? (objectId: string, face: string, options?: { allMatchingFaces?: boolean }) => {
+        editing.onPaintFace?.(objectId, face, paintBrush, options);
+        setPaintStatus(options?.allMatchingFaces
+          ? t('Applied to all matching parts.', 'Auf alle gleichen Bauteile angewendet.')
+          : t('Face painted.', 'Fläche bemalt.'));
+      }
+      : undefined,
+    onSampleFace: (finish: SurfaceFinish | undefined, faceLabel: string) => {
+      setPaintBrush(finish);
+      setPaintStatus(finish
+        ? t(`Sampled from ${faceLabel}.`, `Pipette: von ${faceLabel} übernommen.`)
+        : t(`${faceLabel} has default stock material.`, `${faceLabel} hat Standard-Material.`));
+    },
+  }), [assets, workspaceId, mirrorWidth, model, editing.venueEditable, editing.selectedIds, editing.onSelect, editing.onPaintFace,
+    hangPlan, planDisplay, venue.width, venue.depth, selectedFixtureId, onFixtureSelect, hangLit, lightBoardLive, materials,
+    paintMode, paintBrush, t]);
   const tools = !aimOnly ? <>
     <button type="button" className="quiet" aria-pressed={mode === 'select'} onClick={() => setMode('select')} title={t("Select in 3D (Space)", "3D auswählen (Leertaste)")} aria-label={t("Select in 3D", "3D auswählen")} aria-keyshortcuts="Space"><ToolIcon name="select" /></button>
     <button type="button" className="quiet" disabled={!editing.pivot} onClick={() => frame(true)} title={t("Fit selection", "Auswahl einpassen")} aria-label={t("Fit selection", "Auswahl einpassen")}><ToolIcon name="expand" /></button>
@@ -309,6 +331,7 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
       <button type="button" className="quiet" aria-pressed={mode === 'rotate'} onClick={() => setMode('rotate')} title={t("Rotate in 3D (Q)", "3D drehen (Q)")} aria-label={t("Rotate in 3D", "3D drehen")} aria-keyshortcuts="Q"><ToolIcon name="rotate" /></button>
     </>}
     {editing.onPushPull && <button type="button" className="quiet" aria-pressed={mode === 'pushPull'} onClick={() => setMode('pushPull')} title={t("Drag to resize (P)", "Größe ziehen (P)")} aria-label={t("Drag to resize", "Größe ziehen")} aria-keyshortcuts="P"><ToolIcon name="pushPull" /></button>}
+    {editing.onPaintFace && <button type="button" className="quiet" aria-pressed={mode === 'paint'} onClick={() => setMode(current => current === 'paint' ? 'select' : 'paint')} title={t("Paint & wallpaper (B)", "Material & Tapete (B)")} aria-label={t("Paint & wallpaper", "Material & Tapete")} aria-keyshortcuts="B"><ToolIcon name="paint" /></button>}
     <DockPortal panel="display"><details className="render-settings" open><summary>{t("Rendering", "Darstellung")}</summary><div className="render-settings-body"><label>{t("Environment", "Umgebung")} <select value={theme} onChange={event => setTheme(lightTheme(event.target.value).id)}>
       {LIGHT_THEME_IDS.map(id => <option key={id} value={id}>{id === "sunset" ? t("Evening", "Abend") : lightTheme(id).label}</option>)}
     </select></label>
@@ -318,7 +341,8 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   return <StageInteraction.Provider value={interaction}>
     {tools && (toolbarHost ? createPortal(tools, toolbarHost) : <div className="render-toolbar">{tools}</div>)}
     <div ref={canvas} className="stage-canvas" role="img" aria-label={t("Venue 3D view", "Raumsicht der Spielstätte")} data-renderer="stage" data-lighting={lighting.enabled ? 'theatre' : 'studio'}
-      data-quality={quality} data-frame-selection={focus || undefined} data-focus-aim={focusAimMode || undefined}>
+      data-quality={quality} data-frame-selection={focus || undefined} data-focus-aim={focusAimMode || undefined} data-paint-mode={paintMode || undefined}>
+      {paintMode && <PaintPalette brush={paintBrush} status={paintStatus} onBrushChange={next => { setPaintBrush(next); setPaintStatus(''); }} onClose={() => setMode('select')} />}
       <WebGlBoundary fallback={t("The 3D view could not start because WebGL is unavailable.", "Die 3D-Ansicht konnte nicht gestartet werden: Dieser Browser stellt kein WebGL bereit.")}>
         <StageCanvas theme={theme} quality={quality} lights={false} camera={camera} cameraRevision={frameRevision} cameraMemory={cameraMemory}
           controls={{
@@ -330,7 +354,7 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
           <StageDisplay.Provider value={enhanced ? RENDERED_DISPLAY : SOLID_DISPLAY}>
             <StageInstances>
               {onCaptureReady && <CaptureBridge onCaptureReady={onCaptureReady} mirrorWidth={mirrorWidth} />}
-              {!aimOnly && <ClearSelectionOnMiss onClear={editing.onClearSelection} onFixtureClear={() => onFixtureSelect?.(null)} focusAimMode={focusAimMode} />}
+              {!aimOnly && <ClearSelectionOnMiss onClear={editing.onClearSelection} onFixtureClear={() => onFixtureSelect?.(null)} focusAimMode={focusAimMode || paintMode} />}
               {!aimOnly && <FocusAimOnSurface enabled={!!focusAimMode} mirrorWidth={mirrorWidth} selectedFixtureId={selectedFixtureId}
                 hangPlan={hangPlan} trusses={venue.trusses} onHangPlanChange={onHangPlanChange} />}
               <StageLighting settings={lighting} width={venue.width} depth={venue.depth}
