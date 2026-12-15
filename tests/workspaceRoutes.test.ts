@@ -84,3 +84,12 @@ test('workbench routes retain production scope and reject malformed paths', () =
   assert.equal(parseWorkspaceLocation('#/next/produktionen/%XY'), undefined);
   assert.equal(parseWorkspaceLocation('#/next/produktionen/p/buehnenbilder/s/extra'), undefined);
 });
+
+test('management URLs round-trip a calendar source and the cross-production task list', () => {
+  for (const hash of ['#/next/productions/p/management', '#/next/productions/p/management/tour/s', '#/next/productions/p/management/tasks', '#/next/my-work']) {
+    const location = parseWorkspaceLocation(hash);
+    assert.ok(location);
+    assert.equal(workspaceHash(location), hash);
+  }
+  assert.equal(parseWorkspaceLocation('#/next/productions/p/management/bogus'), undefined);
+});

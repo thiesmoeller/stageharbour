@@ -301,6 +301,7 @@ export const sceneTemplateSchema = sceneTemplateSummarySchema.extend({
 export type SceneTemplate = z.infer<typeof sceneTemplateSchema>;
 export const sceneTemplateListSchema = z.array(sceneTemplateSummarySchema);
 export const sceneSummarySchema = z.object({
+  revision: z.number().int().nonnegative(),
   id: z.uuid(), name, productionName: name, venueName: name,
   productionId: z.uuid(), venueId: z.uuid(), venueVersionId: z.uuid(),
   venueUpdateAvailable: z.boolean().optional(),
@@ -312,7 +313,6 @@ export const sceneSummarySchema = z.object({
   }).optional(),
 });
 export const sceneSchema = sceneSummarySchema.extend({
-  revision: z.number().int().nonnegative(),
   venue: venueGeometrySchema,
   layout: layoutSchema,
 });

@@ -37,6 +37,8 @@ import type { ConstructionSnapshot } from '../shared/export.js';
 import { registerAssetRoutes } from './assets/routes.js';
 import { registerBrandingRoutes } from './branding/routes.js';
 import { registerScheduleRoutes } from './schedule/routes.js';
+import { registerManagementRoutes } from './management/routes.js';
+import { ManagementError } from '../shared/managementRules.js';
 import { registerSurfaceRoutes } from './surfaces/routes.js';
 import type { ModelCatalogClient } from './assets/polyHavenModels.js';
 import type { SurfaceCatalogClient } from './surfaces/polyHaven.js';
@@ -81,6 +83,7 @@ export async function createApp(db: Database, config: Config, options: {
   registerSurfaceRoutes(app, db, access, config.APP_ORIGIN, storage, options.surfaceCatalog);
   registerBrandingRoutes(app, db, access, config.APP_ORIGIN, config.WORKSPACE_ID, storage);
   registerScheduleRoutes(app, db, access, config.APP_ORIGIN);
+  registerManagementRoutes(app, db, access, config.APP_ORIGIN, leases, clock);
   app.addHook('onResponse', async (request, reply) => {
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) || reply.statusCode >= 400) return;
     if (request.routeOptions.config?.audit === false) return;
@@ -97,6 +100,11 @@ export async function createApp(db: Database, config: Config, options: {
       .orderBy(desc(auditEvent.createdAt), desc(auditEvent.id)).limit(100);
   });
   app.setErrorHandler<FastifyError>((error, request, reply) => {
+    if (error instanceof ManagementError) return reply.code(error.statusCode).send({ message: error.message });
+    const cause = error.cause as { code?: string; constraint?: string } | undefined;
+    if (cause?.code === '23503' && cause.constraint?.startsWith('management_')) {
+      return reply.code(409).send({ message: 'Die Verknüpfungen der Produktionsplanung lassen diese Änderung nicht zu.' });
+    }
     if (error instanceof PartsError) {
       return reply.code(error.statusCode).send({ message: error.message, ...(error.issues ? { issues: error.issues } : {}) });
     }

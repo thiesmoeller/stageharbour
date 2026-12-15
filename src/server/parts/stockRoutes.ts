@@ -22,6 +22,18 @@ import { onConflict, unwrap } from './errors.js';
 type ItemRow = typeof stockItem.$inferSelect;
 type PartInfo = StockPart & { name: string };
 
+export async function readParts(store: Store, workspaceId: string, partIds: readonly string[]): Promise<Map<string, PartInfo>> {
+  if (!partIds.length) return new Map();
+  const rows = await store.select({ part: partDefinition, definition: partRevision.definition }).from(partDefinition)
+    .innerJoin(partRevision, and(
+      eq(partRevision.workspaceId, partDefinition.workspaceId), eq(partRevision.partId, partDefinition.id),
+      eq(partRevision.revision, partDefinition.latestRevision)))
+    .where(and(eq(partDefinition.workspaceId, workspaceId), inArray(partDefinition.id, [...partIds])));
+  return new Map(rows.map(row => [row.part.id, {
+    definition: row.definition, archived: row.part.archivedAt !== null, name: row.part.name,
+  }]));
+}
+
 export function registerStockRoutes(
   app: FastifyInstance, db: Database, access: ReturnType<typeof createAccess>, origin: string, clock: () => Date,
 ) {
@@ -33,18 +45,6 @@ export function registerStockRoutes(
   async function requireEditor(request: FastifyRequest, workspaceId: string) {
     if (request.headers.origin !== origin) throw new AccessError(403, 'Ungültiger Ursprung.');
     return access(request, workspaceId, 'inventory');
-  }
-
-  async function readParts(store: Store, workspaceId: string, partIds: readonly string[]): Promise<Map<string, PartInfo>> {
-    if (!partIds.length) return new Map();
-    const rows = await store.select({ part: partDefinition, definition: partRevision.definition }).from(partDefinition)
-      .innerJoin(partRevision, and(
-        eq(partRevision.workspaceId, partDefinition.workspaceId), eq(partRevision.partId, partDefinition.id),
-        eq(partRevision.revision, partDefinition.latestRevision)))
-      .where(and(eq(partDefinition.workspaceId, workspaceId), inArray(partDefinition.id, [...partIds])));
-    return new Map(rows.map(row => [row.part.id, {
-      definition: row.definition, archived: row.part.archivedAt !== null, name: row.part.name,
-    }]));
   }
 
   function itemOf(row: ItemRow, part: PartInfo | undefined): StockItem {

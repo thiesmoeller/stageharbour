@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { pgTable, text, timestamp, boolean, uuid, pgEnum, primaryKey, index, uniqueIndex, integer, jsonb, foreignKey, check } from 'drizzle-orm/pg-core';
+import type { ManagementRecord } from '../../shared/management.js';
 import type { ConstructionSnapshot } from '../../shared/export.js';
 import type { ConstructionPackage } from '../../shared/package.js';
 import type { Layout, VenueGeometry } from '../../shared/layout.js';
@@ -360,6 +361,7 @@ export const stockCount = pgTable('stock_count', {
   quantity: integer('quantity').notNull().default(0),
   ...dates(),
 }, t => [
+  uniqueIndex('stock_count_workspace_id').on(t.workspaceId, t.id),
   uniqueIndex('stock_count_material').on(t.workspaceId, t.materialKey).where(sql`${t.materialKey} is not null`),
   uniqueIndex('stock_count_part_variant').on(t.workspaceId, t.partId, t.variantKey).where(sql`${t.partId} is not null`),
   foreignKey({ columns: [t.workspaceId, t.materialKey], foreignColumns: [material.workspaceId, material.key], name: 'stock_count_material_fk' }).onDelete('cascade'),
@@ -394,4 +396,42 @@ export const scheduleFeedToken = pgTable('schedule_feed_token', {
 }, t => [
   uniqueIndex('schedule_feed_token_hash_idx').on(t.tokenHash),
   index('schedule_feed_token_workspace_idx').on(t.workspaceId, t.revokedAt),
+]);
+
+/** Typed record payloads with relational keys derived from the same data. */
+export const managementRecord = pgTable('management_record', {
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  record: jsonb('record').notNull().$type<ManagementRecord>(),
+  id: uuid('id').generatedAlwaysAs(sql`(record->>'id')::uuid`).notNull(),
+  revision: integer('revision').generatedAlwaysAs(sql`(record->>'revision')::integer`).notNull(),
+  userId: text('user_id').generatedAlwaysAs(sql`record->>'userId'`),
+  productionId: uuid('production_id').generatedAlwaysAs(sql`(record->>'productionId')::uuid`),
+  venueId: uuid('venue_id').generatedAlwaysAs(sql`(record->>'venueId')::uuid`),
+  sceneId: uuid('scene_id').generatedAlwaysAs(sql`(record->>'sceneId')::uuid`),
+  exportId: uuid('export_id').generatedAlwaysAs(sql`(record->>'exportId')::uuid`),
+  partId: uuid('part_id').generatedAlwaysAs(sql`(record->>'partId')::uuid`),
+  stockId: uuid('stock_id').generatedAlwaysAs(sql`(record->>'stockId')::uuid`),
+  countId: uuid('count_id').generatedAlwaysAs(sql`(record->>'countId')::uuid`),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.id] }),
+  check('management_revision', sql`${t.revision} > 0`),
+  foreignKey({ name: 'management_user', columns: [t.workspaceId, t.userId], foreignColumns: [membership.workspaceId, membership.userId] }).onDelete('cascade'),
+  foreignKey({ name: 'management_production', columns: [t.workspaceId, t.productionId], foreignColumns: [production.workspaceId, production.id] }),
+  foreignKey({ name: 'management_venue', columns: [t.workspaceId, t.venueId], foreignColumns: [venue.workspaceId, venue.id] }),
+  foreignKey({ name: 'management_scene', columns: [t.workspaceId, t.sceneId], foreignColumns: [scene.workspaceId, scene.id] }),
+  foreignKey({ name: 'management_export', columns: [t.workspaceId, t.exportId], foreignColumns: [constructionPlanRevision.workspaceId, constructionPlanRevision.id] }),
+  foreignKey({ name: 'management_part', columns: [t.workspaceId, t.partId], foreignColumns: [partDefinition.workspaceId, partDefinition.id] }),
+  foreignKey({ name: 'management_stock', columns: [t.workspaceId, t.stockId], foreignColumns: [stockItem.workspaceId, stockItem.id] }),
+  foreignKey({ name: 'management_count', columns: [t.workspaceId, t.countId], foreignColumns: [stockCount.workspaceId, stockCount.id] }),
+]);
+
+export const managementLink = pgTable('management_link', {
+  workspaceId: uuid('workspace_id').notNull(),
+  sourceId: uuid('source_id').notNull(),
+  targetId: uuid('target_id').notNull(),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.sourceId, t.targetId] }),
+  foreignKey({ name: 'management_source', columns: [t.workspaceId, t.sourceId], foreignColumns: [managementRecord.workspaceId, managementRecord.id] }).onDelete('cascade'),
+  foreignKey({ name: 'management_target', columns: [t.workspaceId, t.targetId], foreignColumns: [managementRecord.workspaceId, managementRecord.id] }),
+  index('management_target_idx').on(t.workspaceId, t.targetId),
 ]);

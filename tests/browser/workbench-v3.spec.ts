@@ -400,7 +400,10 @@ test('scopes the production URL and saves a wall placement through the local ada
   const backup = await (await saved).path();
   expect(backup).toBeTruthy();
   await page.getByRole('button', { name: 'Auf Beispiel zurücksetzen' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Zurücksetzen' }).click();
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByRole('dialog').getByRole('button', { name: 'Zurücksetzen' }).click(),
+  ]);
   await expect(page.getByRole('button', { name: /Bühnenbild 1 Beispielsaal/ })).toBeVisible();
   await localTools.click();
   await page.getByRole('button', { name: /Arbeitsbereich laden/ }).click();
@@ -1107,8 +1110,10 @@ test('production planning forecasts February and June, and snapshots venue terms
   await expect(sticky).toContainText('164,00');
 
   await page.getByRole('tab', { name: /Checkliste/ }).click();
-  await page.getByRole('checkbox', { name: 'Erledigt: Kostümwechsel proben' }).check();
-  await expect(page.getByRole('progressbar', { name: 'Künstlerische Vorbereitung' })).toHaveAttribute('value', '2');
+  await expect(page.getByRole('tabpanel')).toContainText('Kostümwechsel proben');
+  await expect(page.getByRole('tabpanel').getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('progressbar', { name: 'Künstlerische Vorbereitung' })).toHaveAttribute('value', '1');
+  await expect(page.getByRole('link', { name: 'Übernahme prüfen' })).toBeVisible();
 });
 
 test('production planning supports multi-tier ticket pricing and Theaterkasse actuals reconciliation', async ({ page }) => {

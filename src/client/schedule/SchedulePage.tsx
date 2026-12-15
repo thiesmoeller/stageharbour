@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
-  addDaysIso, exportScheduleIcs, findAvailabilityConflicts, findHolidayOverlaps,
+  addDaysIso, berlinInstant, exportScheduleIcs, findAvailabilityConflicts, findHolidayOverlaps,
   importTerminPlanerJson, isValidIsoDate, scheduleEventSchema, type HolidayCalendar, type SchedulePayload,
   type ScheduleEvent, type ScheduleEventType, type ScheduleMember,
 } from '../../shared/schedule.js';
@@ -8,7 +8,10 @@ import { ApiError, request } from '../api.js';
 import { useLocale } from '../i18n.js';
 import { localCapabilities } from '../local/mode.js';
 import { HolidayCalendars } from './HolidayCalendars.js';
-import { getLocalStore } from '../local/boot.js';
+import { sceneListSchema } from '../../shared/layout.js';
+import { managementViewSchema, type ManagementRecord } from '../../shared/management.js';
+import { combineSchedule, type ManagedEvent } from '../../shared/managementCalendar.js';
+import { workspaceHash } from '../workspaceRoutes.js';
 import { replaceWorkspaceSchedule, useWorkspaceSchedule } from './scheduleStore.js';
 import './schedule.css';
 
@@ -24,9 +27,12 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
   canEdit?: boolean;
 }) {
   const { t, locale } = useLocale();
-  const { members, manualEvents, events, holidays } = useWorkspaceSchedule();
+  const { members, manualEvents, events: baseEvents, holidays } = useWorkspaceSchedule();
+  const [records, setRecords] = useState<ManagementRecord[]>([]);
+  const [deadlines, setDeadlines] = useState(false);
+  const events: (ScheduleEvent | ManagedEvent)[] = combineSchedule(baseEvents, records, deadlines);
   const hosted = !localCapabilities.local;
-  const [productions] = useState(() => hosted ? [] : getLocalStore().getSnapshot().productions);
+  const [productions, setProductions] = useState<{id: string; name: string}[]>([]);
   const [productionId, setProductionId] = useState(productions.length === 1 ? productions[0]!.id : '');
 
   const [version, setVersion] = useState<number>();
@@ -49,6 +55,9 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
   const [title, setTitle] = useState('');
   const [startDate, setStartDate] = useState(selectedDay);
   const [endDateInclusive, setEndDateInclusive] = useState(selectedDay);
+  const [allDay, setAllDay] = useState(true);
+  const [fromTime, setFromTime] = useState('18:00');
+  const [toTime, setToTime] = useState('20:00');
   const [location, setLocation] = useState('');
   const [comment, setComment] = useState('');
   const [notice, setNotice] = useState('');
@@ -57,9 +66,14 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
   const loadSchedule = useCallback(async () => {
     setError('');
     try {
-      const data = await api<SchedulePayload>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/schedule`,
-      );
+      const base = `/api/workspaces/${encodeURIComponent(workspaceId)}`;
+      const [data, management, scenes] = await Promise.all([
+        api<SchedulePayload>(base + '/schedule'), request(base + '/management'), request(base + '/scenes'),
+      ]);
+      setRecords(managementViewSchema.parse(management).records);
+      const names = new Map(sceneListSchema.parse(scenes).map(s => [s.productionId, s.productionName]));
+      setProductions(Array.from(names, ([id, name]) => ({ id, name })));
+      if (names.size === 1) setProductionId([...names.keys()][0]!);
       setVersion(data.version);
       setCalendars(data.holidayCalendars ?? []);
       setConflicted(false);
@@ -137,8 +151,14 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
 
   const draftSpan = useMemo(() => {
     if (!isValidIsoDate(startDate) || !isValidIsoDate(endDateInclusive) || endDateInclusive < startDate) return null;
-    return { start: startDate, end: addDaysIso(endDateInclusive, 1), allDay: true };
-  }, [startDate, endDateInclusive]);
+    if (allDay) return { start: startDate, end: addDaysIso(endDateInclusive, 1), allDay };
+    const start = startDate + 'T' + fromTime + ':00';
+    const end = endDateInclusive + 'T' + toTime + ':00';
+    try {
+      if (berlinInstant(start) < berlinInstant(end)) return { start, end, allDay };
+    } catch { /* Invalid wall clock time, including a daylight saving transition. */ }
+    return null;
+  }, [startDate, endDateInclusive, allDay, fromTime, toTime]);
 
   const draftConflicts = useMemo(
     () => !draftSpan || eventType === 'nicht_da' ? [] : findAvailabilityConflicts(events, members, draftSpan),
@@ -204,7 +224,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
   }
 
   function handleExportIcs() {
-    const ics = exportScheduleIcs(events, { calendarName: 'StageHarbour Termine' });
+    const ics = exportScheduleIcs(combineSchedule(baseEvents, records, false), { calendarName: 'StageHarbour Termine' });
     const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -313,6 +333,19 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
       {(conflicted || version === undefined) && <button type="button" className="quiet" onClick={() => void loadSchedule()}>{t('Reload latest', 'Aktuellen Stand laden')}</button>}
     </div>}
 
+    {canEdit && <details className="schedule-calendar-card">
+      <summary>{t('Calendar members', 'Kalendermitglieder')} ({members.length})</summary>
+      <p className="muted">{members.map(m => m.name).join(' · ')}</p>
+      <form className="schedule-header-actions" onSubmit={async e => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const name = String(new FormData(form).get('member')).trim();
+        if (name && await persist([...members, { id: crypto.randomUUID(), name, color: '#286a62' }], manualEvents)) form.reset();
+      }}>
+        <label>{t('Name', 'Name')} <input name="member" required maxLength={120} /></label>
+        <button disabled={busy || members.length >= 200}>{t('Add to calendar', 'In Kalender aufnehmen')}</button>
+      </form>
+    </details>}
     <HolidayCalendars calendars={calendars} canEdit={canEdit} saving={busy}
       onSave={next => persist(members, manualEvents, next)} />
 
@@ -327,7 +360,9 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
           <button type="button" className="quiet" onClick={() => pickDay('2027-06-05')}>Jun 2027</button>
         </>}
       </div>
-      <div className="schedule-filters" role="group" aria-label={t('Filter events', 'Termine filtern')}>
+      <label><input type="checkbox" checked={deadlines} onChange={e => setDeadlines(e.target.checked)} />
+        {t('Task deadlines', 'Aufgabenfristen')}</label>
+      <div className="schedule-filters"  role="group" aria-label={t('Filter events', 'Termine filtern')}>
         {([
           ['all', t('All', 'Alle')],
           ['shows', t('Shows', 'Aufführungen')],
@@ -349,7 +384,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
             const dayEnd = addDaysIso(day.iso, 1);
             const dayEvents = filteredEvents.filter(e => {
               const startDay = e.start.slice(0, 10);
-              const endDay = e.allDay ? e.end.slice(0, 10) : addDaysIso(e.end.slice(0, 10), 1);
+              const endDay = e.allDay || e.end.endsWith('T00:00:00') ? e.end.slice(0, 10) : addDaysIso(e.end.slice(0, 10), 1);
               return startDay < dayEnd && day.iso < endDay;
             });
             const dayHolidays = holidays.filter(h => h.start < dayEnd && day.iso < h.end);
@@ -434,6 +469,15 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
               <input type="date" required min={startDate} value={endDateInclusive} onChange={event => setEndDateInclusive(event.target.value)} />
             </label>
           </div>
+          <label><input type="checkbox" checked={allDay} onChange={e => setAllDay(e.target.checked)} />
+            {t('All day', 'Ganztägig')}</label>
+          {!allDay && <>
+            <div className="schedule-form-row">
+              <label>{t('Start time', 'Beginn')}<input type="time" required value={fromTime} onChange={e => setFromTime(e.target.value)} /></label>
+              <label>{t('End time', 'Ende')}<input type="time" required value={toTime} onChange={e => setToTime(e.target.value)} /></label>
+            </div>
+            <small>{draftSpan ? 'Europe/Berlin' : t('Check the times, including daylight saving changes.', 'Bitte Uhrzeiten und Zeitumstellung prüfen.')}</small>
+          </>}
           {eventType !== 'nicht_da' && <label>{t('Location', 'Ort')}
             <input value={location} maxLength={200} placeholder={t('e.g. Saal A / Rehearsal room', 'z. B. Saal A / Proberaum')}
               onChange={event => setLocation(event.target.value)} />
@@ -473,9 +517,12 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
           const overlaps = findHolidayOverlaps(holidays, evt);
           return <div key={evt.id} className="schedule-timeline-row">
             <div className="schedule-timeline-main">
-              <strong>{evt.title}</strong>
+              {'recordId' in evt ? <a href={workspaceHash({ section: 'plans', workbench: true, productionId: evt.productionId,
+                page: 'management', tab: evt.tab, focusId: evt.recordId })}><strong>{evt.title}</strong></a> : <strong>{evt.title}</strong>}
               <span className="schedule-timeline-meta">
-                {formatEventDate(evt, locale)} · {typeLabels[evt.eventType]}
+                {formatEventDate(evt, locale)} · {'activity' in evt && evt.activity !== 'show'
+                  ? evt.activity === 'deadline' ? t('Deadline', 'Frist') : t('Work session', 'Arbeitstermin')
+                  : typeLabels[evt.eventType]}
                 {evt.location ? ` · ${evt.location}` : ''}
                 {evt.comment ? ` · ${evt.comment}` : ''}
               </span>
@@ -497,7 +544,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
               ) : (
                 <span className="schedule-badge-ok">{t('All available', 'Alle verfügbar')}</span>
               )}
-              {evt.source !== 'booking' && canEdit && (
+              {!('recordId' in evt) && evt.source !== 'booking' && canEdit && (
                 <button type="button" className="quiet" style={{ padding: '.25rem .55rem', fontSize: '.78rem' }}
                   disabled={busy} onClick={() => void handleRemove(evt.id)}>{t('Remove', 'Entfernen')}</button>
               )}
@@ -577,5 +624,7 @@ function formatEventDate(event: ScheduleEvent, locale: string): string {
       ? `${fmt.format(new Date(`${startDay}T00:00:00Z`))} – ${fmt.format(new Date(`${lastInclusive}T00:00:00Z`))}`
       : fmt.format(new Date(`${startDay}T00:00:00Z`));
   }
-  return `${fmt.format(new Date(`${startDay}T00:00:00Z`))} · ${event.start.slice(11, 16)}–${event.end.slice(11, 16)}`;
+  const endDay = event.end.slice(0, 10);
+  const endLabel = startDay === endDay ? '' : fmt.format(new Date(endDay + 'T00:00:00Z')) + ' · ';
+  return `${fmt.format(new Date(`${startDay}T00:00:00Z`))} · ${event.start.slice(11, 16)}–${endLabel}${event.end.slice(11, 16)}`;
 }

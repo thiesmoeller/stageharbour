@@ -75,6 +75,8 @@ const TOOL_CATEGORY: Record<string, string> = {
   'Treppe einsetzen': 'Podeste',
   'Tür einsetzen': 'Wände',
   'Stuhl einsetzen': 'Möbel',
+  'Tisch einsetzen': 'Möbel',
+  'Person einsetzen': 'Darsteller',
 };
 
 /** Pick a part from the tool rail: directly, or from its category list. */

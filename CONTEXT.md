@@ -15,6 +15,21 @@ _Avoid_: Theme, skin
 **Production**:
 A theatre show whose set design can include multiple stage layouts and adaptations for different venues.
 
+**Booking (Gastspiel)**:
+One engagement of a production with a venue, from first enquiry through close-out. A booking can cover several performances.
+
+**Performance (Vorstellung)**:
+One showing in a booking, with its own start time, crew calls and running order. Two shows on the same day are distinct performances.
+
+**Production task (Aufgabe)**:
+An outcome owned at exactly one level of a tour, the production, a booking or an individual performance.
+
+**Work session (Arbeitstermin)**:
+Time and resources reserved to work on one or more tasks. A workshop build day (Bautag) is one kind of session. Availability and a confirmed invitation are different commitments.
+
+**Milestone (Meilenstein)**:
+A dated target whose readiness depends on specific outcomes and decisions.
+
 **Stage layout**:
 The arrangement of set elements (walls, props, braces) for one set picture within a production. Different stage layouts can reuse and reposition the same physical wall elements. Code and API may still say `scene`; product language prefers stage layout / Bühnenbild.
 _Avoid_: Scene (alone), State, Light scene

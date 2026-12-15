@@ -98,5 +98,6 @@ export function createSeedSnapshot(): LocalSnapshot {
     catalog: ensureStarterCatalog(emptyCatalog(), now),
     assets: [],
     surfaces: [],
+    management: [],
   };
 }

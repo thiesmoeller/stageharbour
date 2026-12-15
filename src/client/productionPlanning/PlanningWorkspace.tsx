@@ -9,18 +9,19 @@ import {
 } from '../../shared/schedule.js';
 import { useLocale } from '../i18n.js';
 import { syncProductionBookingsToSchedule, useWorkspaceSchedule } from '../schedule/scheduleStore.js';
-import { ActualsEditor, BookingEditor, CostEditor, TaskEditor, TemplateEditor } from './PlanEditor.js';
+import { ActualsEditor, BookingEditor, CostEditor, TemplateEditor } from './PlanEditor.js';
+import { makeHandoff } from '../../shared/managementTransfer.js';
+import { downloadBlob } from '../downloadBlob.js';
 import './productionPlanning.css';
 
 type Choice = { id: string; name: string };
-type Task = ProductionPlan['tasks'][number];
-type TaskArea = Task['area'];
 type TabId = 'venues' | 'schedule' | 'checklist' | 'finances' | 'templates';
 
-export function PlanningWorkspace({ plan, onChange, productionId, links = [], venues = [], layouts = [] }: {
+export function PlanningWorkspace({ plan, onChange, productionId, transferId = productionId, links = [], venues = [], layouts = [] }: {
   plan: ProductionPlan;
   onChange: (plan: ProductionPlan) => void;
   productionId?: string;
+  transferId?: string;
   links?: { href: string; label: string; id?: string }[];
   venues?: readonly Choice[];
   layouts?: readonly Choice[];
@@ -30,6 +31,7 @@ export function PlanningWorkspace({ plan, onChange, productionId, links = [], ve
   const tabIdPrefix = useId();
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const [activeTab, setActiveTab] = useState<TabId>('venues');
+  const [transferError, setTransferError] = useState(false);
   const [includeOptions, setIncludeOptions] = useState(false);
   const [scenario, setScenario] = useState<ForecastScenario>('expected');
   const [editingBookingId, setEditingBookingId] = useState<string>();
@@ -125,10 +127,6 @@ export function PlanningWorkspace({ plan, onChange, productionId, links = [], ve
       chips.push(`+${money(terms.hostFeeCents)} ${t('host fee', 'Honorar')}`);
     }
     return chips;
-  }
-
-  function setTasks(area: TaskArea, tasks: Task[]) {
-    onChange({ ...plan, tasks: [...plan.tasks.filter(task => task.area !== area), ...tasks] });
   }
 
   function addBooking() {
@@ -471,6 +469,23 @@ export function PlanningWorkspace({ plan, onChange, productionId, links = [], ve
 
     {activeTab === 'checklist' && <div role="tabpanel" aria-labelledby={tabDomId('checklist')}>
       <div className="production-plan-panel-body">
+        <p>{t('This legacy checklist is read-only. Plan new tasks in Production management.',
+          'Diese frühere Checkliste ist schreibgeschützt. Neue Aufgaben in der Produktionsleitung anlegen.')}</p>
+        {transferId && <>
+          <p>{t('The operational file includes reference IDs, departments, task completion, booking status and show dates. It excludes titles, notes, prices and budgets.',
+            'Die Übernahmedatei enthält Referenz-IDs, Bereiche, Aufgabenfortschritt, Buchungsstatus und Vorstellungstage. Titel, Notizen, Preise und Budgets bleiben privat.')}</p>
+          <div className="production-plan-actions">
+            <button type="button" className="quiet" onClick={() => {
+              setTransferError(false);
+              try {
+                const file = makeHandoff(plan, transferId);
+                downloadBlob(new Blob([JSON.stringify(file)], { type: 'application/json' }), 'stageharbour-operational.json');
+              } catch { setTransferError(true); }
+            }}>{t('Download operational file', 'Übernahmedatei herunterladen')}</button>
+            {productionId && <a href={`#/next/productions/${productionId}/management/transfer`}>{t('Review transfer', 'Übernahme prüfen')}</a>}
+          </div>
+          {transferError && <p role="alert">{t('Check show dates before exporting.', 'Vor dem Export die Vorstellungstage prüfen.')}</p>}
+        </>}
         <div className="production-plan-readiness">
           {areas.map(({ key, title, tasks, done }) => <article className="production-plan-card" key={key}>
             <div className="production-plan-checklist-head">
@@ -480,8 +495,7 @@ export function PlanningWorkspace({ plan, onChange, productionId, links = [], ve
               </span>
             </div>
             {tasks.length > 0 && <progress value={done} max={tasks.length} aria-label={title} />}
-            <TaskEditor area={key} tasks={tasks} atLimit={plan.tasks.length >= 150} showHeading={false}
-              onChange={next => setTasks(key, next)} />
+            <ul>{tasks.map(task => <li key={task.id}>{task.done ? '✓ ' : '○ '}{task.label}</li>)}</ul>
           </article>)}
         </div>
       </div>

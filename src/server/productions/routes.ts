@@ -203,7 +203,7 @@ export function registerProductionRoutes(app: FastifyInstance, db: Database, acc
         STARTER_PART_IDS.deck, STARTER_PART_IDS.floatingPlatform, STARTER_PART_IDS.solidPlatform,
       ]).has(item.object.part.id));
       return {
-        id: record.id, name: record.name, productionName: record.productionName, venueName: record.venueName,
+        id: record.id, revision: record.revision, name: record.name, productionName: record.productionName, venueName: record.venueName,
         productionId: record.productionId, venueId: record.venueId, venueVersionId: record.venueVersionId,
         venueUpdateAvailable: record.venueUpdateAvailable,
         lease: holders.get(record.id) ?? null,

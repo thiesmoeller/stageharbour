@@ -1,8 +1,11 @@
 import crypto from 'node:crypto';
+import { projectManagement } from '../../shared/managementCalendar.js';
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { assertManagementPeople } from '../../shared/managementRules.js';
+import { loadManagementRecords } from '../management/routes.js';
 import { errorSchema, workspaceParamsSchema } from '../../shared/contracts.js';
 import {
   exportScheduleIcs, schedulePayloadSchema,
@@ -83,6 +86,9 @@ export function registerScheduleRoutes(
     const { version, members, events, holidayCalendars } = request.body;
 
     return db.transaction(async tx => {
+      // Serialize member removal with creation of management person links.
+      await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, workspaceId)).for('no key update');
+      assertManagementPeople(await loadManagementRecords(tx, workspaceId), new Set(members.map(member => member.id)));
       const [existing] = await tx.select({ version: workspaceSchedule.version })
         .from(workspaceSchedule)
         .where(eq(workspaceSchedule.workspaceId, workspaceId));
@@ -228,7 +234,8 @@ export function registerScheduleRoutes(
       .from(workspaceSchedule)
       .where(eq(workspaceSchedule.workspaceId, feed.workspaceId));
 
-    const ics = exportScheduleIcs(schedule?.events ?? [], {
+    const managed = projectManagement(await loadManagementRecords(db, feed.workspaceId));
+    const ics = exportScheduleIcs([...(schedule?.events ?? []), ...managed], {
       calendarName: `${feed.workspaceName} · Termine`,
       includeUnavailable: feed.includeUnavailable,
     });

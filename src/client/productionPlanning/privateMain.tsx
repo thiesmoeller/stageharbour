@@ -30,6 +30,7 @@ function plannerLinks(id: string, t: ReturnType<typeof useLocale>['t']) {
     const origin = new URL(import.meta.env.VITE_PRIVATE_STAGE_ORIGIN);
     if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/' || origin.origin === location.origin) return [];
     return [
+      { href: origin.origin + '/#/next/productions/' + id + '/management/transfer', label: t('Review transfer', 'Übernahme prüfen') },
       { href: origin.origin + '/#/next/productions/' + id, label: t('Stage layouts', 'Bühnenbilder') },
       { href: origin.origin + '/#/next/productions/' + id + '/review', label: t('Setup & review', 'Aufbau & Prüfung') },
     ];
@@ -244,7 +245,7 @@ function App() {
           setDraft({ ...draft, plan: { ...draft.plan, name: event.target.value } }); setDirty(true);
         }} /></label>
         <div className="production-plan-actions"><button disabled={!dirty} onClick={() => void save()}>{t('Save production', 'Produktion speichern')}</button></div>
-        <PlanningWorkspace plan={draft.plan} onChange={plan => { setDraft({ ...draft, plan }); setDirty(true); }}
+        <PlanningWorkspace transferId={draft.id} plan={draft.plan} onChange={plan => { setDraft({ ...draft, plan }); setDirty(true); }}
           links={plannerLinks(draft.id, t)} venues={[]} layouts={[]} />
       </>}
     </fieldset>}

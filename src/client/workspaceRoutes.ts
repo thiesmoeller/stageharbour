@@ -8,13 +8,16 @@ export type WorkspaceLocation =
   | { section: 'bestand'; tab?: 'parts'; workbench?: true }
   | { section: 'designer'; partId?: string; fromStock?: true; workbench?: true }
   | { section: 'schedule' }
+  | { section: 'myWork' }
   | { section: 'treasuryDemo' }
   | { section: 'account' }
   | { section: 'admin' }
   | { section: 'help' }
   | { section: 'help'; topic: string };
 
-const productionPages = { adaptations: 'adaptations', review: 'review', documents: 'documents', planning: 'planning' } as const;
+export const managementTabs = ['overview','tasks','sessions','mine','tour','procurement','templates','people','transfer'] as const;
+export type ManagementTab = typeof managementTabs[number];
+const productionPages = { management: 'management', adaptations: 'adaptations', review: 'review', documents: 'documents', planning: 'planning' } as const;
 const legacyProductionPages = { anpassungen: 'adaptations', pruefung: 'review', dokumente: 'documents', planung: 'planning' } as const;
 export type ProductionPage = typeof productionPages[keyof typeof productionPages];
 
@@ -22,7 +25,7 @@ export type WorkbenchLocation = { section: 'plans'; workbench: true } & (
   | { productionId?: never; sceneId?: never; page?: never }
   | { productionId?: never; sceneId: string; page?: never }
   | { productionId: string; sceneId?: string; page?: never }
-  | { productionId: string; sceneId?: never; page: ProductionPage }
+  | { productionId: string; sceneId?: never; page: ProductionPage; tab?: ManagementTab; focusId?: string }
   | { productionId: string; sceneId?: never; page: 'crew'; crewSceneId?: string }
 );
 
@@ -35,6 +38,16 @@ export function parseWorkspaceLocation(raw: string): WorkspaceLocation | undefin
   if (!path || path === '/' || path === '/productions' || path === '/produktionen') return workspaceHome();
   const nextRoot = /^\/(?:next\/)?(?:productions|produktionen)$/;
   if (nextRoot.test(path)) return { section: 'plans', workbench: true };
+  if (path === '/next/my-work') return { section: 'myWork' };
+  const managed = /^\/(?:next\/)?productions\/([^/]+)\/management\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+  if (managed) {
+    const tab = managementTabs.find(key => key === managed[2]);
+    if (!tab) return undefined;
+    try {
+      return { section: 'plans', workbench: true, productionId: decodeURIComponent(managed[1]!), page: 'management', tab,
+        ...(managed[3] ? { focusId: decodeURIComponent(managed[3]) } : {}) };
+    } catch { return undefined; }
+  }
   const crew = /^\/(?:next\/)?(?:productions|produktionen)\/([^/]+)\/crew(?:\/([^/]+))?$/.exec(path);
   if (crew) {
     try {
@@ -103,6 +116,9 @@ export function workspaceHash(location: WorkspaceLocation): string {
     if (!location.productionId) return location.sceneId ? `#/scenes/${encodeURIComponent(location.sceneId)}` : root;
     const production = `${root}/${encodeURIComponent(location.productionId)}`;
     if (location.sceneId) return `${production}/layouts/${encodeURIComponent(location.sceneId)}`;
+    if (location.page === 'management' && location.tab) {
+      return `${production}/management/${location.tab}${location.focusId ? '/' + encodeURIComponent(location.focusId) : ''}`;
+    }
     if (location.page === 'crew') return `${production}/crew${location.crewSceneId ? `/${encodeURIComponent(location.crewSceneId)}` : ''}`;
     const page = Object.entries(productionPages).find(([, value]) => value === location.page);
     return page ? `${production}/${page[0]}` : production;
@@ -117,6 +133,7 @@ export function workspaceHash(location: WorkspaceLocation): string {
     if (!location.partId) return `${prefix}/designer`;
     return `${prefix}/${location.fromStock ? 'inventory/parts' : 'designer'}/${encodeURIComponent(location.partId)}`;
   }
+  if (location.section === 'myWork') return '#/next/my-work';
   if (location.section === 'schedule') return '#/next/schedule';
   if (location.section === 'treasuryDemo') return '#/next/treasury';
   if (location.section === 'account') return '#/account';

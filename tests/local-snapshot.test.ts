@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { blankTask, managementViewSchema, newRow } from '../src/shared/management.js';
+import { parseWorkspaceFileText } from '../src/client/local/fileBackup.js';
 import { createSeedSnapshot, LOCAL_SEED_IDS } from '../src/client/local/seed.js';
 import { parseSnapshot, serializeSnapshot } from '../src/client/local/snapshot.js';
 import { createLocalTransport } from '../src/client/local/transport.js';
@@ -38,7 +40,7 @@ test('seed snapshot parses and survives serialize roundtrip', () => {
   assert.equal(parsed.workspace.id, LOCAL_SEED_IDS.workspace);
   assert.equal(parsed.inventory.panels.length, 2);
   const again = serializeSnapshot(parsed);
-  assert.equal(again.schemaVersion, 2);
+  assert.equal(again.schemaVersion, 3);
   assert.equal(again.inventory.types.length, 2);
 });
 
@@ -176,4 +178,38 @@ test('schedule edits survive file roundtrip and stale tabs cannot overwrite an i
   assert.deepEqual(await createLocalTransport(restored).request(path), {
     ...initial, version: 1, events, holidayCalendars,
   });
+});
+
+test('version 2 calendars upgrade once, management and counts restore together, stale saves cannot book twice', async () => {
+  const { management, ...legacy } = createSeedSnapshot();
+  const schedule = {
+    version: 7, members: [{id: 'crew', name: 'Ada', color: '#334455'}],
+    events: [{id: 'absent', eventType: 'nicht_da', title: 'Urlaub', allDay: true, personId: 'crew',
+      start: '2027-01-03', end: '2027-01-04'}],
+  };
+  const upgraded = parseWorkspaceFileText(JSON.stringify({ ...legacy, schemaVersion: 2, schedule }));
+  assert.deepEqual(upgraded.management, []);
+  assert.deepEqual(upgraded.schedule, schedule);
+  const store = memoryStore(upgraded);
+  const client = createLocalTransport(store);
+  const base = '/api/workspaces/' + legacy.workspace.id;
+  const count = await client.request(base + '/stock/counts', {materialKey: 'concrete-400', quantity: 1}, 'PUT') as {id: string};
+  const person = { ...newRow(), kind: 'person', name: 'Ada', skills: [], scheduleMemberId: 'crew' };
+  const task = { ...blankTask(LOCAL_SEED_IDS.production), title: 'Wand', ownerId: person.id };
+  const supply = {
+    ...newRow(), kind: 'supply', title: 'Betonplatte', productionId: task.productionId, taskIds: [task.id],
+    countId: count.id, quantity: 3, supplier: '', status: 'received', notes: '', returnRequired: true,
+  };
+  const save = () => client.request(base + '/management', {put: [task, person, supply], remove: []}, 'PUT');
+  const first = managementViewSchema.parse(await save());
+  assert.equal(first.canManage && first.canCoordinate, true);
+  assert.equal(first.records.length, 3);
+  assert.equal(store.getSnapshot().catalog.stockCounts[0]?.quantity, 4);
+  await assert.rejects(save(), {status: 409});
+  await assert.rejects(client.request(base + '/schedule', {...schedule, members: [], events: []}, 'PUT'), {status: 409});
+  const restored = parseWorkspaceFileText(JSON.stringify(serializeSnapshot(store.getSnapshot())));
+  assert.deepEqual(restored.schedule, schedule);
+  assert.equal(restored.catalog.stockCounts[0]?.quantity, 4);
+  assert.deepEqual(await createLocalTransport(memoryStore(restored)).request(base + '/management'), first);
+  assert.throws(() => parseWorkspaceFileText(JSON.stringify({...restored, management: [{...task, revision: 1}]})));
 });

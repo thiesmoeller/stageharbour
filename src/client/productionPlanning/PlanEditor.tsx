@@ -3,8 +3,6 @@ import { blankTerms, performancePaidCount, type ActualEntry, type Booking, type 
 import { useLocale } from '../i18n.js';
 
 type Choice = { id: string; name: string };
-type Task = ProductionPlan['tasks'][number];
-type TaskArea = Task['area'];
 const maxCents = 100_000_000;
 const maxLabelLength = 160;
 const maxCapacity = 20_000;
@@ -17,9 +15,6 @@ export function PlanEditor({ plan, onChange, venues, layouts }: {
 }) {
   const { t } = useLocale();
   const [openedCard, setOpenedCard] = useState('');
-  function setTasks(area: TaskArea, tasks: Task[]) {
-    onChange({ ...plan, tasks: [...plan.tasks.filter(task => task.area !== area), ...tasks] });
-  }
   function addTemplate() {
     const id = crypto.randomUUID();
     setOpenedCard(id);
@@ -42,10 +37,6 @@ export function PlanEditor({ plan, onChange, venues, layouts }: {
   }
 
   return <div className="production-plan-editor">
-    <TaskEditor area="artistic" tasks={plan.tasks.filter(task => task.area === 'artistic')} atLimit={plan.tasks.length >= 150}
-      onChange={tasks => setTasks('artistic', tasks)} />
-    <TaskEditor area="construction" tasks={plan.tasks.filter(task => task.area === 'construction')} atLimit={plan.tasks.length >= 150}
-      onChange={tasks => setTasks('construction', tasks)} />
     <section className="production-plan-section">
       <div className="section-heading">
         <h3>{t('Bookings', 'Gastspiele')}</h3>
@@ -81,50 +72,6 @@ export function PlanEditor({ plan, onChange, venues, layouts }: {
         bookings={plan.bookings.map(booking => ({ id: booking.id, name: booking.label || t('Untitled booking', 'Unbenanntes Gastspiel') }))}
         onChange={actuals => onChange({ ...plan, actuals })} />
     </section>
-  </div>;
-}
-
-export function TaskEditor({ area, tasks, atLimit, onChange, showHeading = true }: {
-  area: TaskArea;
-  tasks: Task[];
-  atLimit: boolean;
-  onChange: (tasks: Task[]) => void;
-  showHeading?: boolean;
-}) {
-  const { t } = useLocale();
-  const [title, setTitle] = useState('');
-  function addTask() {
-    const label = title.trim();
-    if (!label || atLimit) return;
-    onChange([...tasks, { id: crypto.randomUUID(), area, label, done: false }]);
-    setTitle('');
-  }
-
-  return <div className="production-plan-task-list">
-    {showHeading && <h3>{area === 'artistic' ? t('Artistic tasks', 'Künstlerische Aufgaben') : t('Construction tasks', 'Bauaufgaben')}</h3>}
-    {tasks.map(task => <div key={task.id} className={`production-plan-task-row${task.done ? ' is-done' : ''}`}>
-      <input type="checkbox" checked={task.done}
-        aria-label={t(`Completed: ${task.label}`, `Erledigt: ${task.label}`)}
-        onChange={event => onChange(replace(tasks, { ...task, done: event.target.checked }))} />
-      <input type="text" required maxLength={maxLabelLength} value={task.label}
-        aria-label={t('Task', 'Aufgabe')}
-        aria-invalid={!task.label.trim() || undefined}
-        onChange={event => onChange(replace(tasks, { ...task, label: event.target.value }))} />
-      <button type="button" className="quiet" aria-label={t(`Remove task: ${task.label}`, `Aufgabe entfernen: ${task.label}`)}
-        onClick={() => onChange(remove(tasks, task.id))}>{t('Remove', 'Entfernen')}</button>
-    </div>)}
-    <div className="production-plan-task-add">
-      <input value={title} maxLength={maxLabelLength}
-        aria-label={t('New task', 'Neue Aufgabe')}
-        placeholder={t('Add a task…', 'Neue Aufgabe hinzufügen…')}
-        onChange={event => setTitle(event.target.value)} onKeyDown={event => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            addTask();
-          }
-        }} />
-      <button type="button" disabled={atLimit || !title.trim()} onClick={addTask}>{t('Add task', 'Aufgabe hinzufügen')}</button>
-    </div>
   </div>;
 }
 

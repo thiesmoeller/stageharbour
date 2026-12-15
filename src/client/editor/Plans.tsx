@@ -21,12 +21,14 @@ import { CrewWorkspace } from '../workbench/CrewWorkspace.js';
 import { ProductionReview } from '../workbench/ProductionReview.js';
 import { ProductionDocuments } from '../workbench/ProductionDocuments.js';
 
+const Management = lazy(() => import('../management/Management.js'));
 const ProductionDemo = import.meta.env.VITE_LOCAL_MODE === '1' || import.meta.env.VITE_LOCAL_MODE === 'true'
   ? lazy(() => import('../productionPlanning/ProductionDemo.js').then(module => ({ default: module.ProductionDemo })))
   : null;
 
 const productionSections = [
   { english: 'Stage layouts', german: 'Bühnenbilder', page: undefined },
+  { english: 'Production management', german: 'Produktionsleitung', page: 'management' },
   { english: 'Production planning', german: 'Produktionsplanung', page: 'planning' },
   { english: 'Venue adaptations', german: 'Spielstättenanpassungen', page: 'adaptations' },
   { english: 'Setup & review', german: 'Aufbau & Prüfung', page: 'review' },
@@ -478,7 +480,11 @@ export function Plans({ me, onDirty, location }: { me: Me; onDirty: (value: bool
     <a href="#/next/productions">{t('All productions', 'Alle Produktionen')}</a>
     <h2>{currentProduction.productionName}</h2>
     {productionNavigation}
-    {location.page === 'planning' && ProductionDemo
+    {location.page === 'management'
+      ? <Suspense fallback={<p role="status">{t('Loading…', 'Wird geladen …')}</p>}>
+          <Management me={me} productionId={location.productionId} tab={location.tab ?? 'overview'} focusId={location.focusId} />
+        </Suspense>
+      : location.page === 'planning' && ProductionDemo
       ? <Suspense fallback={<p role="status">{t('Loading production plan…', 'Produktionsplanung wird geladen …')}</p>}>
           <ProductionDemo key={location.productionId} productionId={location.productionId}
             name={currentProduction.productionName} venues={availableVenues} scenes={scopedScenes} />

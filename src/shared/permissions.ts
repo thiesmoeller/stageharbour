@@ -6,6 +6,8 @@ export const capabilityRoles = {
   venues: ['administrator', 'editor'],
   inventory: ['administrator', 'editor'],
   parts: ['administrator', 'editor'],
+  management: ['administrator', 'editor'],
+  coordination: ['administrator'],
   exports: ['administrator', 'editor'],
   members: ['administrator'],
   branding: ['administrator'],

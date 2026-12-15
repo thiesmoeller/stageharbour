@@ -132,7 +132,7 @@ function upsertMaterial(catalog: LocalCatalog, definition: z.output<typeof mater
   else catalog.materials.push(definition);
 }
 
-function stockPart(catalog: LocalCatalog, partId: string): (StockPart & { name: string }) | undefined {
+export function stockPart(catalog: LocalCatalog, partId: string): (StockPart & { name: string }) | undefined {
   const part = catalog.parts.find(item => item.id === partId);
   return part && { name: part.name, archived: part.archivedAt !== null, definition: latestDefinition(catalog, part) };
 }

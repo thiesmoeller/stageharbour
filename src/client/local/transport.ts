@@ -1,4 +1,7 @@
 import { schedulePayloadSchema } from '../../shared/schedule.js';
+import { managementChangeSchema } from '../../shared/management.js';
+import { adjustedCount, applyManagementChange, managementView, ManagementError } from '../../shared/managementRules.js';
+import { stockCountMaterialIssue, stockCountPartIssue } from '../../shared/parts/stock.js';
 import { demoSchedule } from './scheduleSeed.js';
 import { assetListSchema, assetSchema, createAssetSchema, renameAssetSchema } from '../../shared/assets.js';
 import { meshAssetDependencies } from '../../shared/parts/assetDependencies.js';
@@ -54,9 +57,9 @@ import { STARTER_PART_IDS } from '../../shared/parts/starter/index.js';
 import { createVenueSchema, publishVenueSchema, renameVenueSchema, venuePlanPreview } from '../../shared/venueLibrary.js';
 import { boundsFromOutline } from '../../shared/venue.js';
 import { z } from 'zod';
-import { createPartsHandler, type PartsHandlerOptions } from './partsTransport.js';
+import { createPartsHandler, stockPart, type PartsHandlerOptions } from './partsTransport.js';
 import { match, pathOnly, queryOf } from './route.js';
-import type { LocalScene, LocalSnapshot, LocalVenueVersion } from './snapshot.js';
+import { localManagementReferences, type LocalScene, type LocalSnapshot, type LocalVenueVersion } from './snapshot.js';
 import type { LocalStore } from './store.js';
 
 function fail(status: number, message: string): never {
@@ -211,7 +214,7 @@ function toSceneSummary(snapshot: LocalSnapshot, scene: LocalScene) {
     STARTER_PART_IDS.deck, STARTER_PART_IDS.floatingPlatform, STARTER_PART_IDS.solidPlatform,
   ].includes(item.object.part.id));
   return {
-    id: full.id,
+    id: full.id, revision: full.revision,
     name: full.name,
     productionName: full.productionName,
     venueName: full.venueName,
@@ -288,7 +291,39 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
     const parts = await handleParts({ path, method, query: queryOf(pathRaw), body });
     if (parts) return parts.value;
 
-    let params = match(path, '/api/workspaces/:workspaceId/schedule');
+    let params = match(path, '/api/workspaces/:workspaceId/management');
+    if (params && (method === 'GET' || method === 'PUT')) {
+      if (!signedIn) fail(401, 'Nicht angemeldet.');
+      const workspaceId = params.workspaceId!;
+      let snapshot = store.getSnapshot();
+      requireWorkspace(snapshot, workspaceId);
+      if (method === 'PUT') {
+        const change = managementChangeSchema.safeParse(body);
+        if (!change.success) return fail(400, 'Ungültige Anfrage.');
+        snapshot = await store.mutate(draft => {
+          requireWorkspace(draft, workspaceId);
+          draft.schedule ??= demoSchedule();
+          const actor = { userId: draft.user.id, role: draft.workspace.role };
+          const plan = applyManagementChange(draft.management, change.data, actor, localManagementReferences(draft));
+          if (plan.deltas.size && draft.inventory.lease && draft.inventory.lease.holderUserId !== actor.userId) {
+            fail(423, 'Der Bestand wird bereits bearbeitet.');
+          }
+          for (const [id, delta] of plan.deltas) {
+            const count = draft.catalog.stockCounts.find(row => row.id === id)!;
+            const issue = count.partId
+              ? stockCountPartIssue(stockPart(draft.catalog, count.partId), count.variantKey)
+              : stockCountMaterialIssue(draft.catalog.materials.find(row => row.key === count.materialKey));
+            if (issue) fail(409, issue);
+            count.quantity = adjustedCount(count.quantity, delta);
+            count.updatedAt = new Date().toISOString();
+          }
+          draft.management = plan.records;
+        });
+      }
+      const { id, name } = snapshot.user;
+      return managementView(snapshot.management, { userId: id, role: snapshot.workspace.role }, [{ id, name }]);
+    }
+    params = match(path, '/api/workspaces/:workspaceId/schedule');
     if (params && method === 'GET') {
       const snapshot = store.getSnapshot();
       requireWorkspace(snapshot, params.workspaceId!);
@@ -1217,7 +1252,11 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
   return {
     async request(path, body?, method?) {
       await store.refresh?.();
-      return handle(path, body, method);
+      try { return await handle(path, body, method); }
+      catch (error) {
+        if (error instanceof ManagementError) fail(error.statusCode, error.message);
+        throw error;
+      }
     },
     async upload(path, file) {
       await store.refresh?.();
