@@ -37,6 +37,7 @@ import type { ConstructionSnapshot } from '../shared/export.js';
 import { registerAssetRoutes } from './assets/routes.js';
 import { registerBrandingRoutes } from './branding/routes.js';
 import { registerScheduleRoutes } from './schedule/routes.js';
+import { createExternalCalendarSync } from './schedule/externalCalendarService.js';
 import { registerManagementRoutes } from './management/routes.js';
 import { ManagementError } from '../shared/managementRules.js';
 import { registerSurfaceRoutes } from './surfaces/routes.js';
@@ -49,6 +50,7 @@ export async function createApp(db: Database, config: Config, options: {
   storage?: FileStorage; renderPdf?: (snapshot: ConstructionSnapshot) => Promise<Buffer>;
   surfaceCatalog?: SurfaceCatalogClient;
   modelCatalog?: ModelCatalogClient;
+  externalCalendarFetch?: typeof fetch;
 } = {}) {
   const app = Fastify({ ...privateRequestOptions(), logger: options.logger ?? false, bodyLimit: 16 * 1024 });
   hardenHttp(app, config.APP_ORIGIN, config.NODE_ENV === 'production');
@@ -82,8 +84,24 @@ export async function createApp(db: Database, config: Config, options: {
   registerAssetRoutes(app, db, access, config.APP_ORIGIN, storage, leases, options.modelCatalog);
   registerSurfaceRoutes(app, db, access, config.APP_ORIGIN, storage, options.surfaceCatalog);
   registerBrandingRoutes(app, db, access, config.APP_ORIGIN, config.WORKSPACE_ID, storage);
-  registerScheduleRoutes(app, db, access, config.APP_ORIGIN);
-  registerManagementRoutes(app, db, access, config.APP_ORIGIN, leases, clock);
+  const externalCalendarSync = createExternalCalendarSync(
+    db,
+    config.BETTER_AUTH_SECRET,
+    config.EXTERNAL_CALENDAR_ALLOWED_ORIGINS,
+    { fetchImpl: options.externalCalendarFetch, clock },
+  );
+  registerScheduleRoutes(app, db, access, config.APP_ORIGIN, externalCalendarSync);
+  registerManagementRoutes(app, db, access, config.APP_ORIGIN, leases, clock, workspaceId => {
+    externalCalendarSync.scheduleSync(workspaceId);
+  });
+  const externalCalendarPollTimer = (!externalCalendarSync.featureEnabled || config.NODE_ENV === 'test')
+    ? undefined
+    : setInterval(() => { void externalCalendarSync.syncAllEnabled(); }, 3 * 60 * 1000);
+  externalCalendarPollTimer?.unref?.();
+  app.addHook('onClose', async () => {
+    if (externalCalendarPollTimer) clearInterval(externalCalendarPollTimer);
+    externalCalendarSync.close();
+  });
   app.addHook('onResponse', async (request, reply) => {
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) || reply.statusCode >= 400) return;
     if (request.routeOptions.config?.audit === false) return;

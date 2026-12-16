@@ -398,6 +398,21 @@ export const scheduleFeedToken = pgTable('schedule_feed_token', {
   index('schedule_feed_token_workspace_idx').on(t.workspaceId, t.revokedAt),
 ]);
 
+/** Per-workspace two-way sync configuration for an optional external calendar instance. */
+export const workspaceExternalCalendar = pgTable('workspace_external_calendar', {
+  workspaceId: uuid('workspace_id').primaryKey().references(() => workspace.id, { onDelete: 'cascade' }),
+  baseUrl: text('base_url').notNull(),
+  tokenCiphertext: text('token_ciphertext').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+  lastStatus: text('last_status').$type<'ok' | 'error'>(),
+  lastError: text('last_error'),
+  lastPulledCount: integer('last_pulled_count'),
+  lastPushedCount: integer('last_pushed_count'),
+  updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+  ...dates(),
+});
+
 /** Typed record payloads with relational keys derived from the same data. */
 export const managementRecord = pgTable('management_record', {
   workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),

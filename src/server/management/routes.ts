@@ -96,6 +96,7 @@ async function saveChanges(
 
 export function registerManagementRoutes(
   app: FastifyInstance, db: Database, access: ReturnType<typeof createAccess>, origin: string, leases: Leases, clock: () => Date,
+  onChanged?: (workspaceId: string) => void,
 ) {
   const api = app.withTypeProvider<ZodTypeProvider>();
   const path = '/api/workspaces/:workspaceId/management';
@@ -130,6 +131,9 @@ export function registerManagementRoutes(
       }
       await saveChanges(tx, workspaceId, request.body, plan);
       return managementView(plan.records, identity, accounts);
+    }).then(view => {
+      onChanged?.(workspaceId);
+      return view;
     });
   });
 }

@@ -8,6 +8,7 @@ import { ApiError, request } from '../api.js';
 import { useLocale } from '../i18n.js';
 import { localCapabilities } from '../local/mode.js';
 import { HolidayCalendars } from './HolidayCalendars.js';
+import { ExternalCalendarSyncCard } from './ExternalCalendarSyncCard.js';
 import { sceneListSchema } from '../../shared/layout.js';
 import { managementViewSchema, type ManagementRecord } from '../../shared/management.js';
 import { combineSchedule, type ManagedEvent } from '../../shared/managementCalendar.js';
@@ -22,9 +23,10 @@ async function api<T>(path: string, body?: unknown, method?: string): Promise<T>
 type FilterMode = 'all' | 'shows' | 'rehearsals' | 'unavailable';
 type FeedSummary = { id: string; label: string; includeUnavailable: boolean; createdAt: string };
 
-export default function SchedulePage({ workspaceId, canEdit = true }: {
+export default function SchedulePage({ workspaceId, canEdit = true, isAdmin = false }: {
   workspaceId: string;
   canEdit?: boolean;
+  isAdmin?: boolean;
 }) {
   const { t, locale } = useLocale();
   const { members, manualEvents, events: baseEvents, holidays } = useWorkspaceSchedule();
@@ -562,6 +564,8 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
           onClick={() => void handleRemove(evt.id)}>{t('Remove absence', 'Abwesenheit entfernen')}</button>}
       </div>)}
     </details>}
+
+    {hosted && canEdit && <ExternalCalendarSyncCard workspaceId={workspaceId} isAdmin={isAdmin} onSynced={loadSchedule} />}
 
     {hosted && canEdit && <article className="schedule-calendar-card">
       <h3 style={{ marginTop: 0 }}>{t('Live calendar subscriptions (.ics feed)', 'Live-Kalender-Abos (.ics-Feed)')}</h3>
