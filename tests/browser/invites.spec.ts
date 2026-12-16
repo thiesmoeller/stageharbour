@@ -24,6 +24,7 @@ test('administrator invites an editor who joins without a password and opens the
   const match = mailbox.at(-1)?.text.match(/https?:\/\/[^\s]+#\/einladung\/[A-Za-z0-9_-]+/);
   expect(match).toBeTruthy();
   await page.getByRole('button', { name: 'Abmelden', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Willkommen zurück' })).toBeVisible();
   await page.goto(match![0]!);
   await expect(page.getByRole('heading', { name: 'Einladung annehmen' })).toBeVisible();
   await page.getByRole('button', { name: 'Arbeitsbereich öffnen' }).click();
