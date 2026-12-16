@@ -29,6 +29,19 @@ const schema = z.object({
   MAIL_PASS: z.preprocess(blank, z.string().min(1).optional()),
   BREVO_API_KEY: z.preprocess(blank, z.string().min(1).optional()),
   STORAGE_DIR: z.string().min(1).default('data/storage'),
+  /** Optional comma-separated list of allowed external calendar origins (opt-in; empty = feature disabled). */
+  EXTERNAL_CALENDAR_ALLOWED_ORIGINS: z.preprocess(
+    value => {
+      if (typeof value !== 'string' || !value.trim()) return [];
+      return value.split(',').map(s => s.trim()).filter(Boolean);
+    },
+    z.array(z.url().refine(value => {
+      const url = new URL(value);
+      return ['http:', 'https:'].includes(url.protocol)
+        && !url.username && !url.password
+        && url.origin === value;
+    }, 'Use bare HTTP(S) origins without credentials, path, or trailing slash')).default([]),
+  ),
   /** Build/release id from `git describe` (set in CI/Docker; otherwise resolved from git). */
   APP_VERSION: z.string().trim().min(1).max(120),
 });

@@ -493,7 +493,7 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
       <Management me={me} tab="mine" />
     </Suspense></section>}
     {section === 'schedule' && <Suspense fallback={<p className="loading" role="status">{t('Loading schedule…', 'Termine werden geladen …')}</p>}>
-      <SchedulePage workspaceId={me.workspace.id} canEdit={me.workspace.role !== 'viewer'} />
+      <SchedulePage workspaceId={me.workspace.id} canEdit={me.workspace.role !== 'viewer'} isAdmin={me.workspace.role === 'administrator'} />
     </Suspense>}
     {section === 'treasuryDemo' && TreasuryDemo && <Suspense fallback={<p role="status">{t('Loading…', 'Wird geladen …')}</p>}><TreasuryDemo /></Suspense>}
     {section === 'help' && <Help topic={'topic' in location ? location.topic : undefined} />}
