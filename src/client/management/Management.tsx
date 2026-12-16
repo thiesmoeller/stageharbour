@@ -1,4 +1,4 @@
-import { revealCurrentLink } from '../workbench/revealCurrentLink.js';
+import { ScrollableNavStrip } from '../workbench/ScrollableNavStrip.js';
 import { useEffect, useRef, useState } from 'react';
 import { type Me } from '../../shared/contracts.js';
 import { sceneListSchema } from '../../shared/layout.js';
@@ -113,16 +113,30 @@ export default function Management({ me, tab, productionId, focusId }: Props) {
     rows: <K extends ManagementRecord['kind'],>(kind: K) => data.records.filter((row): row is Row<K> => row.kind === kind),
     save, go: (next, id, scope = selected) => { if (scope) window.location.hash = destination(scope, next, id); },
   };
+  const managementNavItems = managementTabs
+    .filter(k => data.canManage || !['templates','transfer'].includes(k))
+    .map(k => ({
+      key: k,
+      href: destination(selected, k),
+      label: labels[k],
+      current: k === tab,
+    }));
   const Page = pages[tab];
   return <ManagementContext.Provider value={value}>
     <div className="pm">
-      {productionId ? <nav className="pm-nav" aria-label={t('Production management', 'Produktionsleitung')}>
-        {managementTabs.filter(k => data.canManage || !['templates','transfer'].includes(k)).map(k =>
-          <a key={k} ref={k === tab ? revealCurrentLink : undefined} href={destination(selected, k)} aria-current={k === tab ? 'page' : undefined}>{labels[k]}</a>)}
-      </nav> : <h2>{labels.mine}</h2>}
-      <div className="pm-sync">
-        <span role="status">{busy ? t('Saving…', 'Wird gespeichert …') : notice}</span>
-        <button type="button" className="quiet" disabled={busy} onClick={() => setAttempt(n => n + 1)}>{t('Refresh', 'Aktualisieren')}</button>
+      <div className="pm-bar">
+        {productionId ? (
+          <ScrollableNavStrip
+            items={managementNavItems}
+            navClassName="pm-nav"
+            ariaLabel={t('Production management', 'Produktionsleitung')}
+            moreLabel={t('All management sections', 'Alle Leitungsbereiche')}
+          />
+        ) : <h2>{labels.mine}</h2>}
+        <div className="pm-sync">
+          <span role="status">{busy ? t('Saving…', 'Wird gespeichert …') : notice}</span>
+          <button type="button" className="quiet pm-refresh" disabled={busy} onClick={() => setAttempt(n => n + 1)}>{t('Refresh', 'Aktualisieren')}</button>
+        </div>
       </div>
       {problem}
       {data.canManage || !['templates','transfer'].includes(tab) ? <Page key={[selected, tab, focusId].join("/")} /> : <p>{t('Read only', 'Nur Ansicht')}</p>}

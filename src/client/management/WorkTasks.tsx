@@ -67,7 +67,7 @@ export function Tasks() {
         </> : t('Unscheduled', 'Ungeplant')}
       </div> : <>
         <div>{owner?.name ?? '—'}{task.effortHours > 0 && <small>{task.effortHours} h</small>}</div>
-        <div>{view !== 'board' && <span className="pm-chip">{labels.state[task.state]}</span>}
+        <div>{view !== 'board' && <span className="pm-chip" data-state={task.state}>{labels.state[task.state]}</span>}
           {task.due && <small>{dateLabel(task.due, locale)}</small>}
         </div>
       </>}

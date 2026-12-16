@@ -72,9 +72,21 @@
 .work-checks label { display: flex; align-items: baseline; gap: .4rem; overflow-wrap: anywhere; }
 .work-checks input { inline-size: auto; }
 @container management (max-width: 720px) {
-  .work-entry, .work-timeline .work-entry { grid-template-columns: minmax(0, 1fr) auto; }
-  .work-entry > :first-child, .work-timeline .work-entry > :nth-child(2) { grid-column: 1 / -1; }
-  .work-entry > button { grid-column: -2 / -1; }
+  .work-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .4rem .75rem;
+    padding: .7rem .25rem;
+  }
+  .work-entry > :first-child { grid-column: 1; grid-row: 1; }
+  .work-entry > :nth-child(2) { grid-column: 1; grid-row: 2; }
+  .work-entry > :nth-child(3) { grid-column: 2; grid-row: 1; justify-self: end; text-align: end; align-self: start; }
+  .work-entry > button { grid-column: 2; grid-row: 2; justify-self: end; }
+  .work-timeline .work-entry { grid-template-columns: minmax(0, 1fr) auto; }
+  .work-timeline .work-entry > :first-child { grid-column: 1 / -1; grid-row: auto; }
+  .work-timeline .work-entry > :nth-child(2) { grid-column: 1 / -1; grid-row: auto; }
+  .work-timeline .work-entry > button { grid-column: -2 / -1; grid-row: auto; }
+  .work-board .work-entry { grid-template-columns: minmax(0, 1fr); }
+  .work-board .work-entry > * { grid-column: 1; grid-row: auto; justify-self: stretch; text-align: start; }
   .work-board { grid-template-columns: repeat(5, minmax(15rem, 80%)); }
   .work-roster select, .work-entry button, .work-day button { min-block-size: 44px; }
 }

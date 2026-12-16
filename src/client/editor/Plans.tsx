@@ -1,4 +1,4 @@
-import { revealCurrentLink } from '../workbench/revealCurrentLink.js';
+import { ScrollableNavStrip, type NavStripItem } from '../workbench/ScrollableNavStrip.js';
 import { ToolIcon } from './ToolIcon.js';
 import { useLocale } from '../i18n.js';
 import { useDocumentTab } from '../workbench/DocumentTabs.js';
@@ -463,11 +463,30 @@ export function Plans({ me, onDirty, location }: { me: Me; onDirty: (value: bool
   if (opened && opened.scene.id === sceneId && opened.scene.productionId === productionId) return <><Editor workbench key={`${opened.scene.id}:${!!opened.writer}`} initial={opened.scene} workspaceId={me.workspace.id} readOnly={readOnly || !opened.writer} canRename={!readOnly} onDirty={onDirty} onClose={leave} onSaved={recordEdit}
     onRequestEditing={readOnly ? undefined : () => retryOpen.current?.()} />{error && <p role="alert">{error}</p>}</>;
   const privateLink = productionId && !ProductionDemo ? privateProductionLink(productionId) : undefined;
-  const productionNavigation = productionId && currentProduction && <nav className="production-navigation" aria-label={t('Production', 'Produktion')}>
-    {productionSections.filter(item => item.page !== 'planning' || !!ProductionDemo).map(({ english, german, page }) => <a key={page ?? 'layouts'} ref={page === location.page ? revealCurrentLink : undefined} aria-current={page === location.page ? 'page' : undefined}
-      href={workspaceHash({ section: 'plans', workbench: true, productionId: location.productionId, page })}>{t(english, german)}</a>)}
-    {privateLink && <a href={privateLink} rel="noreferrer">{t('Production planning', 'Produktionsplanung')}</a>}
-  </nav>;
+  const productionNavItems: NavStripItem[] = productionId && currentProduction ? [
+    ...productionSections
+      .filter(item => item.page !== 'planning' || !!ProductionDemo)
+      .map(({ english, german, page }) => ({
+        key: page ?? 'layouts',
+        href: workspaceHash({ section: 'plans', workbench: true, productionId: location.productionId, page }),
+        label: t(english, german),
+        current: page === location.page,
+      })),
+    ...(privateLink ? [{
+      key: 'private-planning',
+      href: privateLink,
+      label: t('Production planning', 'Produktionsplanung'),
+      rel: 'noreferrer',
+    }] : []),
+  ] : [];
+  const productionNavigation = productionNavItems.length > 0 && (
+    <ScrollableNavStrip
+      items={productionNavItems}
+      navClassName="production-navigation"
+      ariaLabel={t('Production', 'Produktion')}
+      moreLabel={t('All production sections', 'Alle Produktionsbereiche')}
+    />
+  );
   if (location.page === 'crew' && currentProduction) return <section className="plans crew-page">
     <nav className="crew-destinations" aria-label={t('Crew navigation', 'Crew-Navigation')}>
       <a href="#/next/productions">{t('Productions', 'Produktionen')}</a>

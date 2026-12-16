@@ -18,6 +18,14 @@ test('phone management opens on the data and keeps the selected section visible'
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await page.goto(management + '/transfer');
   await expect(page.locator('.pm-nav [aria-current]')).toBeInViewport({ ratio: 1 });
+  const moreSections = page.getByRole('button', { name: 'All management sections', exact: true });
+  await expect(moreSections).toBeVisible();
+  await moreSections.click();
+  const popover = page.locator('.nav-strip-popover:popover-open');
+  await expect(popover).toBeVisible();
+  await popover.getByRole('link', { name: 'Procurement', exact: true }).click();
+  await expect(page).toHaveURL(/\/management\/procurement$/);
+  await expect(popover).toBeHidden();
   await page.goto(management + '/tasks');
   await expect(page.locator('.work-entry').first()).toBeInViewport({ ratio: 1 });
 });

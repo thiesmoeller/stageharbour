@@ -5,6 +5,12 @@ import type { GeometryDocument } from '../../shared/parts/modelGeometry/document
 import { placementOf } from '../../shared/parts/modelGeometry/placement.js';
 import { buildMannequinGeometry } from '../../shared/parts/starter/mannequinGeometry.js';
 import type { PlaceholderSolid } from '../../shared/placeholders.js';
+import {
+  chairGeometryMetrics,
+  computeSeatedFigurePlacement,
+  extractSeatedFigureProfile,
+  type SeatedFigureProfile,
+} from '../../shared/seatedFigureAlignment.js';
 import { UNIT_BOX, geometryKey } from '../stage/geometryCache.js';
 import { placeMatrix, primitiveInstance, type StageInstance } from '../stage/instancing.js';
 import type { FlatMaterialSpec } from '../stage/surfaceMaterials.js';
@@ -37,12 +43,14 @@ function geometryForMaterial(doc: GeometryDocument, materialKey: string): Buffer
   return geo;
 }
 
-function seatedMannequinParts(kind: SeatedKind) {
+function seatedMannequinEntry(kind: SeatedKind) {
   let cachedDoc: GeometryDocument | undefined;
+  let cachedProfile: SeatedFigureProfile | undefined;
   const doc = () => (cachedDoc ??= buildMannequinGeometry({ kind, pose: 'sitting', heightMm: kind === 'male' ? 1800 : 1680 }));
+  const profile = () => (cachedProfile ??= extractSeatedFigureProfile(doc()));
   const accentKey = kind === 'male' ? 'figur-akzent-m' : 'figur-akzent-w';
   const accentSlot: MaterialSlot = kind === 'male' ? 'figureAccentMale' : 'figureAccentFemale';
-  return [
+  const parts = [
     {
       slot: 'figureBody' as MaterialSlot,
       shape: { key: geometryKey('venue-mannequin-seated', kind, 'body'), build: () => geometryForMaterial(doc(), 'figur-koerper') },
@@ -56,11 +64,12 @@ function seatedMannequinParts(kind: SeatedKind) {
       shape: { key: geometryKey('venue-mannequin-seated', kind, 'accent'), build: () => geometryForMaterial(doc(), accentKey) },
     },
   ] as const;
+  return { parts, profile };
 }
 
 const SEATED_MANNEQUINS = {
-  male: seatedMannequinParts('male'),
-  female: seatedMannequinParts('female'),
+  male: seatedMannequinEntry('male'),
+  female: seatedMannequinEntry('female'),
 } as const;
 
 /** Deterministic pseudo-random unit floats in [0, 1) from chair block ID and seat index. */
@@ -78,11 +87,8 @@ function seatRandom(id: string, index: number, salt: number): number {
 
 function chairInstances(item: PlaceholderSolid, materials: Record<keyof typeof MATERIALS, Material>): StageInstance[] {
   const grid = layoutChairGrid(item.size.x, item.size.z);
-  const w = grid.chairWidth, h = item.size.y, d = grid.chairDepth;
-  const seatH = h * 0.54;
-  const shellT = Math.max(10, h * 0.015);
-  const padT = Math.max(14, h * 0.022);
-  const backH = h - seatH;
+  const chair = chairGeometryMetrics(grid.chairWidth, grid.chairDepth, item.size.y);
+  const { w, h, d, seatH, shellT, padT, backH, backTiltRad } = chair;
   const leg = Math.max(14, Math.min(w, d) * 0.042);
   const blockBase = placeMatrix(undefined, [item.center.x, item.center.y - h / 2, item.center.z], [1, 1, 1], [0, item.rotationY, 0]);
   const parts: StageInstance[] = [];
@@ -93,10 +99,10 @@ function chairInstances(item: PlaceholderSolid, materials: Record<keyof typeof M
       // Moulded blonde beech plywood L-shell (seat pan, waterfall front lip, slightly reclined backrest).
       primitiveInstance(UNIT_BOX, placeMatrix(base, [0, seatH - shellT / 2, d * 0.02], [w * 0.94, shellT, d * 0.72]), materials.chair, SOLID),
       primitiveInstance(UNIT_BOX, placeMatrix(base, [0, seatH - shellT * 1.4, d * 0.38], [w * 0.94, shellT * 1.4, shellT * 1.8], [0.45, 0, 0]), materials.chair, SOLID),
-      primitiveInstance(UNIT_BOX, placeMatrix(base, [0, seatH + backH * 0.5, -d * 0.37], [w * 0.94, backH, shellT], [-0.15, 0, 0]), materials.chair, SOLID),
+      primitiveInstance(UNIT_BOX, placeMatrix(base, [0, seatH + backH * 0.5, -d * 0.37], [w * 0.94, backH, shellT], [-backTiltRad, 0, 0]), materials.chair, SOLID),
       // Inset deep navy-blue upholstered seat and backrest pads (blonde wood rim visible around edges).
       primitiveInstance(UNIT_BOX, placeMatrix(base, [0, seatH + padT / 2, d * 0.04], [w * 0.85, padT, d * 0.62]), materials.chairPad, SOLID),
-      primitiveInstance(UNIT_BOX, placeMatrix(base, [0, seatH + backH * 0.52, -d * 0.37 + shellT * 0.9], [w * 0.85, backH * 0.82, padT], [-0.15, 0, 0]), materials.chairPad, SOLID),
+      primitiveInstance(UNIT_BOX, placeMatrix(base, [0, seatH + backH * 0.52, -d * 0.37 + shellT * 0.9], [w * 0.85, backH * 0.82, padT], [-backTiltRad, 0, 0]), materials.chairPad, SOLID),
       // Slender splayed chrome tubular legs + under-seat side rails.
       ...([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).map(([sx, sz]) =>
         primitiveInstance(
@@ -110,12 +116,20 @@ function chairInstances(item: PlaceholderSolid, materials: Record<keyof typeof M
     );
     if (item.seatedFigure) {
       const kind: SeatedKind = seatRandom(item.id, seatIndex, 1) < 0.5 ? 'male' : 'female';
-      const dx = (seatRandom(item.id, seatIndex, 2) - 0.5) * 36;
-      const dz = -90 + (seatRandom(item.id, seatIndex, 3) - 0.5) * 30;
-      const yaw = Math.PI + (seatRandom(item.id, seatIndex, 4) - 0.5) * 0.28;
-      const scaleFactor = (h / 820) * (0.95 + seatRandom(item.id, seatIndex, 5) * 0.1);
-      const figureMatrix = placeMatrix(base, [dx, 0, dz], [scaleFactor, scaleFactor, scaleFactor], [0, yaw, 0]);
-      for (const part of SEATED_MANNEQUINS[kind]) {
+      const entry = SEATED_MANNEQUINS[kind];
+      const placement = computeSeatedFigurePlacement(chair, entry.profile(), {
+        x: seatRandom(item.id, seatIndex, 2),
+        z: seatRandom(item.id, seatIndex, 3),
+        yaw: seatRandom(item.id, seatIndex, 4),
+        scale: seatRandom(item.id, seatIndex, 5),
+      });
+      const figureMatrix = placeMatrix(
+        base,
+        [placement.dx, placement.dy, placement.dz],
+        [placement.scale, placement.scale, placement.scale],
+        [0, placement.yaw, 0],
+      );
+      for (const part of entry.parts) {
         parts.push(primitiveInstance(part.shape, figureMatrix, materials[part.slot], CAST));
       }
     }
