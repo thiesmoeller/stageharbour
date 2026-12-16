@@ -7,8 +7,9 @@ import type { Database } from '../db/connection.js';
 import {
   adaptation, assetFile, auditEvent, constructionPackage, constructionPlanRevision, documentDraft,
   editingLease, exportPreparation, inventoryAsset, inventoryBallast, inventoryPanel, inventoryWallType,
-  material, partDefinition, partRevision, production, scene, sceneTemplate, stockCount, stockItem,
-  surfaceDefinition, surfaceTextureFile, venue, venueReference, venueVersion,
+  managementLink, managementRecord, material, partDefinition, partRevision, production, scene,
+  sceneTemplate, scheduleFeedToken, stockCount, stockItem, surfaceDefinition, surfaceTextureFile,
+  venue, venueReference, venueVersion, workspaceSchedule,
 } from '../db/schema.js';
 import type { FileStorage } from '../exports/storage.js';
 
@@ -228,6 +229,10 @@ export async function pruneNonVenueWorkspaceData(db: Database, workspaceId: stri
   ]);
 
   await db.transaction(async tx => {
+    await tx.delete(managementLink).where(eq(managementLink.workspaceId, workspaceId));
+    await tx.delete(managementRecord).where(eq(managementRecord.workspaceId, workspaceId));
+    await tx.delete(scheduleFeedToken).where(eq(scheduleFeedToken.workspaceId, workspaceId));
+    await tx.delete(workspaceSchedule).where(eq(workspaceSchedule.workspaceId, workspaceId));
     await tx.delete(editingLease).where(eq(editingLease.workspaceId, workspaceId));
     await tx.delete(exportPreparation).where(eq(exportPreparation.workspaceId, workspaceId));
     await tx.delete(constructionPlanRevision).where(eq(constructionPlanRevision.workspaceId, workspaceId));
