@@ -1,3 +1,4 @@
+import { useTouchControls } from '../../editor/useNarrowEditor.js';
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import type { ValueReadout } from './ModelCanvas.js';
 import { useLocale } from '../../i18n.js';
@@ -16,6 +17,7 @@ export const ValueBox = forwardRef<ValueBoxHandle, {
   disabled: boolean;
 }>(function ValueBox({ readout, status, onApply, disabled }, ref) {
   const { t } = useLocale();
+  const touch = useTouchControls();
   const [text, setText] = useState('');
   const [error, setError] = useState<ModelMessage>();
   const input = useRef<HTMLInputElement>(null);
@@ -47,6 +49,7 @@ export const ValueBox = forwardRef<ValueBoxHandle, {
           if (event.key === 'Escape') { setText(''); setError(undefined); input.current?.blur(); }
         }} />
     </label>
+    {touch && !disabled && text && <button type="button" className="quiet" onClick={submit}>{t('Apply', 'Übernehmen')}</button>}
     <p className={error ? 'model-status error-text' : 'model-status'} role="status" title={description} data-testid="designer-model-status">{description ?? ''}</p>
   </div>;
 });

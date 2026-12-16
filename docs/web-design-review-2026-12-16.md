@@ -14,6 +14,14 @@ For a phone, the priority is reading the plan, checking a part and finding the n
 | Management, 412 × 860 | Collapsing the workspace menu and keeping each navigation row on one line moved the dashboard from 875 to 369 px below the top. All five counts and the first task on the task list now fit on their respective screens. | [Overview before](web-design-review-2026-12-16/overview412-before.png) · [After](web-design-review-2026-12-16/overview412-after.png) · [Tasks before](web-design-review-2026-12-16/tasks412-before.png) · [After](web-design-review-2026-12-16/tasks412-after.png) |
 | Management, 1280 × 860 | Both navigation levels fit in one row each in the German demo. The first figures start at 307 px, previously 401 px. | [Before](web-design-review-2026-12-16/overview1280-before.png) · [After](web-design-review-2026-12-16/overview1280-after.png) |
 
+### Editing without a keyboard
+
+The original 412 px scene screenshot showed a Ctrl+Z prompt and two small arrow icons. The [scene](web-design-review-2026-12-16/scene412-after.png), [venue](web-design-review-2026-12-16/venue412-after.png), [parts designer](web-design-review-2026-12-16/designer412-after.png) and [document studio](web-design-review-2026-12-16/studio412-after.png) now share labeled Undo and Redo buttons in the header. Each target is at least 44 × 44 CSS pixels on small screens or devices with a coarse primary pointer. An action stays dimmed until that document has a change to undo or redo. [See Undo after a wall placement](web-design-review-2026-12-16/scene412-undo.png).
+
+During [wall placement](web-design-review-2026-12-16/scene412-place.png), tap Rotate 15° or Cancel at the bottom. For cables and keep-clear zones, Finish appears once enough points have been placed. Cable settings are available through Details with the cable selected. The parts designer provides Apply for typed measurements. The command palette and Actions menu omit keyboard shortcut badges in touch mode. Desktop keyboard commands remain available.
+
+Playwright verified placement, cancellation, undo and redo with taps, and checked that a cable and a keep-clear zone each take one tap to undo. The tests also check the labels and target sizes in all four editor headers. These controls cover editors that already have a document history. Management forms retain their existing Save and Cancel actions.
+
 ### Mouse and touch conventions
 
 | Surface | Movement and selection | Zoom |

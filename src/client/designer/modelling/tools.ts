@@ -19,6 +19,20 @@ export const MODEL_TOOLS = [
 export type ModelMessage = string | readonly [english: string, german: string];
 
 export type ModelToolId = (typeof MODEL_TOOLS)[number]['id'];
+export const TOUCH_TOOL_HINTS: Record<ModelToolId, readonly [string, string]> = {
+  select: ['Tap to select.', 'Zum Auswählen antippen.'],
+  move: ['Tap a reference point, then the destination.', 'Bezugspunkt und Ziel antippen.'],
+  rotate: ['Tap the pivot, then the start and end.', 'Drehpunkt, Start und Ende antippen.'],
+  pushpull: ['Tap a face, then the new position.', 'Fläche und neue Lage antippen.'],
+  split: ['Tap a body, then the cut position.', 'Körper und Schnittposition antippen.'],
+  rect: ['Tap two opposite corners.', 'Zwei Gegenecken antippen.'],
+  line: ['Tap points in sequence.', 'Punkte nacheinander antippen.'],
+  circle: ['Tap the centre, then the radius.', 'Mittelpunkt und Radius antippen.'],
+  polygon: ['Tap the centre, then the radius.', 'Mittelpunkt und Radius antippen.'],
+  tape: ['Tap two points to measure.', 'Zum Messen zwei Punkte antippen.'],
+  interact: ['Tap a part to try it out.', 'Zum Ausprobieren Bauteil antippen.'],
+};
+
 export const DRAWING_TOOLS: readonly ModelToolId[] = ['move', 'rotate', 'pushpull', 'split', 'rect', 'line', 'circle', 'polygon'];
 
 /** Icons shared by the tool rail and the Ctrl+RMB pie menu. */

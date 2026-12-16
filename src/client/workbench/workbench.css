@@ -686,3 +686,85 @@ dialog.command-palette {
   .crew-view-actions button { font-size: .85rem; }
   .crew-plan svg { block-size: max(12rem, 100dvh - 156px); }
 }
+
+/* Keep both history actions visible together without covering the drawing. */
+:is(.editor, .document-studio) :is(.document-history, .studio-history)[data-touch] {
+  flex: none;
+  flex-wrap: nowrap;
+  padding-inline-start: 0;
+  border: 0;
+  gap: 4px;
+}
+:is(.editor, .document-studio) :is(.document-history, .studio-history)[data-touch] button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  inline-size: auto;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  gap: 2px;
+  padding: 3px 6px;
+  font-size: .75rem;
+  line-height: 1.2;
+  border: 1px solid var(--ui-line);
+  border-radius: 6px;
+  color: var(--ui-accent);
+  background: white;
+}
+:is(.editor, .document-studio) [data-touch] button:disabled { opacity: .6; cursor: default; }
+:is(.editor, .document-studio) [data-touch] button:active:not(:disabled) { background: #e5f0ed; }
+@media (pointer: coarse), (max-width: 760px) {
+  :is(.command-results, .command-context-menu) kbd { display: none; }
+  :is(.command-results, .command-context-menu) button { min-block-size: 44px; }
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  :is(.scene-editor[data-v3], .venue-editor[data-spatial]) > .workspace-statusbar {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 0;
+  }
+  .workspace-statusbar .touch-tool-actions { display: flex; gap: 4px; }
+  .editor .workspace-statusbar .touch-tool-actions button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    padding-inline: 8px;
+    font-size: .8125rem;
+  }
+  .workspace-statusbar:has(.touch-tool-actions) > :not(.touch-tool-actions, .status-hint, .lease-status) { display: none; }
+  .editor .workspace-statusbar:has(.touch-tool-actions) > .status-hint {
+    order: 0;
+    flex: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: .75rem;
+  }
+  .workspace-statusbar:has(.touch-tool-actions) .lease-status { flex-basis: 100%; }
+}
+@media (max-width: 760px) {
+  .editor.designer-shell[data-spatial] .designer-commandbar .designer-title { min-inline-size: 4rem; }
+  .compact-editor-heading:has(.document-history) :is(.scene-title, .venue-document-name) {
+    flex: 1 1 calc(100% - 230px);
+  }
+  .compact-editor-heading .document-history { margin-inline-start: auto; }
+  .editor .workspace-statusbar:not(:has(.touch-tool-actions)) > .status-hint {
+    order: 1;
+    flex-basis: 100%;
+    font-size: .75rem;
+  }
+  .designer-model-footer .model-value-box { flex-wrap: wrap; gap: 4px; }
+  .designer-model-footer .model-value-box label { min-width: 0; flex: 1 1 7rem; }
+  .designer-model-footer .model-value-box input { min-width: 0; width: 100%; }
+  .designer-model-footer .model-status { flex-basis: 100%; }
+  .designer-model-footer .model-status:empty { display: none; }
+  .designer-model-footer .model-value-box button { min-block-size: 44px; padding-inline: 5px; }
+}
+.editor-dock .cable-runs-panel {
+  position: static;
+  width: auto;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}

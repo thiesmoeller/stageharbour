@@ -31,3 +31,8 @@ export function canvasModeForWidth(
   if (mode === 'split') return prefer;
   return mode;
 }
+
+/** Small screens and primary touch pointers need controls that work without a keyboard. */
+export function useTouchControls() {
+  return useEditorMediaQuery('(pointer: coarse), (max-width: 760px)');
+}

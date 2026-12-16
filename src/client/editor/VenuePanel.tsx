@@ -1,3 +1,5 @@
+import { TouchPlanHelp, TouchToolActions } from './TouchToolActions.js';
+import { HistoryButtons } from './HistoryButtons.js';
 import { usePlanGestures } from './usePlanGestures.js';
 import { useLocale } from '../i18n.js';
 import { FeedbackButton, useFeedbackAdapter } from '../feedback/Feedback.js';
@@ -79,7 +81,7 @@ import { type ReportTemplate } from '../../shared/reportTemplate.js';
 import { HangToolButton } from './HangToolButton.js';
 import { ToolIcon } from './ToolIcon.js';
 import { defaultLighting, type StageLightingSettings } from '../../shared/lighting.js';
-import { useNarrowEditor } from './useNarrowEditor.js';
+import { useNarrowEditor, useTouchControls } from './useNarrowEditor.js';
 import { FinishEditor, WallSurfaceEditor } from './WallSurfaceEditor.js';
 import { SurfaceRegistryProvider } from './SurfaceRegistryContext.js';
 import { SurfaceRegistryPanel } from './SurfaceRegistryPanel.js';
@@ -275,6 +277,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
   const [stageVisited, setStageVisited] = useState(false);
   const split = useSpatialSplit(workbench, 'venue');
   const narrowEditor = useNarrowEditor();
+  const touch = useTouchControls();
   const activeView = split.view(viewMode, narrowEditor);
   function setViewMode(mode: ViewMode) {
     split.setMaximized(undefined);
@@ -371,8 +374,8 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     });
     setSnapStatus(snapStatusText({ guides: moved.guides })
       ?? (overlaps.length
-        ? 'Überschneidung · Klicken zum Platzieren · Escape abbricht'
-        : 'Klicken zum Platzieren · Escape abbricht'));
+        ? t('Overlap · Choose placement', 'Überschneidung · Position wählen')
+        : t('Choose placement', 'Position wählen')));
   }
   function placeAt(point: PlanPoint) {
     if (placeKind === 'platform') {
@@ -445,7 +448,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       edgeOffsetDrag.current = { edgeIndex: hit.index, origin: point, start: vertices.map(v => ({ ...v })) };
       draft.begin();
       setHoverEdgeIndex(hit.index);
-      setSnapStatus('Kante parallel verschieben · Escape abbricht');
+      setSnapStatus('Kante parallel verschieben');
       svg.current?.setPointerCapture(event.pointerId);
       return;
     }
@@ -457,7 +460,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       setOpeningPreview({ wallId: wall.id, left: along, width: 1 });
       setOpeningCutAlong(along);
       draft.begin();
-      setSnapStatus(`Ausschnitt ziehen · Start ${Math.round(along)} mm · Escape abbricht`);
+      setSnapStatus(`Ausschnitt ziehen · Start ${Math.round(along)} mm`);
       svg.current?.setPointerCapture(event.pointerId);
       return;
     }
@@ -466,7 +469,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       const bypass = event.altKey || !snapEnabled;
       if (!wallDrawStart) {
         setWallDrawStart(point); setWallDrawHover(point);
-        setSnapStatus('Endpunkt setzen · 15°-Winkel · Escape abbricht');
+        setSnapStatus('Endpunkt setzen · 15°-Winkel');
         return;
       }
       const type = placeTypeId ? wallTypes.find(item => item.id === placeTypeId) : undefined;
@@ -483,7 +486,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       const bypass = event.altKey || !snapEnabled;
       if (!chairDrawStart) {
         setChairDrawStart(point); setChairDrawHover(point);
-        setSnapStatus(t("Set end point · 15° snap · Escape cancels", "Endpunkt setzen · 15°-Winkel · Escape abbricht"));
+        setSnapStatus(t("Set end point · 15° snap", "Endpunkt setzen · 15°-Winkel"));
         return;
       }
       const row = chairRowFromDrawnSegment(crypto.randomUUID(), chairDrawStart, point, { bypass });
@@ -804,7 +807,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     setPlaceTypeId(type.id);
     setWallDrawStart(undefined); setWallDrawHover(undefined);
     setClick('draw-wall');
-    setSnapStatus('Wandtyp zeichnen: Start und Ende · 15°-Winkel · Escape abbricht');
+    setSnapStatus('Wandtyp zeichnen: Start und Ende · 15°-Winkel');
   }
   function assignWallType(wallId: string, typeId: string | undefined) {
     const type = typeId ? wallTypes.find(item => item.id === typeId) : undefined;
@@ -847,7 +850,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     if (readOnly || !selectedWall || selectedWall.typeId) return;
     setOpeningCutAlong(undefined);
     setClick('draw-opening');
-    setSnapStatus('Ausschnitt: Schnittkante auf der Wand · ziehen · Escape abbricht');
+    setSnapStatus('Ausschnitt: Schnittkante auf der Wand · ziehen');
   }
   function onPlanMove(event: PointerEvent) {
     const panning = panDrag.current;
@@ -1075,7 +1078,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     setSelectedIds(result.ids);
     setClick('select');
     setGuides([]);
-    setSnapStatus('Klicken zum Platzieren · Escape abbricht');
+    setSnapStatus(t('Choose placement', 'Position wählen'));
     if (clipboard.cut) setClipboard(undefined);
   }
   function remove() {
@@ -1146,9 +1149,8 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       // Close a Freihaltezone with Enter before the editorCommand gate (Enter is not a command).
       if ((event.key === 'Enter' || event.key === 'NumpadEnter') && click === 'draw-zone' && drawingZone.length >= 3 && !editingText(event.target)) {
         event.preventDefault();
-        const zone = commitDrawnKeepClear(crypto.randomUUID(), drawingZone);
-        if (zone) { setZones(zones => [...zones, zone]); setSelectedIds([zone.id]); }
-        setDrawingZone([]); setClick('select'); return;
+        finishZone();
+        return;
       }
       const command = workbench ? workbenchEditShortcut(event) : editorCommand(event);
       if (!command || command === 'group') return;
@@ -1213,6 +1215,13 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
   const selectedWall = walls.find(wall => wall.id === selected);
   const selectedWallIndex = selectedWall ? walls.findIndex(wall => wall.id === selectedWall.id) : -1;
   const selectedObject = venueObjects(previewVenue).find(item => item.id === selected);
+  function finishZone() {
+    const zone = commitDrawnKeepClear(crypto.randomUUID(), drawingZone);
+    if (zone) { setZones(zones => [...zones, zone]); setSelectedIds([zone.id]); }
+    setDrawingZone([]);
+    setClick('select');
+    setSnapStatus(undefined);
+  }
   function resetVenueTool() {
     if (pastePlacement.current) cancelPastePlacement();
     else if (transformStart.current) { draft.finish(true); transformStart.current = undefined; }
@@ -1292,16 +1301,15 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     <div className="editor-heading compact-editor-heading venue-document-heading">
       {onClose && <button type="button" className="quiet back-button" disabled={closeDisabled} onClick={onClose} aria-label={closeLabel} title={closeLabel}><ToolIcon name="back" /></button>}
       <div className="venue-document-name"><h2>{venueName ?? t("Venue", "Spielstätte")}</h2><span className="document-kind">{readOnly && workbench ? t("Read only", "Nur Ansicht") : t("Venue", "Spielstätte")}</span></div>
-      <div className="document-history">{!readOnly && <>
-        <button type="button" className="quiet" disabled={workbench ? !!editCommands.undo.unavailable() : !draft.canUndo || busy || busyGesture()}
-          onClick={() => workbench ? dispatchCommand(editCommands.undo) : draft.undo()} title={t("Undo (Ctrl+Z)", "Rückgängig (Strg+Z)")} aria-label={t("Undo venue", "Spielstätte rückgängig")}><ToolIcon name="undo" /></button>
-        <button type="button" className="quiet" disabled={workbench ? !!editCommands.redo.unavailable() : !draft.canRedo || busy || busyGesture()}
-          onClick={() => workbench ? dispatchCommand(editCommands.redo) : draft.redo()} title={t("Redo (Ctrl+Shift+Z)", "Wiederholen (Strg+Umschalt+Z)")} aria-label={t("Redo venue", "Spielstätte wiederholen")}><ToolIcon name="redo" /></button>
-      </>}</div>
+      {!readOnly && <HistoryButtons scope="venue"
+        canUndo={workbench ? !editCommands.undo.unavailable() : draft.canUndo && !busy && !busyGesture()}
+        canRedo={workbench ? !editCommands.redo.unavailable() : draft.canRedo && !busy && !busyGesture()}
+        onUndo={() => workbench ? dispatchCommand(editCommands.undo) : draft.undo()}
+        onRedo={() => workbench ? dispatchCommand(editCommands.redo) : draft.redo()} />}
       {!readOnly && <SnapToggle enabled={snapEnabled} onChange={setSnapEnabled} />}
       <span className={`save-status ${dirty ? 'pending' : ''}`} role="status">{namePending ? t("Unsaved venue name", "Nicht gespeicherter Spielstättenname") : numberPending ? t("Unapplied input", "Nicht übernommene Eingaben") : draft.dirty ? t("Unpublished venue draft", "Unveröffentlichter Spielstättenentwurf") : t("Venue version saved", "Spielstättenfassung gespeichert")}</span>
       {workbench && <SpatialFocusRestore presentation={presentation} />}
-      {workbench && presentation.focused && (click !== 'select' || busyGesture()) &&
+      {workbench && presentation.focused && !touch && (click !== 'select' || busyGesture()) &&
         <button type="button" className="quiet focus-restore" onClick={resetVenueTool}>{t("Cancel tool", "Werkzeug abbrechen")}</button>}
       {!readOnly && <button type="button" disabled={workbench ? !!saveCommand.unavailable() : !draft.dirty || busy}
         onClick={() => workbench ? dispatchCommand(saveCommand) : void save()}>{t("Save", "Speichern")}</button>}
@@ -1315,7 +1323,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       <button type="button" className="quiet" aria-pressed={click === 'vertex'} onClick={() => setClick('vertex')} title={t("Add a vertex along the outline", "Eckpunkt auf eine Umrisskante setzen")} aria-label={t("Add vertex", "Eckpunkt hinzufügen")}><ToolIcon name="plus" /><span>{t("Vertex", "Eckpunkt")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'edge-parallel'} onClick={() => { setHoverEdgeIndex(undefined); setClick('edge-parallel'); }} title={t("Offset an outline edge", "Umrisskante parallel verschieben")} aria-label={t("Offset edge", "Kante parallel")}><ToolIcon name="edge" /><span>{t("Edge", "Kante")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'draw-opening'} disabled={!selectedWall || !!selectedWall.typeId} onClick={() => beginDrawOpening()} title={t("Draw a cutout in a fixed wall", "Ausschnitt in feste Wand zeichnen")} aria-label={t("Draw cutout", "Ausschnitt zeichnen")}><ToolIcon name="pushPull" /><span>{t("Cutout", "Ausschnitt")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-wall'} disabled={walls.length >= 250} onClick={() => { setPlaceTypeId(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setClick('draw-wall'); setSnapStatus(t("Draw wall. Choose a start point. Snaps to 15°. Press Escape to cancel.", "Wand zeichnen: Startpunkt · 15°-Winkel · Escape abbricht")); }} title={t("Draw a fixed wall", "Feste Wand zeichnen")} aria-label={t("Add fixed wall", "Feste Wand setzen")}><ToolIcon name="wall" /><span>{t("Wall", "Wand")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-wall'} disabled={walls.length >= 250} onClick={() => { setPlaceTypeId(undefined); setWallDrawStart(undefined); setWallDrawHover(undefined); setClick('draw-wall'); setSnapStatus(t("Draw wall. Choose a start point. Snaps to 15°.", "Wand zeichnen: Startpunkt · 15°-Winkel")); }} title={t("Draw a fixed wall", "Feste Wand zeichnen")} aria-label={t("Add fixed wall", "Feste Wand setzen")}><ToolIcon name="wall" /><span>{t("Wall", "Wand")}</span></button>
       <button type="button" className="quiet" disabled={readOnly || shell.bodies.length >= 200} data-testid="venue-add-curved-wall"
         title={t("Add a 120° curved wall with a doorway upstage", "Bogenwand in die Hallenschale (Vorschau ADR 0016): 120°-Bogen mit Türöffnung hinten auf der Bühne")}
         aria-label={t("Add curved wall", "Bogenwand setzen")}
@@ -1368,7 +1376,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'platform'} disabled={platforms.length >= 250} onClick={() => { setPlaceKind('platform'); setClick('place'); }} title={t("Place platform", "Podest setzen")} aria-label={t("Place platform", "Podest setzen")}><ToolIcon name="platform" /><span>{t("Platform", "Podest")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'stair'} disabled={!platforms[0] || stairs.length >= 250} onClick={() => { setPlaceKind('stair'); setClick('place'); }} title={t("Place stairs", "Treppe setzen")} aria-label={t("Place stairs", "Treppe setzen")}><ToolIcon name="stairs" /><span>{t("Stairs", "Treppe")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'chair'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('chair'); setClick('place'); }} title={t("Place chair", "Stuhl setzen")} aria-label={t("Place chair", "Stuhl setzen")}><ToolIcon name="box" /><span>{t("Chair", "Stuhl")}</span></button>
-      <button type="button" className="quiet" aria-pressed={click === 'draw-chair-row'} disabled={placeholders.length >= 250} onClick={() => { setChairDrawStart(undefined); setChairDrawHover(undefined); setClick('draw-chair-row'); setSnapStatus(t("Draw chair row. Choose a start point. Snaps to 15°. Press Escape to cancel.", "Stuhlreihe zeichnen: Startpunkt · 15°-Winkel · Escape abbricht")); }} title={t("Draw a row of audience chairs along a line", "Stuhlreihe entlang einer Linie zeichnen")} aria-label={t("Draw chair row", "Stuhlreihe zeichnen")}><ToolIcon name="chairRow" /><span>{t("Chair row", "Reihe")}</span></button>
+      <button type="button" className="quiet" aria-pressed={click === 'draw-chair-row'} disabled={placeholders.length >= 250} onClick={() => { setChairDrawStart(undefined); setChairDrawHover(undefined); setClick('draw-chair-row'); setSnapStatus(t("Draw chair row. Choose a start point. Snaps to 15°.", "Stuhlreihe zeichnen: Startpunkt · 15°-Winkel")); }} title={t("Draw a row of audience chairs along a line", "Stuhlreihe entlang einer Linie zeichnen")} aria-label={t("Draw chair row", "Stuhlreihe zeichnen")}><ToolIcon name="chairRow" /><span>{t("Chair row", "Reihe")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'table'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('table'); setClick('place'); }} title={t("Place table", "Tisch setzen")} aria-label={t("Place table", "Tisch setzen")}><ToolIcon name="table" /><span>{t("Table", "Tisch")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'person'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('person'); setClick('place'); }} title={t("Place person", "Person setzen")} aria-label={t("Place person", "Person setzen")}><ToolIcon name="person" /><span>Person</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'speaker'} disabled={placeholders.length >= 250} onClick={() => { setPlaceKind('speaker'); setClick('place'); }} title={t("Place speaker", "Lautsprecher setzen")} aria-label={t("Place speaker", "Lautsprecher setzen")}><ToolIcon name="speaker" /><span>{t("Speaker", "Box")}</span></button>
@@ -1852,7 +1860,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
               <button type="button" className="quiet" onClick={() => remove()}>Löschen</button>
             </div>
           </fieldset> : selectedIds.length ? <fieldset disabled={readOnly || busy || busyGesture()}>
-            <p className="muted">{selectedIds.length} Objekt{selectedIds.length === 1 ? '' : 'e'} ausgewählt. Ziehen zum Verschieben · Orange ↻ dreht · Entf löscht.</p>
+            <p className="muted">{selectedIds.length} Objekt{selectedIds.length === 1 ? '' : 'e'} ausgewählt. Ziehen zum Verschieben · Orange ↻ dreht · Über „Aktionen“ löschen.</p>
             {selectedObject?.kind === 'platform' && (() => {
               const platform = platforms.find(item => item.id === selected)!;
               const box = orientedPlatformBox(platform.outline);
@@ -2218,7 +2226,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
               data-testid="underlay-dropzone"
               onDragEnter={underlayDragOver} onDragOver={underlayDragOver} onDragLeave={underlayDragLeave}
               onDrop={event => { event.preventDefault(); setUnderlayDrag(false); void acceptUnderlayTransfer(event.dataTransfer); }}>
-              <p className="muted">Screenshot (z.&nbsp;B. Spectacle → In Zwischenablage) hierher ziehen oder über „Aus Zwischenablage“. WebP/GIF werden als PNG übernommen. Strg+V fügt Spielstättenobjekte ein.</p>
+              <p className="muted">Screenshot (z.&nbsp;B. Spectacle → In Zwischenablage) hierher ziehen oder über „Aus Zwischenablage“. WebP/GIF werden als PNG übernommen.</p>
               <div className="form-actions">
                 <button type="button" className="quiet" disabled={readOnly || busy} onClick={() => void pasteUnderlayFromSystemClipboard()}>
                   Aus Zwischenablage
@@ -2299,13 +2307,22 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     {!sheetEditorOpen && <div className="workspace-statusbar">
       {workbench && <button type="button" className="quiet" {...menu.trigger}>{t("Actions", "Aktionen")}</button>}
       <span><span className="status-dot" />Spielstättenentwurf · {walls.length} feste Wände</span>
-      <span className="status-hint" role="status" title={snapStatus}>{snapStatus ?? `Ziehen zum Verschieben · Orange ↻ dreht · Entf löscht · ${SNAP_NOTICE}`}</span>
+      {touch && (click !== 'select' || pastePlacing) && <TouchToolActions onCancel={resetVenueTool}
+        onFinish={click === 'draw-zone' && drawingZone.length >= 3 ? finishZone : undefined} />}
+      <span className="status-hint" role="status" title={touch ? undefined : snapStatus}>{snapStatus ?? (touch
+        ? click === 'draw-zone' ? t(`Tap to add a corner · ${drawingZone.length}`, `Eckpunkt setzen · ${drawingZone.length}`)
+          : click !== 'select' ? t('Tap the plan', 'Im Plan antippen')
+          : selectedIds.length ? t('Selection options under Actions', 'Auswahl über „Aktionen“ bearbeiten')
+          : t('Tap to select · Pinch to zoom', 'Antippen wählt aus · Zwei Finger zoomen')
+        : `Ziehen zum Verschieben · Orange ↻ dreht · Entf löscht · ${SNAP_NOTICE}`)}</span>
       <button type="button" className="quiet" aria-expanded={helpOpen} onClick={() => setHelpOpen(open => !open)}><ToolIcon name="help" /> Bedienung</button>
       <span>Maße in mm</span>
     </div>}
     {helpOpen && !sheetEditorOpen && <div className="workspace-help"><h3>Spielstätte gestalten</h3>
-      <p className="muted">Werkzeuge links setzen Objekte per Klick. Freihaltezonen und Traversen werden gezeichnet (Eckpunkte bzw. Start/Ende). Scheinwerfer: kurz klicken zum Setzen, lang drücken oder ▾ für Gerätetyp (Fresnel / Flood / Wash), dann auf die Traverse klicken. Zoneneckpunkte ziehen. Einrasten wie im Bühnenbild (Alt umgeht). Zwei-Finger-Scroll oder Mittelklick verschieben · Pinch / Strg+Scroll zoomen.</p>
-      <p>Entf entfernt die Auswahl. Traversen tragen den Hängeplan der Spielstätte; Lichtlooks (Intensität, Farbe) gehören zum Bühnenbild. Speichern schreibt eine neue Spielstättenfassung.</p>
+      {touch ? <TouchPlanHelp /> : <>
+        <p className="muted">Werkzeuge links setzen Objekte per Klick. Freihaltezonen und Traversen werden gezeichnet (Eckpunkte bzw. Start/Ende). Scheinwerfer: kurz klicken zum Setzen, lang drücken oder ▾ für Gerätetyp (Fresnel / Flood / Wash), dann auf die Traverse klicken. Zoneneckpunkte ziehen. Einrasten wie im Bühnenbild (Alt umgeht). Zwei-Finger-Scroll oder Mittelklick verschieben · Pinch / Strg+Scroll zoomen.</p>
+        <p>Entf entfernt die Auswahl. Traversen tragen den Hängeplan der Spielstätte; Lichtlooks (Intensität, Farbe) gehören zum Bühnenbild. Speichern schreibt eine neue Spielstättenfassung.</p>
+      </>}
       <p><a href="#/hilfe">Zur vollständigen Hilfe</a> — Werkzeuge, Tastatur und Wandoberflächen.</p>
     </div>}
   </section></EditorDockContext></SurfaceRegistryProvider>;

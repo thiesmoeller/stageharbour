@@ -513,6 +513,91 @@ test('previews and downloads a custom construction PDF from the local document s
 test.describe('crew review with touch input', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 740 } });
 
+  test('phone users can cancel, place, undo and redo with taps alone', async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 860 });
+    await page.goto(localUrl + '#' + scene);
+    const status = page.locator('.workspace-statusbar');
+    const history = page.locator('.document-history');
+    const undo = history.getByRole('button', { name: 'Rückgängig' });
+    const redo = history.getByRole('button', { name: 'Wiederholen' });
+    const objects = page.locator('[data-layout-object]');
+    const wall = page.locator('.wall-tool-primary').filter({ hasText: 'Wände' });
+    await expect(objects).toHaveCount(3);
+    await expect(status).not.toContainText(/Strg|Entf|Escape|Enter/);
+    await expect(undo).toBeDisabled();
+    await wall.tap();
+    await expect(status).not.toContainText(/Strg|Entf|Escape|Enter/);
+    await status.getByRole('button', { name: '15° drehen' }).tap();
+    await expect(status).toContainText('15°');
+    await status.getByRole('button', { name: 'Abbrechen' }).tap();
+    await expect(undo).toBeDisabled();
+    await wall.tap();
+    const point = await planPoint(page, 5200, 2000);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(objects).toHaveCount(4);
+    await undo.tap();
+    await expect(objects).toHaveCount(3);
+    await redo.tap();
+    await expect(objects).toHaveCount(4);
+    await page.getByRole('button', { name: 'Befehle', exact: true }).tap();
+    await expect(page.getByRole('dialog', { name: 'Befehle' })).toBeVisible();
+    await expect(page.locator('.command-results kbd:visible')).toHaveCount(0);
+  });
+
+  test('Finish commits a cable or a keep-clear zone as one undoable touch edit', async ({ page }) => {
+    for (const [route, tool, selector, count] of [
+      [scene, 'Kabel zeichnen', '[data-print-layer="cables"]', 2],
+      ['/next/venues/' + seed.venue, 'Freihaltezone zeichnen', '[data-testid^="keep-clear-zone-"]', 3],
+    ] as const) {
+      await page.goto(localUrl + '#' + route);
+      const drawing = page.locator('.dock-grid .plan-canvas > svg');
+      await expect(drawing).toBeVisible();
+      const items = drawing.locator(selector);
+      const before = await items.count();
+      await page.getByRole('button', { name: tool, exact: true }).tap();
+      const finish = page.locator('.workspace-statusbar').getByRole('button', { name: 'Fertig', exact: true });
+      const rect = (await drawing.boundingBox())!;
+      for (const [dx, dy] of ([[0, -50], [70, -50], [70, 10]] as const).slice(0, count)) {
+        await expect(finish).toBeHidden();
+        await page.touchscreen.tap(rect.x + rect.width / 2 + dx, rect.y + rect.height / 2 + dy);
+      }
+      await finish.tap({ timeout: 5000 });
+      await expect(items).toHaveCount(before + 1);
+      if (route === scene) {
+        const details = page.locator('.panel-rail [data-panel="properties"]');
+        await expect(page.locator('.cable-runs-panel')).toBeHidden();
+        await details.tap();
+        await expect(page.locator('.editor-dock .cable-runs-panel')).toBeVisible();
+        await details.tap();
+      }
+      await page.locator('.document-history').getByRole('button', { name: /rückgängig/i }).tap();
+      await expect(items).toHaveCount(before);
+    }
+  });
+
+  test('all four editable workspaces expose labeled touch history controls', async ({ page }) => {
+    const part = '/next/designer/' + STARTER_PART_IDS.table;
+    for (const route of [scene, '/next/venues/' + seed.venue, part, 'studio']) {
+      const studio = route === 'studio';
+      await page.goto(localUrl + '#' + (studio ? scene : route));
+      if (route === part) {
+        await expect(page.getByTestId('designer-model-status')).toHaveText('Zum Auswählen antippen.');
+      }
+      if (studio) {
+        await editorMenu(page, 'Datei').tap();
+        await page.getByRole('button', { name: 'Ausgabe erstellen', exact: true }).tap();
+      }
+      const buttons = page.locator(studio ? '.studio-history button' : '.document-history button');
+      await expect(buttons).toHaveText(['Rückgängig', 'Wiederholen']);
+      for (const button of await buttons.all()) {
+        await expect(button.locator('span')).toBeVisible();
+        await expect(button).toBeInViewport({ ratio: 1 });
+        const bounds = (await button.boundingBox())!;
+        expect(Math.min(bounds.height, bounds.width)).toBeGreaterThanOrEqual(44);
+      }
+    }
+  });
+
   test('phone plans open unobstructed even after using the inspector', async ({ page }) => {
     for (const route of [scene, '/next/venues/' + seed.venue]) {
       await page.goto(localUrl + '#' + route);

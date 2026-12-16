@@ -1,3 +1,5 @@
+import { useTouchControls } from '../editor/useNarrowEditor.js';
+import { HistoryButtons } from '../editor/HistoryButtons.js';
 import type { ModelMessage } from './modelling/tools.js';
 import { useLocale } from '../i18n.js';
 import { RequisitenPanel, useWorkspaceAssets } from '../editor/RequisitenPanel.js';
@@ -174,6 +176,7 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
   const [materials, setMaterials] = useState<PartMaterial[]>([]);
   const [libraryError, setLibraryError] = useState('');
   const { language, t } = useLocale();
+  const touch = useTouchControls();
   const namedParts = useMemo(() => parts.map(part => ({ ...part, ...starterPartNames(part, language) })), [parts, language]);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [saved, setSaved] = useState<PartDetail>();
@@ -1062,12 +1065,11 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
         <strong data-testid="designer-title">{starterPartNames(draft, language).name || t("Untitled", "Ohne Namen")}</strong>
         <span className="muted-inline">{isNew ? t("New", "Neu") : `Revision ${saved?.latestRevision ?? draft.revision}`}{dirty ? t(" · edited", " · geändert") : ''}</span>
       </div>
-      {!readOnly && <div className="document-history">
-        <button type="button" className="quiet" disabled={workbench ? !!editCommands.undo.unavailable() : !history.past.length}
-          onClick={() => workbench ? dispatchCommand(editCommands.undo) : stepHistory('undo')} title={t("Undo (Ctrl+Z)", "Rückgängig (Strg+Z)")} aria-label={t("Undo", "Rückgängig")}><ToolIcon name="undo" /></button>
-        <button type="button" className="quiet" disabled={workbench ? !!editCommands.redo.unavailable() : !history.future.length}
-          onClick={() => workbench ? dispatchCommand(editCommands.redo) : stepHistory('redo')} title={t("Redo (Ctrl+Shift+Z)", "Wiederholen (Strg+Umschalt+Z)")} aria-label={t("Redo", "Wiederholen")}><ToolIcon name="redo" /></button>
-      </div>}
+      {!readOnly && <HistoryButtons
+        canUndo={workbench ? !editCommands.undo.unavailable() : history.past.length > 0}
+        canRedo={workbench ? !editCommands.redo.unavailable() : history.future.length > 0}
+        onUndo={() => workbench ? dispatchCommand(editCommands.undo) : stepHistory('undo')}
+        onRedo={() => workbench ? dispatchCommand(editCommands.redo) : stepHistory('redo')} />}
       <p className={saveState.kind === 'failed' || saveState.kind === 'conflict' || saveState.kind === 'invalid' ? 'designer-status error-text' : 'designer-status'}
         role="status" data-testid="designer-status">{statusText}{stale ? t(" · Updating preview…", " · Vorschau wird berechnet …") : ''}</p>
       {hierarchyToggle}
@@ -1075,7 +1077,7 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
       {workbench && <button type="button" className="quiet" aria-expanded={inspectorOpen} aria-controls="designer-properties"
         onClick={() => setInspectorOpen(open => !open)}>{t("Properties", "Eigenschaften")}</button>}
       {workbench && <SpatialFocusRestore presentation={presentation} />}
-      {workbench && presentation.focused && !readOnly && <button type="button" className="quiet focus-restore" onClick={() => {
+      {workbench && (presentation.focused || (touch && effectiveTool !== 'select')) && !readOnly && <button type="button" className="quiet focus-restore" onClick={() => {
         controller.current?.cancel(); setTool('select');
       }}>{t("Cancel tool", "Werkzeug abbrechen")}</button>}
       {saveState.kind === 'conflict' && <button type="button" onClick={() => void reloadLatest()}>{t("Reload", "Neu laden")}</button>}

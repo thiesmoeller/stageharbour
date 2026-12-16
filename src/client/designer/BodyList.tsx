@@ -1,3 +1,4 @@
+import { useTouchControls } from '../editor/useNarrowEditor.js';
 import { useState } from 'react';
 import type { PartBodyKind, PartDefinition, PartMaterial } from '../../shared/parts/definition.js';
 import type { PartSummary } from '../../shared/parts/catalog.js';
@@ -49,6 +50,7 @@ export function BodyList({ definition, onChange, selection, onSelect, materials,
   onAddChild: (partId: string) => void;
   disabled: boolean;
 }) {
+  const touch = useTouchControls();
   const [childPart, setChildPart] = useState('');
   const materialName = (key: string) => materials.find(material => material.key === key)?.name ?? key;
   const children = definition.children ?? [];
@@ -83,7 +85,7 @@ export function BodyList({ definition, onChange, selection, onSelect, materials,
           if (!removed) return;
           onChange(withoutGeometryBodies(definition, [removed.id]));
         }}>
-        <p className="muted">Körper entstehen durch Zeichnen und Drücken/Ziehen. Strg+Ziehen erzeugt einen weiteren Körper.</p>
+        <p className="muted">Körper entstehen durch Zeichnen und Drücken/Ziehen.{!touch && ' Strg+Ziehen erzeugt einen weiteren Körper.'}</p>
       </ElementSection>
     ) : (
       <ElementSection title="Körper" testId="designer-bodies" selection={selection} onSelect={onSelect} disabled={disabled}

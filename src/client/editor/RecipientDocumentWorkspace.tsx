@@ -1,3 +1,4 @@
+import { HistoryButtons } from './HistoryButtons.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { assetListSchema, type Asset } from '../../shared/assets.js';
 import {
@@ -356,10 +357,7 @@ function DocumentStudio({ loaded, partIndex, workspaceId, productionId, seedScen
       <button type="button" className="studio-back" aria-label="Zurück zum Editor" title="Zurück zum Editor" onClick={() => void close()}><ToolIcon name="back" /></button>
       <div className="studio-title"><span>DOKUMENTSTUDIO</span><h2>{selectedScenes[0]?.productionName ?? 'Produktion'}</h2></div>
       <span className={`studio-save-state${saveError ? ' has-error' : ''}`} role="status">{saving ? 'Speichert …' : saveError ? 'Nicht gespeichert' : draft.dirty ? 'Ungespeichert' : 'Gespeichert'}</span>
-      <div className="studio-history" role="group" aria-label="Dokumentverlauf">
-        <button type="button" className="studio-icon" aria-label="Rückgängig" title="Rückgängig · Strg+Z" disabled={!draft.canUndo} onClick={draft.undo}><ToolIcon name="undo" /></button>
-        <button type="button" className="studio-icon" aria-label="Wiederholen" title="Wiederholen · Strg+Umschalt+Z" disabled={!draft.canRedo} onClick={draft.redo}><ToolIcon name="redo" /></button>
-      </div>
+      <HistoryButtons scope="studio" canUndo={draft.canUndo} canRedo={draft.canRedo} onUndo={draft.undo} onRedo={draft.redo} />
       <div className="studio-mode" role="group" aria-label="Dokumentansicht">
         <button type="button" aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}>Bearbeiten</button>
         <button type="button" aria-pressed={mode === 'proof'} onClick={() => void showProof()}>Druckvorschau</button>
@@ -468,7 +466,7 @@ function DocumentStudio({ loaded, partIndex, workspaceId, productionId, seedScen
               <div className="studio-field-pair"><label>Papier<select value={page.paper} disabled={!!page.automaticKey} onChange={event => { const next = { ...page, paper: event.target.value as PaperSize }; updatePage({ ...next, frames: next.frames.map(frame => constrainFrame(frame, next)) }); }}>{(['A4', 'A3', 'A2', 'A1'] as const).map(size => <option key={size}>{size}</option>)}</select></label><label>Ausrichtung<select value={page.orientation} disabled={!!page.automaticKey} onChange={event => { const next = { ...page, orientation: event.target.value as DocumentPage['orientation'] }; updatePage({ ...next, frames: next.frames.map(frame => constrainFrame(frame, next)) }); }}><option value="portrait">Hochformat</option><option value="landscape">Querformat</option></select></label></div>
               {page.automaticKey && <div className="studio-auto-note"><ToolIcon name="settings" /><p>Automatisch gesetzt. Listen und Folgeblätter bleiben vollständig. Das Papierformat stellst du unter „Dokument“ ein.</p></div>}
               {page.automaticKey && sheet?.frames.some(frame => frame.kind === 'plan' || frame.kind === 'elevation' || frame.kind === 'view3d') && <button type="button" className="studio-secondary studio-wide" onClick={editDrawing}>Zeichnung bearbeiten</button>}
-              {!page.automaticKey && <p className="studio-hint">Wähle einen Rahmen auf dem Blatt. Ziehen verschiebt; der Griff ändert die Größe. Alt setzt das Einrasten aus.</p>}
+              {!page.automaticKey && <p className="studio-hint">Wähle einen Rahmen auf dem Blatt. Ziehe ihn zum Verschieben oder ziehe am Griff, um die Größe zu ändern.</p>}
               <div className="studio-inspector-section"><h3>Auf dieser Seite</h3>{(page.automaticKey ? sheet?.frames ?? [] : page.frames).map(frame => <button type="button" className="studio-frame-list-item" key={frame.id} disabled={!!page.automaticKey && frame.kind !== 'plan' && frame.kind !== 'elevation' && frame.kind !== 'view3d'} onClick={() => { if (page.automaticKey) { if (frame.kind === 'plan' || frame.kind === 'elevation' || frame.kind === 'view3d') editDrawing(); } else setSelectedFrameId(frame.id); }}><span>{FRAME_LABELS[frame.kind]}</span><span aria-hidden="true">↗</span></button>)}</div>
             </> : <>
               <label>Beschriftung<input value={selectedFrame.label ?? ''} maxLength={80} onChange={event => patchFrame({ label: event.target.value })} /></label>

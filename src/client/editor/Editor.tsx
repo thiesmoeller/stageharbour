@@ -1,3 +1,5 @@
+import { TouchPlanHelp, TouchToolActions } from './TouchToolActions.js';
+import { HistoryButtons } from './HistoryButtons.js';
 import { usePlanGestures } from './usePlanGestures.js';
 import { useLocale } from '../i18n.js';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
@@ -61,7 +63,7 @@ import { AlignmentGuides, CentrelineMark, SnapToggle } from './SnapGuides.js';
 import { RotationHandle } from './RotationHandle.js';
 import { navigatePlan } from './planNavigation.js';
 import { useViewportWheel } from './viewportWheel.js';
-import { useEditorMediaQuery, useNarrowEditor } from './useNarrowEditor.js';
+import { useEditorMediaQuery, useNarrowEditor, useTouchControls } from './useNarrowEditor.js';
 import { SpatialPreferenceScope } from '../workbench/spatialPreferenceScope.js';
 import type { StageEditing } from './StageEditing.js';
 import { localCapabilities } from '../local/mode.js';
@@ -322,6 +324,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   const [stageVisited, setStageVisited] = useState(false);
   const split = useSpatialSplit(workbench, 'scene');
   const narrowEditor = useNarrowEditor();
+  const touch = useTouchControls();
   const view = split.view(viewMode, narrowEditor);
   function setView(mode: ViewMode) {
     split.setMaximized(undefined);
@@ -762,6 +765,14 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     () => sceneResizeDocument(shown, venue, catalog.index),
     [shown, venue, catalog.index],
   );
+  function cancelTool() {
+    cancelGesture();
+    cancelInsertion();
+    setDimensioning(null);
+    setCableDrawing(null);
+    setRequisite(undefined);
+    setToolMenu(undefined);
+  }
   function cancelInsertion() {
     catalogueDrag.current = undefined;
     setInsertChoice(undefined);
@@ -1493,6 +1504,25 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     finishCableDrawing(path);
   }
 
+  const cablePanel = <CableRunsPanel runs={state.present.cableRuns ?? []} selectedId={selectedCableRunId}
+    onSelect={id => {
+      setSelectedCableRunId(id);
+      setSelectedCableVertex(undefined);
+      if (id) { setSelectedIds([]); setSelectedDimension(undefined); setFixtureSelection(undefined); }
+    }}
+    onClose={touch ? undefined : () => setCablesOpen(false)}
+    onChange={cableRuns => { if (!readOnly && !busyGesture()) commit({ ...state.present, cableRuns }); }} />;
+  const placing = !!(insertChoice || requisite || placingGhost);
+  const touchHint = placing
+    ? insertChoice && insertion.current ? t(`Tap to place · ${insertion.current.rotation}°`, `Zum Platzieren tippen · ${insertion.current.rotation}°`)
+      : t('Tap to place', 'Zum Platzieren tippen')
+    : cableDrawing ? t(`Tap to add a point · ${cableDrawing.points.length}`, `Punkt setzen · ${cableDrawing.points.length}`)
+    : dimensioning ? dimensioning.b ? t('Tap to place the dimension', 'Maßlinie durch Tippen setzen')
+      : dimensioning.a ? t('Tap the second point', 'Zweiten Punkt antippen') : t('Tap the first point', 'Ersten Punkt antippen')
+    : selectedCableRunId ? t('Cable settings under Details', 'Kabelweg über „Details“ bearbeiten')
+    : snapStatus ?? (selectedIds.length || selectedDimension
+      ? t('Selection options under Actions', 'Auswahl über „Aktionen“ bearbeiten')
+      : t('Tap to select · Pinch to zoom', 'Antippen wählt aus · Zwei Finger zoomen'));
   const auxiliaryOpen = venueOpen || exportsOpen;
   const auxiliaryWorkspace = venueOpen
     ? <section className="editor scene-editor"><VenuePanel workbench={workbench} workspaceId={workspaceId} sceneId={initial.id} venue={venue} venueId={initial.venueId}
@@ -1697,7 +1727,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
         snaps={dimensioning ? [dimensioning.a?.point, dimensioning.b?.point, dimensioning.hover?.point].flatMap(item => item ? [item] : []) : []}
         onSelect={selectDimension} />
     </svg></div>
-    {(insertChoice || requisite || placingGhost) && <p className="plan-placement-hint" role="status">{requisite
+    {!touch && (insertChoice || requisite || placingGhost) && <p className="plan-placement-hint" role="status">{requisite
       ? `„${requisite.name}“: Position im Grundriss anklicken · Escape bricht ab.`
       : insertChoice
       ? `„${insertChoice.label}“: Position im Grundriss anklicken · Escape bricht ab.`
@@ -1798,6 +1828,11 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
           <button type="button" className="quiet back-button" onClick={onClose} title={t("Back to overview", "Zur Übersicht")} aria-label={t("Back to overview", "Zur Übersicht")}><ToolIcon name="back" /></button>
           <div className="scene-title"><h2 title={sceneName}>{sceneName}</h2><span className="scene-context"
             title={workbench ? `${initial.productionName} · ${venueName} · Spielstättenfassung ${venueVersionId}` : undefined}>{initial.productionName} · {venueName}</span></div>
+          {!readOnly && <HistoryButtons
+            canUndo={workbench ? !editCommands.undo.unavailable() : !preview && state.past.length > 0}
+            canRedo={workbench ? !editCommands.redo.unavailable() : !preview && state.future.length > 0}
+            onUndo={() => workbench ? dispatchCommand(editCommands.undo) : runStageCommand('undo')}
+            onRedo={() => workbench ? dispatchCommand(editCommands.redo) : runStageCommand('redo')} />}
           {workbench && <label className="workbench-task"><span>{t("Task", "Arbeitsplatz")}</span>
             <select aria-label={t("Task", "Arbeitsplatz")} value={task} onChange={event => {
               const index = event.target.selectedIndex;
@@ -1808,19 +1843,11 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
             </select>
           </label>}
           {workbench && <SpatialFocusRestore presentation={presentation} />}
-          {workbench && focused && (insertion.current || busyGesture() || dimensioning || cableDrawing || requisite) &&
-            <button type="button" className="quiet focus-restore" onClick={() => {
-              cancelGesture(); cancelInsertion(); setDimensioning(null); setCableDrawing(null); setRequisite(undefined);
-            }}>{t("Cancel tool", "Werkzeug abbrechen")}</button>}
+          {workbench && focused && !touch && (insertion.current || busyGesture() || dimensioning || cableDrawing || requisite) &&
+            <button type="button" className="quiet focus-restore" onClick={cancelTool}>{t("Cancel tool", "Werkzeug abbrechen")}</button>}
           {canRename && !readOnly && <button type="button" className="quiet"
             disabled={workbench && !!editCommands.renameScene.unavailable()} title={workbench ? 'Bühnenbild umbenennen (F2)' : undefined}
             onClick={() => workbench ? dispatchCommand(editCommands.renameScene) : void renameScene()}>{t("Rename", "Umbenennen")}</button>}
-          {!readOnly && <div className="document-history">
-            <button type="button" className="quiet" disabled={workbench ? !!editCommands.undo.unavailable() : !!preview || !state.past.length}
-              onClick={() => workbench ? dispatchCommand(editCommands.undo) : runStageCommand('undo')} title={t("Undo (Ctrl+Z)", "Rückgängig (Strg+Z)")} aria-label={t("Undo", "Rückgängig")}><ToolIcon name="undo" /></button>
-            <button type="button" className="quiet" disabled={workbench ? !!editCommands.redo.unavailable() : !!preview || !state.future.length}
-              onClick={() => workbench ? dispatchCommand(editCommands.redo) : runStageCommand('redo')} title={t("Redo (Ctrl+Shift+Z)", "Wiederholen (Strg+Umschalt+Z)")} aria-label={t("Redo", "Wiederholen")}><ToolIcon name="redo" /></button>
-          </div>}
           {!readOnly && <SnapToggle enabled={snapEnabled} onChange={setSnapEnabled} />}
           <span className={`save-state save-status save-${saveState.status}`} role="status">
             {pendingForms > 0
@@ -1875,6 +1902,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
               setSelectedCableRunId(undefined); setSelectedCableVertex(undefined); setCablesOpen(true);
               if (cableDrawing) { setCableDrawing(null); setSnapStatus(undefined); }
               else {
+                if (touch && narrowEditor) dock.setActive(null);
                 setCableDrawing({ points: [] });
                 setSnapStatus('Kabel-Polylinie: Punkte im Grundriss setzen · Enter oder Doppelklick beendet · Escape bricht ab.');
               }
@@ -1908,14 +1936,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
             <ToolIcon name="library" /><span>{t("More…", "Mehr …")}</span>
           </button>
         </div>
-        {cablesOpen && <CableRunsPanel runs={state.present.cableRuns ?? []} selectedId={selectedCableRunId}
-          onSelect={id => {
-            setSelectedCableRunId(id);
-            setSelectedCableVertex(undefined);
-            if (id) { setSelectedIds([]); setSelectedDimension(undefined); setFixtureSelection(undefined); }
-          }}
-          onClose={() => setCablesOpen(false)}
-          onChange={cableRuns => { if (!readOnly && !busyGesture()) commit({ ...state.present, cableRuns }); }} />}
+        {!touch && cablesOpen && cablePanel}
         {openGroup && toolMenu && <>
           <div className="tool-menu-backdrop" onPointerDown={() => setToolMenu(undefined)} />
           <div className="wall-type-dialog tool-menu" role="dialog" aria-label={openGroup.category} style={{ left: toolMenu.left, top: toolMenu.top }}>
@@ -1991,9 +2012,11 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
                   onApply={doorOpenPercent => { if (!busyGesture()) commit(setVenueDoorOpenPercent(state.present, selectedVenueDoor.id, doorOpenPercent)); }} />
               </aside>
               : selectedDimension
-              ? <aside className="wall-inspector"><h3>Maß</h3><p className="muted">Ausgewähltes Maß ist orange hervorgehoben. Entf löscht es · Escape hebt die Auswahl auf.</p></aside>
+              ? <aside className="wall-inspector"><h3>Maß</h3><p className="muted">{touch ? t('Use Actions to delete the selected dimension.', 'Ausgewähltes Maß über „Aktionen“ löschen.') : 'Ausgewähltes Maß ist orange hervorgehoben. Entf löscht es · Escape hebt die Auswahl auf.'}</p></aside>
               : selectedCableRunId
-              ? <aside className="wall-inspector"><h3>Kabelweg</h3><p className="muted">Kabelweg orange. Nochmal auf die Linie klicken fügt einen Zwischenpunkt ein · Zwischenpunkt + Entf entfernt ihn · Entf ohne Punktwahl löscht den Weg · Endpunkte nur verschieben.</p></aside>
+              ? touch && !readOnly ? cablePanel : <aside className="wall-inspector"><h3>Kabelweg</h3>
+                {!readOnly && <p className="muted">Kabelweg orange. Nochmal auf die Linie klicken fügt einen Zwischenpunkt ein · Zwischenpunkt + Entf entfernt ihn · Entf ohne Punktwahl löscht den Weg · Endpunkte nur verschieben.</p>}
+              </aside>
               : selectedGroup
               ? <GroupInspector layout={state.present} picked={selectedMembers} readOnly={readOnly}
                 onPendingChange={pending => setPendingForms(count => adjustPendingCount(count, pending))}
@@ -2094,8 +2117,11 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
             onClick={() => setIssuesOpen(open => !open)}>Prüfhinweise ({warnings.length})</button>}
           <span><span className="status-dot" />Bühnenbild · {shown.objects.length} Bauteile</span>
           <span className="selection-count" hidden={!selectedIds.length && !selectedDimension && !selectedCableRunId} data-testid="selection-count">{selectedCableRunId && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < ((shown.cableRuns ?? []).find(run => run.id === selectedCableRunId)?.path.length ?? 0) - 1 ? '1 Zwischenpunkt ausgewählt' : selectedCableRunId ? '1 Kabelweg ausgewählt' : selectedDimension ? '1 Maß ausgewählt' : `${selectedIds.length} ausgewählt`}</span>
-          <span className="status-hint" role="status" title={snapStatus}
-            data-placement={!!(insertChoice || requisite || placingGhost) || undefined}>{snapStatus
+          {touch && (placing || dimensioning || cableDrawing) && <TouchToolActions onCancel={cancelTool}
+            onRotate={insertion.current ? () => runStageCommand('rotate-placement') : undefined}
+            onFinish={cableDrawing && cableDrawing.points.length >= 2 ? () => finishCableDrawing(cableDrawing.points) : undefined} />}
+          <span className="status-hint" role="status" title={touch ? undefined : snapStatus}
+            data-placement={placing || undefined}>{touch ? touchHint : snapStatus
             ?? (requisite ? `„${requisite.name}“ platzieren · Escape bricht ab`
               : insertChoice ? `„${insertChoice.label}“ platzieren · Pfeiltasten, R, Enter · Escape bricht ab`
               : placingGhost ? 'Klicken zum Platzieren · Escape bricht ab'
@@ -2106,11 +2132,13 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
           <span>Maße in mm</span>
         </div>
         {helpOpen && <div className="workspace-help"><h3>Arbeiten im Grundriss</h3>
-          <p className="muted viewport-hint">Raster: 1 m · Zwei-Finger-Scroll oder Mittelklick verschiebt den Ausschnitt · Pinch oder Strg+Scroll zoomt · „Passend“ zeigt wieder die ganze Bühne.</p>
-          <p>Bauteil links wählen und im Grundriss anklicken. Ziehen verschiebt, der orange Griff ↻ dreht in 15°-Schritten. Ziehen auf freier Fläche wählt alle vollständig umschlossenen Bauteile.</p>
-          <p>In der Raumsicht: Leertaste auswählen, M verschieben, Q drehen, P Größe ziehen an Wänden und Podesten. Ein Bühnenelement bleibt ein Umriss, rastet auf 0,5&nbsp;m, und die Fugen zeigen die Lagerstücke (2×1, 2×0,5, 1×1, 1×0,5&nbsp;m).</p>
-          <p>Einrasten: {SNAP_NOTICE} Der Schalter „Einrasten“ oben stellt es ab, die Alt-Taste setzt es für eine Bewegung aus.</p>
-          <p>Strg+C kopiert, Strg+V hängt die Kopie an den Zeiger — Klick setzt sie, Escape bricht ab. G oder Strg+G gruppiert. Maß misst zwischen zwei Punkten, Kabel zeichnet einen Weg (Enter oder Doppelklick beendet). Entf löscht, Esc bricht Einsetzen und Bewegungen ab. Überschneidungen erscheinen rot.</p>
+          {touch ? <TouchPlanHelp /> : <>
+            <p className="muted viewport-hint">Raster: 1 m · Zwei-Finger-Scroll oder Mittelklick verschiebt den Ausschnitt · Pinch oder Strg+Scroll zoomt · „Passend“ zeigt wieder die ganze Bühne.</p>
+            <p>Bauteil links wählen und im Grundriss anklicken. Ziehen verschiebt, der orange Griff ↻ dreht in 15°-Schritten. Ziehen auf freier Fläche wählt alle vollständig umschlossenen Bauteile.</p>
+            <p>In der Raumsicht: Leertaste auswählen, M verschieben, Q drehen, P Größe ziehen an Wänden und Podesten. Ein Bühnenelement bleibt ein Umriss, rastet auf 0,5&nbsp;m, und die Fugen zeigen die Lagerstücke (2×1, 2×0,5, 1×1, 1×0,5&nbsp;m).</p>
+            <p>Einrasten: {SNAP_NOTICE} Der Schalter „Einrasten“ oben stellt es ab, die Alt-Taste setzt es für eine Bewegung aus.</p>
+            <p>Strg+C kopiert, Strg+V hängt die Kopie an den Zeiger — Klick setzt sie, Escape bricht ab. G oder Strg+G gruppiert. Maß misst zwischen zwei Punkten, Kabel zeichnet einen Weg (Enter oder Doppelklick beendet). Entf löscht, Esc bricht Einsetzen und Bewegungen ab. Überschneidungen erscheinen rot.</p>
+          </>}
           <p><a href="#/hilfe">Zur vollständigen Hilfe</a></p>
         </div>}
       </section>

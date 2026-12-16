@@ -1,3 +1,4 @@
+import { useTouchControls } from '../../editor/useNarrowEditor.js';
 import { isCommandMenuTarget, isDocumentNavigation, modalOwnsKeyboard } from '../../keyboard.js';
 import type { Asset } from '../../../shared/assets.js';
 import { WorkspaceMesh } from '../../stage/WorkspaceMesh.js';
@@ -43,7 +44,7 @@ import {
   drawingPlaneNormal, isPolygonSideCount, planeAxes, regularPolygonPoints, squareLockedExtents,
 } from './drawHelpers.js';
 import { moveEdit as rigidMove, pushPullNewBodyPreview, pushPullPreviewScale, rotateEdit as rigidRotate } from './selectionEdit.js';
-import { isTypingTarget, MODEL_TOOLS, type ModelMessage, type ModelToolId } from './tools.js';
+import { isTypingTarget, MODEL_TOOLS, TOUCH_TOOL_HINTS, type ModelMessage, type ModelToolId } from './tools.js';
 
 const MM = 0.001;
 const FALLBACK_COLOR = '#c9cfd2';
@@ -538,9 +539,12 @@ function ModelScene(props: ModelCanvasProps & {
     draw.current = undefined;
     pendingPlaneLock.current = undefined;
     setOverlay({});
-    latest.current.onStatus(MODEL_TOOLS.find(item => item.id === tool)?.hint);
     latest.current.onReadout(undefined);
   }, [tool]);
+  const touchControls = useTouchControls();
+  useEffect(() => {
+    latest.current.onStatus(touchControls ? TOUCH_TOOL_HINTS[tool] : MODEL_TOOLS.find(item => item.id === tool)?.hint);
+  }, [tool, touchControls]);
   // Model-frame helpers.
   const toLocal = (point: Vector3) => model.current ? vec(model.current.worldToLocal(point.clone())) : vec(point);
   const toWorld = (point: Vec3) => model.current ? model.current.localToWorld(three(point)) : three(point);
@@ -1844,6 +1848,7 @@ function ModelScene(props: ModelCanvasProps & {
     }
 
     function click(event: PointerEvent) {
+      const touch = event.pointerType === 'touch';
       const current = latest.current;
       const active = current.tool;
       if (active === 'select' || active === 'move' || active === 'rotate' || active === 'pushpull') {
@@ -2010,7 +2015,9 @@ function ModelScene(props: ModelCanvasProps & {
           };
           const regionCut = !copy && handle.label === 'Öffnung';
           const plateOutline = !copy && solid.kind === 'sheet' && outlineOnPlate(model, solid);
-          current.onStatus(copy
+          current.onStatus(touch && !copy && !plateOutline
+            ? ['Tap the new position or enter a distance and tap Apply.', 'Neue Lage antippen oder Maß eingeben und „Übernehmen“ antippen.']
+            : copy
             ? ["New body. Click the position or enter a distance.", "Neuer Körper: Lage anklicken oder Maß eintippen."]
             : regionCut
               ? ["A positive distance pulls the region out. A negative distance pushes it in. Press Enter to apply.", "Bereich: Positives Maß zieht heraus, negatives Maß drückt hinein. Enter bestätigt."]
@@ -2030,7 +2037,7 @@ function ModelScene(props: ModelCanvasProps & {
             kind: 'move', targets, previewIds, start, startDefinition: current.definition, startResolved: model,
             candidates: inferenceCandidates(model, exclude), delta: { x: 0, y: 0, z: 0 }, moved: false, pointer, exclude, copy: false,
           };
-          current.onStatus(`${snap.label}: Zielpunkt klicken. Pfeiltasten oder Umschalt sperren die Achse, Strg kopiert.`);
+          current.onStatus(touch ? ['Tap the destination.', 'Zielpunkt antippen.'] : `${snap.label}: Zielpunkt klicken. Pfeiltasten oder Umschalt sperren die Achse, Strg kopiert.`);
           return;
         }
         if (active === 'rotate') {
@@ -2052,7 +2059,7 @@ function ModelScene(props: ModelCanvasProps & {
             from: { x: 1, y: 0, z: 0 }, startDefinition: current.definition, startResolved: model, candidates,
             angle: 0, moved: false, pointer, copy: false,
           };
-          current.onStatus(`${snap.label}: Hebel-Start klicken, dann Endpunkt (Achse/Mittelpunkt → 90°). Pfeiltasten = Achse.`);
+          current.onStatus(touch ? ['Tap the start and end points.', 'Start und Ende antippen.'] : `${snap.label}: Hebel-Start klicken, dann Endpunkt (Achse/Mittelpunkt → 90°). Pfeiltasten = Achse.`);
           return;
         }
       }
@@ -2094,7 +2101,7 @@ function ModelScene(props: ModelCanvasProps & {
           : splitDraft(hit.solid, hit.normal ?? { x: 0, y: 1, z: 0 });
         if ('error' in draft) { current.onStatus(draft.error); return; }
         draw.current = draft;
-        current.onStatus(splitStatus(draft));
+        current.onStatus(touch ? ['Tap the cut position.', 'Schnittposition antippen.'] : splitStatus(draft));
         updateDrawOverlay();
         return;
       }
@@ -2138,6 +2145,7 @@ function ModelScene(props: ModelCanvasProps & {
             ? ["Choose the opposite corner on the panel, then push the profile inward to cut a hole.", "Umriss: Gegenecke auf der Platte. Danach Drücken/Ziehen nach hinten schneidet das Loch."]
           : locked
             ? `Gegenecke in der Ebene (${drawingPlaneLockLabel(locked)}) — bleibt in der Luft.`
+            : touch ? ['Tap the opposite corner.', 'Gegenecke antippen.']
             : ["Click the opposite corner or type dimensions. Use the arrow keys to lock the plane before or after the first click.", "Gegenecke klicken oder Maße eintippen. Pfeiltasten: Ebene sperren (vor oder nach dem ersten Klick)."]);
         updateDrawOverlay(snap);
         return;
@@ -2171,6 +2179,7 @@ function ModelScene(props: ModelCanvasProps & {
           ? ["Choose a radius on the face, then pull the region outward or push it inward.", "Radius auf der Fläche wählen. Danach herausziehen oder hineindrücken."]
           : sheetHost
             ? ["Choose the radius on the panel, then push the profile inward to cut a hole.", "Umriss: Radius auf der Platte. Danach Drücken/Ziehen nach hinten schneidet das Loch."]
+          : touch ? ['Tap or enter the radius.', 'Radius antippen oder eingeben.']
           : ["Click or type the radius. Use the arrow keys to lock the plane, including before the first click.", "Radius klicken oder eintippen. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick)."]);
         updateDrawOverlay(snap);
         return;
@@ -2204,6 +2213,7 @@ function ModelScene(props: ModelCanvasProps & {
           ? `Öffnung: ${polygonSides.current}-Eck-Radius auf der Fläche. Danach Drücken/Ziehen.`
           : sheetHost
             ? `${polygonSides.current}-Eck auf der Platte: Radius klicken. Danach Drücken/Ziehen nach hinten schneidet das Loch.`
+          : touch ? ['Tap the radius.', 'Radius antippen.']
           : `${polygonSides.current}-Eck: Radius klicken. Pfeiltasten sperren die Ebene.`);
         updateDrawOverlay(snap);
         return;
@@ -2326,7 +2336,9 @@ function ModelScene(props: ModelCanvasProps & {
           ...(hostFaceId ? { hostFaceId } : {}),
           ...(sheetHost ? { hostSheetBody: sheetHost } : {}),
         };
-        current.onStatus(hostFaceId
+        current.onStatus(touch
+          ? ['Tap the next point or tap the first point to close the profile.', 'Nächsten Punkt antippen oder am Startpunkt schließen.']
+          : hostFaceId
           ? ["Click the next point on the face. B switches to an arc. Shift locks the axis. Draw edge to edge to split the face, or close the line to draw a region.", "Auf der Fläche: nächster Punkt (B = Bogen). Bleibt in der Flächenebene. Umschalt sperrt Achse. Kante-zu-Kante teilt, Schließen = Öffnung."]
           : sheetHost
             ? ["Click points on the panel and close the profile. B switches to an arc and Shift locks the axis. Use Push/Pull to cut a hole.", "Umriss auf der Platte: Punkte setzen (B = Bogen) und schließen. Umschalt sperrt Achse. Danach Drücken/Ziehen nach hinten schneidet das Loch."]
