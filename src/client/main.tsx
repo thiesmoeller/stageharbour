@@ -14,6 +14,7 @@ import { Plans } from './editor/Plans.js';
 import { Bestand } from './editor/Bestand.js';
 import { ToolIcon } from './editor/ToolIcon.js';
 import { Help } from './Help.js';
+import { McpTokensCard } from './account/McpTokensCard.js';
 import { can } from '../shared/permissions.js';
 import { AuditLog } from './AuditLog.js';
 import { parseWorkspaceLocation, workspaceHash, workspaceHome, writeWorkspaceLocation, type WorkspaceLocation } from './workspaceRoutes.js';
@@ -497,7 +498,10 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
     </Suspense>}
     {section === 'treasuryDemo' && TreasuryDemo && <Suspense fallback={<p role="status">{t('Loading…', 'Wird geladen …')}</p>}><TreasuryDemo /></Suspense>}
     {section === 'help' && <Help topic={'topic' in location ? location.topic : undefined} />}
-    {section === 'account' && showAccount && <div className="workspace-management"><LinkedAccounts me={me} /></div>}
+    {section === 'account' && showAccount && <div className="workspace-management">
+      <LinkedAccounts me={me} />
+      <McpTokensCard me={me} />
+    </div>}
     {section === 'admin' && showAdmin && <div className="workspace-management">
       <SiteBranding workspaceId={me.workspace.id} branding={branding} onBranding={onBranding} />
       <Members me={me} />

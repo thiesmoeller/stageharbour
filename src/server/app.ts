@@ -39,6 +39,8 @@ import { registerBrandingRoutes } from './branding/routes.js';
 import { registerScheduleRoutes } from './schedule/routes.js';
 import { createExternalCalendarSync } from './schedule/externalCalendarService.js';
 import { registerManagementRoutes } from './management/routes.js';
+import { registerApiTokenRoutes } from './mcp/tokenRoutes.js';
+import { registerMcpRoutes } from './mcp/routes.js';
 import { ManagementError } from '../shared/managementRules.js';
 import { registerSurfaceRoutes } from './surfaces/routes.js';
 import type { ModelCatalogClient } from './assets/polyHavenModels.js';
@@ -94,6 +96,8 @@ export async function createApp(db: Database, config: Config, options: {
   registerManagementRoutes(app, db, access, config.APP_ORIGIN, leases, clock, workspaceId => {
     externalCalendarSync.scheduleSync(workspaceId);
   });
+  registerApiTokenRoutes(app, db, access, config.APP_ORIGIN, clock);
+  registerMcpRoutes(app, db, config.APP_ORIGIN, config.APP_VERSION, leases, clock, externalCalendarSync);
   const externalCalendarPollTimer = (!externalCalendarSync.featureEnabled || config.NODE_ENV === 'test')
     ? undefined
     : setInterval(() => { void externalCalendarSync.syncAllEnabled(); }, 3 * 60 * 1000);
