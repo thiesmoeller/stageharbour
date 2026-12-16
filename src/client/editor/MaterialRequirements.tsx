@@ -8,12 +8,14 @@ import type { z } from 'zod';
 export function MaterialRequirements({ workspaceId, productionId, venueId, revisionKey }: { workspaceId: string; productionId: string; venueId: string; revisionKey: string }) {
   const { t, locale } = useLocale();
   const number = new Intl.NumberFormat(locale);
+  const [open, setOpen] = useState(false);
   const [data, setData] = useState<z.infer<typeof materialRequirementsSchema>>();
   const [demand, setDemand] = useState<BuildLists>();
   const [error, setError] = useState(false);
   useEffect(() => {
-    let cancelled = false;
     setData(undefined); setDemand(undefined); setError(false);
+    if (!open) return;
+    let cancelled = false;
     const visit = `/api/workspaces/${workspaceId}/productions/${productionId}/venues/${venueId}`;
     Promise.all([request(`${visit}/requirements`), request(`${visit}/stock-demand`)])
       .then(([value, lists]) => {
@@ -23,9 +25,9 @@ export function MaterialRequirements({ workspaceId, productionId, venueId, revis
       })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
-  }, [workspaceId, productionId, venueId, revisionKey]);
+  }, [open, workspaceId, productionId, venueId, revisionKey]);
   const warnings = demand?.stock.warnings.filter(warning => warning.kind !== 'shortage' && warning.kind !== 'unassigned') ?? [];
-  return <details data-testid={`material-requirements-${venueId}`}><summary>{t('Material requirements', 'Materialbedarf')}</summary>
+  return <details data-testid={`material-requirements-${venueId}`} onToggle={event => setOpen(event.currentTarget.open)}><summary>{t('Material requirements', 'Materialbedarf')}</summary>
     <p className="muted">{t('Peak demand for each item across all stage layouts of this production at this venue.', 'Höchster Bedarf je Artikel über alle Bühnenbilder dieser Produktion an dieser Spielstätte.')}</p>
     {error && <p role="alert">{t('Could not load material requirements.', 'Materialbedarf konnte nicht geladen werden.')}</p>}
     {!data && !error && <p>{t('Loading …', 'Lädt …')}</p>}

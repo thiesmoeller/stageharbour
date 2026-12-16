@@ -318,7 +318,7 @@ test('parametric Tisch still ties a pulled height to a per-variant option', asyn
   await page.getByTestId('designer-starters').getByRole('button', { name: 'Tisch als Kopie anlegen' }).click();
   await expect(preview(page)).toHaveAttribute('data-solids', '5');
 
-  await page.locator('body').press(' ');
+  await page.getByTestId('designer-tool-select').click();
   await page.getByTestId('designer-tab-outline').click();
   await page.getByTestId('designer-section-outline').locator('button.element-select', { hasText: 'Tischplatte' }).click();
   await page.locator('body').press('p');
@@ -329,7 +329,7 @@ test('parametric Tisch still ties a pulled height to a per-variant option', asyn
   await page.keyboard.type('40');
   await page.keyboard.press('Enter');
 
-  await page.locator('body').press(' ');
+  await page.getByTestId('designer-tool-select').click();
   await page.getByTestId('designer-dimension-side:front').or(page.getByTestId('designer-dimension-side:back')).first().click();
   await expect(page.getByTestId('attribute-promote-callout')).toBeVisible();
   await page.getByTestId('attribute-promote').click();
