@@ -190,41 +190,49 @@ export function PlanningWorkspace({ plan, onChange, productionId, transferId = p
       <dl className="production-plan-summary-kpis">
         <div>
           <dt>{t('Production result', 'Produktionsergebnis')}</dt>
-          <dd>{summary ? money(summary.result) : t('Check seats', 'Plätze prüfen')}</dd>
-          <small>
-            {reconciliation?.hasActuals
-              ? t(
-                `Actual ${money(reconciliation.actual.result)} (${signedMoney(reconciliation.variance.result)})`,
-                `Ist ${money(reconciliation.actual.result)} (${signedMoney(reconciliation.variance.result)})`,
-              )
-              : summary
+          <dd>
+            {summary ? money(summary.result) : t('Check seats', 'Plätze prüfen')}
+            <small>
+              {reconciliation?.hasActuals
                 ? t(
-                  `Bookings ${money(summary.contribution)} − Shared ${money(summary.sharedCosts)}`,
-                  `Gastspiele ${money(summary.contribution)} − Gemeinsam ${money(summary.sharedCosts)}`,
+                  `Actual ${money(reconciliation.actual.result)} (${signedMoney(reconciliation.variance.result)})`,
+                  `Ist ${money(reconciliation.actual.result)} (${signedMoney(reconciliation.variance.result)})`,
                 )
-                : t('Seat counts exceed capacity', 'Platzanzahl überschreitet Kapazität')}
-          </small>
+                : summary
+                  ? t(
+                    `Bookings ${money(summary.contribution)} − Shared ${money(summary.sharedCosts)}`,
+                    `Gastspiele ${money(summary.contribution)} − Gemeinsam ${money(summary.sharedCosts)}`,
+                  )
+                  : t('Seat counts exceed capacity', 'Platzanzahl überschreitet Kapazität')}
+            </small>
+          </dd>
         </div>
         <div>
           <dt>{t('Booked venues', 'Gebuchte Spielstätten')}</dt>
-          <dd>{logistics.activeBookingCount}</dd>
-          <small>{t(
-            `${logistics.confirmedCount} confirmed · ${logistics.optionCount} option · ${formatShows(logistics.performanceCount)}`,
-            `${logistics.confirmedCount} bestätigt · ${logistics.optionCount} Option · ${formatShows(logistics.performanceCount)}`,
-          )}</small>
+          <dd>
+            {logistics.activeBookingCount}
+            <small>{t(
+              `${logistics.confirmedCount} confirmed · ${logistics.optionCount} option · ${formatShows(logistics.performanceCount)}`,
+              `${logistics.confirmedCount} bestätigt · ${logistics.optionCount} Option · ${formatShows(logistics.performanceCount)}`,
+            )}</small>
+          </dd>
         </div>
         <div>
           <dt>{t('Trucks to rent', 'LKW / Fahrzeuge')}</dt>
-          <dd>{logistics.totalVehicles}</dd>
-          <small>{`${formatVehicleDays(logistics.totalVehicleDays)} · ${money(logistics.totalTransportCents)}`}</small>
+          <dd>
+            {logistics.totalVehicles}
+            <small>{`${formatVehicleDays(logistics.totalVehicleDays)} · ${money(logistics.totalTransportCents)}`}</small>
+          </dd>
         </div>
         <div>
           <dt>{t('Checklist', 'Checkliste')}</dt>
-          <dd>{doneTasks}/{totalTasks}</dd>
-          <small>{t(
-            `${artisticDone}/${artisticTasks.length} artistic · ${constructionDone}/${constructionTasks.length} build`,
-            `${artisticDone}/${artisticTasks.length} künstlerisch · ${constructionDone}/${constructionTasks.length} Bau`,
-          )}</small>
+          <dd>
+            {doneTasks}/{totalTasks}
+            <small>{t(
+              `${artisticDone}/${artisticTasks.length} artistic · ${constructionDone}/${constructionTasks.length} build`,
+              `${artisticDone}/${artisticTasks.length} künstlerisch · ${constructionDone}/${constructionTasks.length} Bau`,
+            )}</small>
+          </dd>
         </div>
       </dl>
 
@@ -289,29 +297,37 @@ export function PlanningWorkspace({ plan, onChange, productionId, transferId = p
             <dl className="production-plan-logistics-kpis">
               <div>
                 <dt>{t('Venues & shows', 'Spielstätten & Vorstellungen')}</dt>
-                <dd>{logistics.activeBookingCount}</dd>
-                <small>{t(
-                  `${logistics.confirmedCount} confirmed · ${logistics.optionCount} option · ${formatShows(logistics.performanceCount)}`,
-                  `${logistics.confirmedCount} bestätigt · ${logistics.optionCount} Option · ${formatShows(logistics.performanceCount)}`,
-                )}</small>
+                <dd>
+                  {logistics.activeBookingCount}
+                  <small>{t(
+                    `${logistics.confirmedCount} confirmed · ${logistics.optionCount} option · ${formatShows(logistics.performanceCount)}`,
+                    `${logistics.confirmedCount} bestätigt · ${logistics.optionCount} Option · ${formatShows(logistics.performanceCount)}`,
+                  )}</small>
+                </dd>
               </div>
               <div>
                 <dt>{t('Trucks / vehicles to rent', 'LKW / Fahrzeuge zu mieten')}</dt>
-                <dd>{logistics.totalVehicles}</dd>
-                <small>{t(
-                  `${formatVehicleDays(logistics.totalVehicleDays)} · peak ${logistics.maxVehiclesPerBooking}/booking`,
-                  `${formatVehicleDays(logistics.totalVehicleDays)} · max. ${logistics.maxVehiclesPerBooking}/Gastspiel`,
-                )}</small>
+                <dd>
+                  {logistics.totalVehicles}
+                  <small>{t(
+                    `${formatVehicleDays(logistics.totalVehicleDays)} · peak ${logistics.maxVehiclesPerBooking}/booking`,
+                    `${formatVehicleDays(logistics.totalVehicleDays)} · max. ${logistics.maxVehiclesPerBooking}/Gastspiel`,
+                  )}</small>
+                </dd>
               </div>
               <div>
                 <dt>{t('Transport costs', 'Transportkosten')}</dt>
-                <dd>{money(logistics.totalTransportCents)}</dd>
-                <small>{t('Rentals, fuel & extras', 'Miete, Sprit & Nebenkosten')}</small>
+                <dd>
+                  {money(logistics.totalTransportCents)}
+                  <small>{t('Rentals, fuel & extras', 'Miete, Sprit & Nebenkosten')}</small>
+                </dd>
               </div>
               <div>
                 <dt>{t('Fixed venue & tech costs', 'Fixe Miete & Technik')}</dt>
-                <dd>{money(logistics.totalVenueFixedCents)}</dd>
-                <small>{t('Rent + billable hours', 'Miete + abrechenbare Stunden')}</small>
+                <dd>
+                  {money(logistics.totalVenueFixedCents)}
+                  <small>{t('Rent + billable hours', 'Miete + abrechenbare Stunden')}</small>
+                </dd>
               </div>
             </dl>
 

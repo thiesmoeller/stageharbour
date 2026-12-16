@@ -12,7 +12,7 @@ export function OverheadMarks({ boxes, selectedIds = [], display = defaultPlanDi
   display?: PlanDisplayOptions;
   onPointerDown?: (event: PointerEvent<SVGGElement>, id: string) => void;
 }) {
-  return <g aria-label="Überbauungen" pointerEvents={onPointerDown ? undefined : 'none'}>
+  return <g role="group" aria-label="Überbauungen" pointerEvents={onPointerDown ? undefined : 'none'}>
     {boxes.map(box => {
       const corners = overheadBoxCorners(box);
       const chosen = selectedIds.includes(box.id);
@@ -44,7 +44,7 @@ export function TrussMarks({ trusses, selectedIds = [], drawing, display = defau
 }) {
   if (!display.showTrusses && !display.showLightingFixtures && !drawing && !hangPreview) return null;
   const fixtureHangIds = new Set((hangPlan?.fixtures ?? []).map(fixture => trussHangKey(fixture.trussId, fixture.hangPointId)));
-  return <g aria-label="Traversen" pointerEvents={onPointerDown ? undefined : 'none'}>
+  return <g role="group" aria-label="Traversen" pointerEvents={onPointerDown ? undefined : 'none'}>
     {display.showTrusses && trusses.map(truss => {
       const corners = trussCorners(truss);
       const chosen = selectedIds.includes(truss.id);
@@ -107,7 +107,7 @@ export function CurtainMarks({ curtains, selectedIds = [], drawing, display = de
   display?: PlanDisplayOptions;
   onPointerDown?: (event: PointerEvent<SVGGElement>, id: string) => void;
 }) {
-  return <g aria-label="Molton-Vorhänge" pointerEvents={onPointerDown ? undefined : 'none'}>
+  return <g role="group" aria-label="Molton-Vorhänge" pointerEvents={onPointerDown ? undefined : 'none'}>
     {curtains.map(curtain => {
       const chosen = selectedIds.includes(curtain.id);
       const waves = curtainWavyPoints(curtain);

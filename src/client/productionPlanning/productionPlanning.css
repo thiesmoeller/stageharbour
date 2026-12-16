@@ -1,8 +1,16 @@
-.production-plan-workspace { display: grid; gap: 1rem; margin-block: .75rem 2rem; }
+.production-plan-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-block: .75rem 2rem;
+  overflow-wrap: anywhere;
+}
+.production-plan-workspace .table-scroll { overflow-wrap: normal; }
 .production-plan-section { display: grid; gap: 1rem; margin-block: 1rem; }
 
 /* Sticky live summary bar + tabs */
 .production-plan-sticky-bar {
+  container-type: inline-size;
   position: sticky;
   top: 0;
   z-index: 15;
@@ -13,13 +21,24 @@
   padding: .75rem .9rem 0;
   box-shadow: 0 4px 14px rgba(22, 59, 50, 0.06);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: .65rem;
+}
+/* Once the summary spans several rows it would cover most of the form. */
+@media (max-width: 1100px), (max-height: 640px) {
+  .production-plan-sticky-bar { position: static; }
 }
 .production-plan-summary-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: .55rem;
   margin: 0;
+}
+@container (max-width: 40rem) {
+  .production-plan-summary-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 18rem) {
+  .production-plan-summary-kpis { grid-template-columns: minmax(0, 1fr); }
 }
 .production-plan-summary-kpis > div {
   background: #e8f1eb;
@@ -43,10 +62,8 @@
   display: block;
   margin-top: .12rem;
   font-size: .76rem;
+  font-weight: 400;
   color: #526661;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .production-plan-bar-footer {
@@ -59,20 +76,13 @@
   padding-top: .35rem;
 }
 
-/* Single-row accessible tablist */
 .production-plan-tablist {
   display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
   gap: .25rem;
-  min-width: 0;
-  scroll-snap-type: inline proximity;
 }
-.production-plan-tablist::-webkit-scrollbar { display: none; }
 .production-plan-tablist [role="tab"] {
   position: relative;
-  flex: none;
-  scroll-snap-align: start;
   display: inline-flex;
   align-items: center;
   gap: .4rem;
@@ -83,7 +93,6 @@
   padding: .55rem .8rem .65rem;
   font-size: .88rem;
   font-weight: 600;
-  white-space: nowrap;
 }
 .production-plan-tablist [role="tab"]:hover {
   background: #eaf2ed;
@@ -122,6 +131,7 @@
 }
 .production-plan-inline-select {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: .4rem;
   margin: 0;
@@ -134,6 +144,7 @@
 }
 .production-plan-inline-select select {
   width: auto;
+  max-width: 100%;
   font: inherit;
   padding: .3rem .5rem;
   border: 1px solid #abbeb2;
@@ -141,9 +152,9 @@
   background: white;
 }
 .production-plan-scenario-controls .production-plan-check {
+  margin: 0;
   padding-bottom: 0;
   font-size: .82rem;
-  white-space: nowrap;
 }
 
 .production-plan-panel-body { display: grid; gap: 1rem; }
@@ -323,11 +334,10 @@
   box-shadow: 0 0 0 2px rgba(33, 102, 80, 0.12);
   background: #f9fcfa;
 }
-.production-plan-venue-card.excluded { opacity: .82; border-style: dashed; }
-.production-plan-venue-card.is-editing.excluded { opacity: 1; }
-.production-plan-venue-head { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
+.production-plan-venue-card.excluded { border-style: dashed; }
+.production-plan-venue-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: .5rem; }
 .production-plan-venue-head h4 { margin: 0; font-size: 1.05rem; }
-.production-plan-venue-head-actions { display: flex; align-items: center; gap: .45rem; flex-shrink: 0; }
+.production-plan-venue-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .production-plan-venue-head-actions button { font-size: .8rem; padding: .3rem .65rem; }
 .production-plan-venue-head-actions button:not(.quiet) { background: #214b40; color: white; border-color: #214b40; }
 .production-plan-venue-head-actions button:not(.quiet):hover { background: #163b32; }

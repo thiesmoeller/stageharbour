@@ -6,6 +6,22 @@ const build = process.env.WORKBENCH_LOCAL_BUILD;
 test.skip(!build, 'Set WORKBENCH_LOCAL_BUILD to a built local demo directory.');
 test.use({ locale: 'en-GB', viewport: { width: 390, height: 844 } });
 
+test('phone management opens on the data and keeps the selected section visible', async ({ context, page }) => {
+  const root = await serveLocalDemo(context, build!);
+  const management = root + '#/next/productions/' + LOCAL_SEED_IDS.production + '/management';
+  await page.goto(management);
+  await expect(page.locator('.pm-metrics')).toBeInViewport({ ratio: 1 });
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  await menu.click();
+  await expect(page.getByRole('navigation', { name: 'Workspaces' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await page.goto(management + '/transfer');
+  await expect(page.locator('.pm-nav [aria-current]')).toBeInViewport({ ratio: 1 });
+  await page.goto(management + '/tasks');
+  await expect(page.locator('.work-entry').first()).toBeInViewport({ ratio: 1 });
+});
+
 test('a volunteer can review a build day, accept a vacancy and find the job and drawings on a phone', async ({ context, page }) => {
   const root = await serveLocalDemo(context, build!);
   const management = root + '#/next/productions/' + LOCAL_SEED_IDS.production + '/management/';

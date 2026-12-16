@@ -75,7 +75,7 @@ export function Tasks() {
     </article>;
   }
   return <IssuedDrawings tasks={matches}>
-    <section className="pm-panel">
+    <section className="pm-panel work-tasks">
       <div className="pm-toolbar">
         <h3>{t('Tasks', 'Aufgaben')} · {matches.length}</h3>
         <div className="pm-actions">{(['list', 'board', 'timeline'] as const).map(key =>

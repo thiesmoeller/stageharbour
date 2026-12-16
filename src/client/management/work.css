@@ -71,7 +71,7 @@
 }
 .work-checks label { display: flex; align-items: baseline; gap: .4rem; overflow-wrap: anywhere; }
 .work-checks input { inline-size: auto; }
-@media (max-width: 720px) {
+@container management (max-width: 720px) {
   .work-entry, .work-timeline .work-entry { grid-template-columns: minmax(0, 1fr) auto; }
   .work-entry > :first-child, .work-timeline .work-entry > :nth-child(2) { grid-column: 1 / -1; }
   .work-entry > button { grid-column: -2 / -1; }
@@ -113,3 +113,11 @@
 }
 .work-proposal small { display: block; }
 .work-suggestions { max-block-size: 19rem; overflow: auto; }
+
+@container management (max-width: 44rem) {
+  .work-tasks .pm-toolbar { justify-content: space-between; }
+  .work-tasks .pm-actions { order: 1; flex-basis: 100%; }
+  .work-tasks .pm-actions button { flex: 1; padding-inline: .25rem; justify-content: center; }
+  .work-tasks .pm-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .work-tasks .pm-fields > :first-child { grid-column: 1 / -1; }
+}

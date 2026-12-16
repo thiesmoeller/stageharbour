@@ -437,6 +437,9 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
   dirty: boolean; navigate: (next: WorkspaceLocation, ready: () => boolean) => Promise<boolean>;
 }) {
   const { t } = useLocale();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => setMenuOpen(false), [location]);
   const section = location.section;
   const productionLocation = location.section === 'plans' ? ('workbench' in location ? location : workspaceHome()) : undefined;
   const editing = ('sceneId' in location && !!location.sceneId)
@@ -451,12 +454,21 @@ function Workspace({ me, branding, onBranding, onDirty, dirty, navigate, locatio
     }
   }, [section, showAccount, showAdmin]);
   return <SpatialPreferenceScope value={`${me.workspace.id}:${me.user.id}`}><DocumentTabs location={location} dirty={dirty} navigate={navigate}><main className="workspace" data-workbench="v3">
-    {!editing && <aside className="workbench-sidebar">
+    {!editing && <aside className="workbench-sidebar" onKeyDown={event => {
+      if (event.key === 'Escape' && menuOpen && !event.defaultPrevented) {
+        setMenuOpen(false);
+        menuToggle.current?.focus();
+      }
+    }}>
       <div className="workbench-workspace-name"><h1>{me.workspace.name}</h1>
+        <button ref={menuToggle} type="button" className="workbench-menu-toggle" aria-expanded={menuOpen}
+          aria-controls="workspace-navigation" onClick={() => setMenuOpen(open => !open)}>
+          {t('Menu', 'Menü')} <span aria-hidden="true">{menuOpen ? '▴' : '▾'}</span>
+        </button>
         {!localCapabilities.local && <><span>{t(`Signed in as ${me.user.name}`, `Angemeldet als ${me.user.name}`)}</span>
           <span>{t(englishRoles[me.workspace.role], roleNames[me.workspace.role])}</span></>}
       </div>
-      <nav className="workbench-navigation" aria-label={t("Workspaces", "Arbeitsbereiche")}>
+      <nav id="workspace-navigation" className="workbench-navigation" aria-label={t("Workspaces", "Arbeitsbereiche")}>
         <a href="#/next/productions" aria-current={section === 'plans' ? 'page' : undefined}><ToolIcon name="productions" />{t("Productions", "Produktionen")}</a>
         <a href="#/next/my-work" aria-current={section === 'myWork' ? 'page' : undefined}><ToolIcon name="person" />{t("My tasks", "Meine Aufgaben")}</a>
         <a href="#/next/schedule"  aria-current={section === 'schedule' ? 'page' : undefined}><ToolIcon name="calendar" />{t("Schedule", "Termine")}</a>

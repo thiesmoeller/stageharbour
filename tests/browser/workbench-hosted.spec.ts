@@ -29,7 +29,7 @@ test('retries a failed save and protects the draft from a newer saved scene revi
   await signInToPlans(page);
   await createProduction(page, { productionName: 'Speicherprobe', venueName: 'Probehalle', sceneName: 'Probebühnenbild' });
   const canvas = page.getByTestId('plan-canvas');
-  const tool = page.getByRole('toolbar', { name: 'Werkzeuge' }).getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
+  const tool = page.getByRole('toolbar', { name: 'Werkzeuge' }).getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
   const status = page.locator('.save-status');
   await expect(tool).toBeEnabled();
   const me = meSchema.parse(await (await page.request.get('/api/me')).json());
@@ -83,7 +83,7 @@ test('opens a hosted production, saves a wall and retains the draft when the lea
   const scene = sceneSchema.parse(await created.json());
   const route = `/#/next/produktionen/${scene.productionId}/buehnenbilder/${scene.id}`;
   await page.goto(route);
-  const tool = page.getByRole('toolbar', { name: 'Werkzeuge' }).getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
+  const tool = page.getByRole('toolbar', { name: 'Werkzeuge' }).getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
   const canvas = page.getByTestId('plan-canvas');
   await expect(tool).toBeEnabled();
   await page.getByRole('button', { name: 'Raumsicht', exact: true }).click();
@@ -120,7 +120,7 @@ test('opens a hosted production, saves a wall and retains the draft when the lea
     await signInToPlans(other, testEditor);
     await other.goto(route);
     await expect(other.locator('.save-status')).toHaveText('Nur Ansicht');
-    await expect(other.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true })).toBeDisabled();
+    await expect(other.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true })).toBeDisabled();
 
     const place = async (x: number) => {
       await tool.click();
@@ -161,7 +161,7 @@ test('opens a hosted production, saves a wall and retains the draft when the lea
     await expect(canvas.locator('[data-testid^="object-"]')).toHaveCount(2);
 
     await other.getByRole('button', { name: 'Bearbeitung anfordern' }).click();
-    await expect(other.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true })).toBeEnabled();
+    await expect(other.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true })).toBeEnabled();
     await expect(other.getByTestId('plan-canvas').locator('[data-testid^="object-"]')).toHaveCount(1);
   } finally { await Promise.all([second.close(), viewer.close()]); }
 });
@@ -405,7 +405,7 @@ test('reloads a newer scene revision when returning to an open Bühnenbild', asy
   const scene = sceneSchema.parse(await created.json());
   const path = `${base}/${scene.id}`;
   await page.goto(`/#/next/produktionen/${scene.productionId}/buehnenbilder/${scene.id}`);
-  const tool = page.getByRole('toolbar', { name: 'Werkzeuge' }).getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
+  const tool = page.getByRole('toolbar', { name: 'Werkzeuge' }).getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
   await tool.click();
   const canvas = page.getByTestId('plan-canvas');
   await canvas.press('Enter');

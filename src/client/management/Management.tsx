@@ -1,3 +1,4 @@
+import { revealCurrentLink } from '../workbench/revealCurrentLink.js';
 import { useEffect, useRef, useState } from 'react';
 import { type Me } from '../../shared/contracts.js';
 import { sceneListSchema } from '../../shared/layout.js';
@@ -117,7 +118,7 @@ export default function Management({ me, tab, productionId, focusId }: Props) {
     <div className="pm">
       {productionId ? <nav className="pm-nav" aria-label={t('Production management', 'Produktionsleitung')}>
         {managementTabs.filter(k => data.canManage || !['templates','transfer'].includes(k)).map(k =>
-          <a key={k} href={destination(selected, k)} aria-current={k === tab ? 'page' : undefined}>{labels[k]}</a>)}
+          <a key={k} ref={k === tab ? revealCurrentLink : undefined} href={destination(selected, k)} aria-current={k === tab ? 'page' : undefined}>{labels[k]}</a>)}
       </nav> : <h2>{labels.mine}</h2>}
       <div className="pm-sync">
         <span role="status">{busy ? t('Saving…', 'Wird gespeichert …') : notice}</span>

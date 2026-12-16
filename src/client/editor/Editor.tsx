@@ -1,3 +1,4 @@
+import { usePlanGestures } from './usePlanGestures.js';
 import { useLocale } from '../i18n.js';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import { z } from 'zod';
@@ -618,7 +619,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     lastPlanPoint.current = point;
     const panning = panDrag.current;
     if (panning) {
-      const scale = (svg.current?.viewBox.baseVal.width ?? venue.width) / Math.max(1, svg.current?.clientWidth ?? 1);
+      const scale = 1 / (svg.current?.getScreenCTM()?.a || 1);
       setViewPan({ x: panning.panX - (event.clientX - panning.clientX) * scale, y: panning.panY + (event.clientY - panning.clientY) * scale });
       return;
     }
@@ -1253,6 +1254,9 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   const viewHeight = (venue.depth + 2 * PLAN_MARGIN_MM) / viewZoom;
   const viewCx = venue.width / 2 + viewPan.x;
   const viewCy = venue.depth / 2 + viewPan.y;
+  const planGestures = usePlanGestures({ zoom: viewZoom, pan: viewPan }, next => {
+    setViewZoom(next.zoom); setViewPan(next.pan);
+  }, { disabled: !!(insertChoice || requisite || placingGhost || dimensioning || cableDrawing), cancelEdit: cancelGesture });
   useViewportWheel(svg, event => {
     const next = navigatePlan(event, { zoom: viewZoom, pan: viewPan, centre: { x: venue.width / 2, y: venue.depth / 2 } }, planPoint(event));
     event.preventDefault();
@@ -1585,7 +1589,10 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       <svg ref={svg} tabIndex={-1} data-testid="plan-canvas" role="img" aria-label={t("Venue floor plan", "Grundriss der Spielstätte")}
       className={insertChoice || requisite || placingGhost || dimensioning || cableDrawing ? 'placing-cursor' : undefined}
       viewBox={`${viewCx - viewWidth / 2} ${-(viewCy + viewHeight / 2)} ${viewWidth} ${viewHeight}`}
-      onPointerDownCapture={capturePlanPointer} onDoubleClick={finishCableOnDoubleClick}
+      {...planGestures} onPointerDownCapture={event => {
+        planGestures.onPointerDownCapture(event);
+        if (!event.isPropagationStopped()) capturePlanPointer(event);
+      }} onDoubleClick={finishCableOnDoubleClick}
       onContextMenu={workbench ? contextInPlan : undefined}
       onDragOver={workbench ? catalogueDragOver : undefined} onDrop={workbench ? catalogueDrop : undefined}
       onDragLeave={workbench ? event => {
@@ -1859,7 +1866,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
                 setDimensioning({});
                 setSnapStatus('Ersten Punkt wählen. Der rote Punkt zeigt Ecke oder Kantenmitte. Escape bricht ab.');
               }
-            }} title={t("Measure between two points, then drag the dimension line", "Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen")} aria-label={t("Add measurement", "Maß hinzufügen")}>
+            }} title={t("Measure between two points, then drag the dimension line", "Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen")} aria-label={t("Measure between two points", "Maß hinzufügen")}>
             <ToolIcon name="measure" /><span>{t("Measure", "Maß")}</span>
           </button>
           <button type="button" aria-pressed={cableDrawing !== null} disabled={readOnly || !!preview || (state.present.cableRuns ?? []).length >= 250}
@@ -1880,7 +1887,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
             return <div key={group.category} className="wall-tool">
               <button type="button" className={`wall-tool-primary${placing ? ' active' : ''}`} aria-pressed={placing}
                 disabled={readOnly || catalog.loading} onClick={() => chooseInsert(primary, group.category)}
-                title={t(`Insert ${primary.label}`, `${primary.label} einsetzen`)} aria-label={t(`Insert ${primary.label}`, `${primary.label} einsetzen`)}>
+                title={t(`Insert ${primary.label}`, `${primary.label} einsetzen`)} aria-label={t(`${group.category} · Insert ${primary.label}`, `${group.category} · ${primary.label} einsetzen`)}>
                 <ToolIcon name={CATEGORY_ICONS[group.category] ?? 'plus'} /><span>{group.category}</span>
               </button>
               {group.choices.length > 1 && <button type="button" className="wall-tool-menu" disabled={readOnly || catalog.loading}
@@ -1897,7 +1904,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
             aria-controls={objectListOpen ? 'workbench-object-list' : undefined} onClick={() => setObjectListOpen(value => !value)}>
             <ToolIcon name="tray" /><span>{t("Objects", "Objekte")}</span>
           </button>}
-          <button type="button" onClick={() => { setToolMenu(undefined); if (!sideLibraryOpen) dock.setActive('library'); }} title={t("All parts in the library", "Alle Bauteile in der Bibliothek")} aria-label={t("Open library", "Bibliothek öffnen")}>
+          <button type="button" onClick={() => { setToolMenu(undefined); if (!sideLibraryOpen) dock.setActive('library'); }} title={t("All parts in the library", "Alle Bauteile in der Bibliothek")} aria-label={t("More… Open library", "Mehr … Bibliothek öffnen")}>
             <ToolIcon name="library" /><span>{t("More…", "Mehr …")}</span>
           </button>
         </div>

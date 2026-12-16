@@ -1,3 +1,4 @@
+import { usePlanGestures } from './usePlanGestures.js';
 import { useLocale } from '../i18n.js';
 import { FeedbackButton, useFeedbackAdapter } from '../feedback/Feedback.js';
 import { captureWorkView } from '../feedback/capture.js';
@@ -851,15 +852,11 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
   function onPlanMove(event: PointerEvent) {
     const panning = panDrag.current;
     if (panning) {
-      const rect = svg.current?.getBoundingClientRect();
-      if (rect?.width && rect.height) {
-        const mmPerPxX = (planWidth / zoom) / rect.width;
-        const mmPerPxY = (planHeight / zoom) / rect.height;
-        setPan({
-          x: panning.panX - (event.clientX - panning.clientX) * mmPerPxX,
-          y: panning.panY + (event.clientY - panning.clientY) * mmPerPxY,
-        });
-      }
+      const scale = 1 / (svg.current?.getScreenCTM()?.a || 1);
+      setPan({
+        x: panning.panX - (event.clientX - panning.clientX) * scale,
+        y: panning.panY + (event.clientY - panning.clientY) * scale,
+      });
       return;
     }
     const point = planPoint(event);
@@ -1205,6 +1202,9 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     draft.preview(draftFromVenue(next, start.draft));
     if (phase === 'commit') { draft.finish(); transformStart.current = undefined; }
   };
+  const planGestures = usePlanGestures({ zoom, pan }, next => {
+    setZoom(next.zoom); setPan(next.pan);
+  }, { disabled: click !== 'select' || pastePlacing, cancelEdit: () => { if (busyGesture()) endPlanGesture(true); } });
   useViewportWheel(svg, event => {
     if (busyGesture()) return;
     const next = navigatePlan(event, { zoom, pan, centre: { x: planLeft + planWidth / 2, y: -(planTop + planHeight / 2) } }, planPoint(event));
@@ -1414,8 +1414,9 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
               if (id && !selectedIds.includes(id)) setSelectedIds([id]);
             } : undefined}
             className={pastePlacing || click === 'place-hang' ? 'placing-cursor' : undefined}
-            onPointerDownCapture={event => {
-              if (!pastePlacement.current || event.button !== 0 || readOnly) return;
+            {...planGestures} onPointerDownCapture={event => {
+              planGestures.onPointerDownCapture(event);
+              if (event.isPropagationStopped() || !pastePlacement.current || event.button !== 0 || readOnly) return;
               updatePasteAt(planPoint(event), event.altKey || !snapEnabled);
               commitPastePlacement();
               event.preventDefault();

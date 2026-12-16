@@ -73,8 +73,9 @@ export function HelpEnglish() {
     </Topic>
     <Topic id="gesten" title="Gestures and navigation">
       <ul>
-        <li>Drag an object to move it. Use the middle mouse button or two-finger scroll to pan.</li>
-        <li>Pinch or use Ctrl/Cmd+scroll to zoom. The grid uses 1 m or 50 cm spacing.</li>
+        <li>In a 2D editor, drag an object to move it. Drag with the middle mouse button or scroll to pan. Use Ctrl/Cmd+scroll to zoom. The grid uses 1 m or 50 cm spacing.</li>
+        <li>With the selection tool active, move two fingers together to pan or pinch to zoom. In crew view, zoom in and drag with one finger. Fit to view restores the whole plan.</li>
+        <li>In a 3D editor, drag with the middle mouse button to orbit or the right button to pan. In a part preview, drag with the left button to orbit.</li>
         <li>Use the orange ↻ handle to rotate a selected object.</li>
         <li>Snap to front-face positions at ⅓, ½, and ⅔, end faces, centrelines, or 15° angles. Hold <kbd>Alt</kbd> to bypass snapping.</li>
         <li>Press Escape or click empty space to cancel placement. Overlaps appear red in the plan.</li>

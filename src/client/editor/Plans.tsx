@@ -1,3 +1,4 @@
+import { revealCurrentLink } from '../workbench/revealCurrentLink.js';
 import { ToolIcon } from './ToolIcon.js';
 import { useLocale } from '../i18n.js';
 import { useDocumentTab } from '../workbench/DocumentTabs.js';
@@ -49,7 +50,7 @@ function privateProductionLink(productionId: string): string | undefined {
 }
 
 function prefersCrewView() {
-  return window.matchMedia('(max-width: 760px) and (pointer: coarse)').matches;
+  return window.matchMedia('(pointer: coarse) and (max-width: 760px), (pointer: coarse) and (max-width: 1100px) and (max-height: 500px)').matches;
 }
 
 function uniqueBy<T>(items: T[], key: (item: T) => string) {
@@ -463,7 +464,7 @@ export function Plans({ me, onDirty, location }: { me: Me; onDirty: (value: bool
     onRequestEditing={readOnly ? undefined : () => retryOpen.current?.()} />{error && <p role="alert">{error}</p>}</>;
   const privateLink = productionId && !ProductionDemo ? privateProductionLink(productionId) : undefined;
   const productionNavigation = productionId && currentProduction && <nav className="production-navigation" aria-label={t('Production', 'Produktion')}>
-    {productionSections.filter(item => item.page !== 'planning' || !!ProductionDemo).map(({ english, german, page }) => <a key={page ?? 'layouts'} aria-current={page === location.page ? 'page' : undefined}
+    {productionSections.filter(item => item.page !== 'planning' || !!ProductionDemo).map(({ english, german, page }) => <a key={page ?? 'layouts'} ref={page === location.page ? revealCurrentLink : undefined} aria-current={page === location.page ? 'page' : undefined}
       href={workspaceHash({ section: 'plans', workbench: true, productionId: location.productionId, page })}>{t(english, german)}</a>)}
     {privateLink && <a href={privateLink} rel="noreferrer">{t('Production planning', 'Produktionsplanung')}</a>}
   </nav>;
@@ -652,10 +653,12 @@ export function Plans({ me, onDirty, location }: { me: Me; onDirty: (value: bool
             <MaterialRequirements workspaceId={me.workspace.id} productionId={item.productionId} venueId={venue.venueId}
               revisionKey={productionScenes.filter(scene => scene.venueId === venue.venueId).map(scene => scene.id).join(',')} />
             <div className="scene-list">{venueScenes.map(scene => <div className="scene-card" key={scene.id}>
-              <button className="quiet scene-open" aria-label={`${scene.productionName} · ${scene.name} ${scene.venueName}`} onClick={() => writeWorkspaceLocation(sceneLocation(scene))} disabled={busy}>
+              <button className="quiet scene-open" aria-labelledby={`scene-open-${scene.id}`} onClick={() => writeWorkspaceLocation(sceneLocation(scene))} disabled={busy}>
                 {scene.preview && <PlanPreview preview={scene.preview} label={t(`Floor plan for ${scene.name}`, `Grundriss ${scene.name}`)} />}
-                <span className="scene-open-copy">
+                <span className="scene-open-copy" id={`scene-open-${scene.id}`}>
+                  <span className="sr-only">{scene.productionName} · </span>
                   <strong>{scene.name}</strong>
+                  <span>{scene.venueName}</span>
                   <span>{scene.venueUpdateAvailable ? t('Update available · ', 'Aktualisierung verfügbar · ') : ''}{scene.lease ? t(`Being edited by ${scene.lease.holderName}`, `Bearbeitung durch ${scene.lease.holderName}`) : t('Open stage layout', 'Bühnenbild öffnen')} →</span>
                 </span>
               </button>

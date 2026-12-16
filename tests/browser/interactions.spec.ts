@@ -63,8 +63,8 @@ test('rubber-band selection spans every part kind and delete is one undo step', 
 
 test('placement is exclusive and Escape returns to selection without writing', async ({ page }) => {
   await create(page, 'Werkzeuge');
-  const wall = page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
-  const box = page.getByRole('button', { name: 'Kiste einsetzen', exact: true });
+  const wall = page.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
+  const box = page.getByRole('button', { name: 'Requisite · Kiste einsetzen', exact: true });
   await wall.click();
   await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toContainText('Wandelement');
   await box.click();

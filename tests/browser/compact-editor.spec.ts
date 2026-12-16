@@ -23,7 +23,7 @@ test('notebook editor keeps generic part commands discoverable and gives the can
   await page.keyboard.press('Escape');
   await expect(menu('Datei')).toBeFocused();
 
-  await page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true }).click();
+  await page.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true }).click();
   await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.workspace-statusbar [data-placement="true"]')).toHaveCount(0);

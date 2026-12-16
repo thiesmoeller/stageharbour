@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 
 /** Reveal the shared dock before opening a property section. */
 export async function showProperties(page: Page) {
-  const button = page.getByRole('button', { name: 'Eigenschaften', exact: true });
+  const button = page.getByRole('button', { name: 'Details · Eigenschaften', exact: true });
   if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
 }
 
@@ -65,7 +65,7 @@ export function planWalls(page: Page) {
 
 /** Start wall placement from the tool rail and commit at plan coordinates (mm). */
 export async function placeWallAt(page: Page, x = 4000, y = 3000) {
-  await page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true }).click();
+  await page.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true }).click();
   await commitWallPlacement(page, x, y);
   await showProperties(page);
 }
@@ -91,10 +91,10 @@ export async function chooseTool(page: Page, name: string) {
 /** Start a preview placement from a named button and commit at plan coordinates (mm). */
 export async function placeNamedObjectAt(page: Page, name: string, x = 4000, y = 3000) {
   const replacement: Record<string, string> = {
-    'Stütze hinzufügen': 'Stützdreieck · 50 × 120 cm einsetzen',
-    'Kiste hinzufügen': 'Kiste einsetzen',
+    'Stütze hinzufügen': 'Stützen · Stützdreieck · 50 × 120 cm einsetzen',
+    'Kiste hinzufügen': 'Requisite · Kiste einsetzen',
     'Tisch hinzufügen': 'Tisch einsetzen',
-    'Podest hinzufügen': 'Bühnenelement · 2 × 1 m einsetzen',
+    'Podest hinzufügen': 'Podeste · Bühnenelement · 2 × 1 m einsetzen',
     'Treppe hinzufügen': 'Treppe einsetzen',
     'Person hinzufügen': 'Person einsetzen',
     'Stuhl hinzufügen': 'Stuhl einsetzen',

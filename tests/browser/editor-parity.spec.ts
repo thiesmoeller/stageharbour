@@ -201,7 +201,7 @@ test('the tool rail groups parts by category instead of listing every size', asy
   await expect(rail.getByRole('button', { name: 'Auswahl', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Escape');
   // The category remembers what was used last.
-  await expect(rail.getByRole('button', { name: 'Tür einsetzen', exact: true })).toBeVisible();
+  await expect(rail.getByRole('button', { name: 'Wände · Tür einsetzen', exact: true })).toBeVisible();
 });
 
 test('the room view offers move and rotate handles for the selection', async ({ page }) => {

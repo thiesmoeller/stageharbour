@@ -132,8 +132,9 @@ function HelpGerman() {
     <section id="hilfe-gesten">
       <h2>Gesten &amp; Navigation</h2>
       <ul>
-        <li><strong>Verschieben</strong> — Objekt ziehen; Mittelklick oder Zwei-Finger-Scroll verschiebt den Ausschnitt.</li>
-        <li><strong>Zoomen</strong> — Pinch oder Strg/Cmd+Scroll; Raster 1&nbsp;m / 50&nbsp;cm.</li>
+        <li><strong>Grundriss</strong> — Objekt zum Verschieben ziehen. Mit gedrückter mittlerer Maustaste ziehen oder scrollen, um den Ausschnitt zu verschieben. Strg/Cmd+Scroll zoomt. Das Raster beträgt 1&nbsp;m oder 50&nbsp;cm.</li>
+        <li><strong>Touchscreen</strong> — Im Auswahlmodus mit zwei Fingern verschieben oder durch Spreizen und Zusammenziehen zoomen. In der Crew-Ansicht nach dem Vergrößern mit einem Finger verschieben. „Passend“ zeigt den ganzen Plan.</li>
+        <li><strong>Raumsicht</strong> — Mit gedrückter mittlerer Maustaste drehen, mit der rechten verschieben. In der Bauteilvorschau mit der linken Maustaste drehen.</li>
         <li><strong>Drehen</strong> — orange ↻-Griff am ausgewählten Objekt.</li>
         <li><strong>Einrasten</strong> — Vorderseite bei ⅓·½·⅔, Stirnseiten, Mittellinie, 15°-Winkel; <kbd>Alt</kbd> umgeht das Einrasten.</li>
         <li><strong>Platzieren abbrechen</strong> — Escape oder Klick in freien Raum (auch in der Raumsicht).</li>

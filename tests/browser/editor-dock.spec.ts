@@ -15,9 +15,9 @@ test('single canvas and dock preserve working space, drafts and preferences', as
   const full = (await canvas.boundingBox())!;
   expect(full.width).toBeGreaterThan(1200);
   expect(full.height).toBeGreaterThan(768 * .75);
-  await page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true }).click();
+  await page.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true }).click();
   await commitWallPlacement(page);
-  await page.getByRole('button', { name: 'Eigenschaften', exact: true }).click();
+  await page.getByRole('button', { name: 'Details · Eigenschaften', exact: true }).click();
   const reduced = (await canvas.boundingBox())!;
   const dockWidth = (await page.locator('.editor-dock').boundingBox())!.width;
   expect(full.width - reduced.width).toBeCloseTo(dockWidth, 0);
@@ -26,7 +26,7 @@ test('single canvas and dock preserve working space, drafts and preferences', as
   await page.getByRole('button', { name: 'Anzeige', exact: true }).click();
   await expect(page.locator('.wall-inspector')).toBeHidden();
   await page.getByRole('checkbox', { name: 'Namen', exact: true }).uncheck();
-  await page.getByRole('button', { name: 'Eigenschaften', exact: true }).click();
+  await page.getByRole('button', { name: 'Details · Eigenschaften', exact: true }).click();
   await expect(page.locator('#part-x')).toHaveValue('2500');
   await page.getByRole('button', { name: 'Übernehmen', exact: true }).click();
   await expect(page.locator('.save-status')).toHaveText('Gespeichert');
@@ -115,7 +115,7 @@ test('venue uses the same menus and dock in normal, fullscreen and narrow layout
   await expect(page.locator('.venue-editor .lease-banner')).toBeHidden();
   await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(768 * .84);
   const inspector = page.locator('.venue-editor .wall-inspector');
-  await page.getByRole('button', { name: 'Eigenschaften', exact: true }).click();
+  await page.getByRole('button', { name: 'Details · Eigenschaften', exact: true }).click();
   await expect(inspector).toBeVisible();
   await page.getByRole('button', { name: 'Bibliothek', exact: true }).click();
   await expect(inspector).toBeHidden();
@@ -129,6 +129,8 @@ test('venue uses the same menus and dock in normal, fullscreen and narrow layout
   await expect(page.locator('#editor-menu-slot nav')).toBeVisible();
   for (const [width, height] of [[1024, 768], [390, 844]] as const) {
     await page.setViewportSize({ width, height });
+    await expect(page.locator('.venue-editor .editor-dock')).toBeHidden();
+    await page.getByRole('button', { name: 'Details · Eigenschaften', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Seitenleiste schließen' })).toBeInViewport();
     await page.getByRole('button', { name: 'Seitenleiste schließen' }).click();
     await expect(canvas).toBeInViewport();
@@ -136,5 +138,8 @@ test('venue uses the same menus and dock in normal, fullscreen and narrow layout
     await page.getByRole('button', { name: 'Anzeige', exact: true }).click();
     await expect(page.getByRole('checkbox', { name: 'Traversen', exact: true })).toBeInViewport();
     await page.screenshot({ path: `test-results/editor-dock-venue-${width}.png` });
+    await page.getByRole('button', { name: 'Seitenleiste schließen' }).click();
   }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(page.getByRole('button', { name: 'Bibliothek', exact: true })).toHaveAttribute('aria-expanded', 'true');
 });

@@ -381,9 +381,17 @@
   outline-offset: 2px;
 }
 
-.workbench-sidebar :is(a, button):focus-visible { outline-color: #ffce8b; }
+.workspace[data-workbench="v3"] .workbench-sidebar :is(a, button):focus-visible { outline-color: #ffce8b; }
 
-@media (max-width: 760px) {
+.workspace[data-workbench="v3"] :where(.muted, .eyebrow, th, .section-heading > span) {
+  color: var(--ui-muted);
+}
+
+.venue-block > details { overflow-x: auto; }
+
+.workbench-menu-toggle { display: none; }
+
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1100px) and (max-height: 500px) {
   .app:has(.workspace[data-workbench="v3"]):not(:has(.editor)) > .masthead { --masthead-gutter: 0.85rem; }
 
   .workspace[data-workbench="v3"]:not(:has(.editor, .crew-page)) {
@@ -396,13 +404,29 @@
     max-block-size: none;
     overflow: visible;
     gap: 0.6rem;
-    padding: 0.7rem 0.85rem;
+    padding: 0.25rem 0.85rem;
   }
 
-  .workbench-sidebar .workbench-workspace-name { padding: 0 0 0.45rem; }
+  .workbench-sidebar .workbench-workspace-name {
+    padding: 0;
+    border: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .workbench-menu-toggle {
+    display: block;
+    min-block-size: 44px;
+    background: transparent;
+    border: 1px solid #608579;
+    color: white;
+  }
+  .workbench-sidebar .workbench-workspace-name > span { grid-column: 1 / -1; }
+  .workbench-sidebar:has(.workbench-menu-toggle[aria-expanded="false"])
+    :is(.workbench-navigation, .local-workspace-bar, .workbench-workspace-name > span) { display: none; }
+
 
   .workbench-sidebar .workbench-navigation {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
   }
 
   .workbench-sidebar .workbench-navigation > :is(a, button) {
@@ -419,7 +443,8 @@
   .workbench-sidebar .workbench-navigation .command-palette-trigger { margin: 0; }
   .workbench-sidebar .local-workspace-bar { margin: 0; padding-block-start: 0.55rem; }
   .workbench-sidebar .local-workspace-actions { display: flex; flex-wrap: wrap; }
-  .workbench-sidebar .local-workspace-actions button { min-block-size: 2.25rem; }
+  .workbench-sidebar .local-workspace-actions button,
+  .workbench-sidebar .local-workspace-bar > summary { min-block-size: 2.75rem; }
   .workspace[data-workbench="v3"] .stock-items-panel > form fieldset { grid-template-columns: minmax(0, 1fr); }
   .workspace[data-workbench="v3"] .production-gallery {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));

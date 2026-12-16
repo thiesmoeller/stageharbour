@@ -52,6 +52,36 @@ test('the default launch opens the v3 workspace and navigates to a scoped editor
   await expect(page.getByRole('navigation', { name: 'Offene Dokumente' })).toBeVisible();
 });
 
+test('narrow workspaces keep material tables, planning tabs and editor controls reachable', async ({ page }) => {
+  test.skip(baseline, 'Requires the v3 build.');
+  const workspace = page.locator('main.workspace');
+  const fits = async () => expect(await workspace.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const width of [375, 768]) {
+    await page.setViewportSize({ width, height: 812 });
+    await page.goto(localUrl);
+    await page.getByText('Materialbedarf', { exact: true }).click();
+    await expect(page.locator('.stock-demand table')).toBeVisible();
+    await fits();
+
+    await page.goto(localUrl + '#' + v3 + '/planning');
+    const tabs = page.getByRole('tab');
+    await expect(tabs).toHaveCount(5);
+    for (const tab of await tabs.all()) {
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      await fits();
+    }
+
+    await page.goto(localUrl + '#' + scene);
+    await expect(page.getByTestId('plan-canvas')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Sprache' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Bedienung', exact: true })).toBeInViewport({ ratio: 1 });
+    await editorMenu(page, 'Datei').click();
+    await expect(page.getByRole('button', { name: 'Ausgabe erstellen', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('measures the real editor with a selected wall and its inspector', async ({ page }, info) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -62,7 +92,7 @@ test('measures the real editor with a selected wall and its inspector', async ({
   metrics['default-1440x900'] = await measureWorkbench(page);
   expect(metrics['default-1440x900'].rootScroll).toEqual({ x: 0, y: 0 });
   await wall.locator('polygon').first().click();
-  const properties = page.getByRole('button', { name: 'Eigenschaften', exact: true });
+  const properties = page.getByRole('button', { name: 'Details · Eigenschaften', exact: true });
   if (await properties.getAttribute('aria-expanded') === 'false') await properties.click();
   await expect(page.locator('#part-x')).toHaveValue('2000');
   if (!baseline) {
@@ -483,6 +513,58 @@ test('previews and downloads a custom construction PDF from the local document s
 test.describe('crew review with touch input', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 740 } });
 
+  test('phone plans open unobstructed even after using the inspector', async ({ page }) => {
+    for (const route of [scene, '/next/venues/' + seed.venue]) {
+      await page.goto(localUrl + '#' + route);
+      const drawing = page.locator('.dock-grid .plan-canvas > svg');
+      await expect(drawing).toBeVisible();
+      const details = page.locator('.panel-rail [data-panel="properties"]');
+      await expect(details).toHaveAttribute('aria-expanded', 'false');
+      const toolbar = await page.locator('.plan-zoom').boundingBox();
+      expect(toolbar!.height).toBeLessThan(60);
+      await details.tap();
+      await expect(page.locator('.editor-dock')).toBeVisible();
+      await page.reload();
+      await expect(details).toHaveAttribute('aria-expanded', 'false');
+      await page.setViewportSize({ width: 860, height: 412 });
+      await expect(page.locator('.editor-dock')).toBeHidden();
+      await page.setViewportSize({ width: 390, height: 740 });
+    }
+  });
+
+  test('pinch zooms both editors and crew review without changing the drawing', async ({ page }) => {
+    const input = await page.context().newCDPSession(page);
+    for (const route of [scene, '/next/venues/' + seed.venue, v3 + '/crew']) {
+      await page.goto(localUrl + '#' + route);
+      const drawing = page.locator('.dock-grid .plan-canvas > svg, .crew-plan > svg');
+      await expect(drawing).toBeInViewport({ ratio: 1 });
+      const fitted = await drawing.getAttribute('viewBox');
+      const width = () => drawing.evaluate(el => (el as SVGSVGElement).viewBox.baseVal.width);
+      const initial = await width();
+      const bounds = (await drawing.boundingBox())!;
+      const x = Math.round(bounds.x + bounds.width / 2);
+      const y = Math.round(bounds.y + bounds.height / 2);
+      const fingers = (span: number) => [{ x: x - span, y, id: 1 }, { x: x + span, y, id: 2 }];
+      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(35) });
+      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(70) });
+      await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(width).toBeCloseTo(initial / 2, 0);
+      // Check the rendered translation, including the SVG's unused vertical space.
+      const offset = () => drawing.evaluate(el => (el as SVGSVGElement).getScreenCTM()!.f);
+      const before = await offset();
+      await page.mouse.move(x, y - 45);
+      await page.mouse.down({ button: 'middle' });
+      await page.mouse.move(x, y - 15);
+      await page.mouse.up({ button: 'middle' });
+      await expect.poll(offset).toBeCloseTo(before + 30, 0);
+      await page.getByRole('button', { name: /^(Passend|Spielstätte einpassen)$/ }).tap();
+      await expect(drawing).toHaveAttribute('viewBox', fitted!);
+      if (route === scene) await expect(page.locator('.save-status')).toHaveText('Gespeichert');
+    }
+    await page.setViewportSize({ width: 860, height: 412 });
+    await expect(page.locator('.crew-plan svg')).toBeInViewport({ ratio: 1 });
+  });
+
   test('opens the crew route by default and offers one viewport with touch-sized review controls', async ({ page }) => {
     test.skip(baseline, 'Experimental workflow.');
     await page.goto(`${localUrl}#/next/produktionen`);
@@ -520,7 +602,7 @@ test.describe('crew review with touch input', () => {
     await crew.getByRole('link', { name: 'Bühnenbild bearbeiten' }).tap();
     await expect(page).toHaveURL(new RegExp(`#${scene}$`));
     await expect(page.locator('.save-status')).toHaveText('Gespeichert');
-    const inspectorToggle = page.getByRole('button', { name: 'Eigenschaften', exact: true });
+    const inspectorToggle = page.getByRole('button', { name: 'Details · Eigenschaften', exact: true });
     if (await inspectorToggle.getAttribute('aria-expanded') === 'false') await inspectorToggle.tap();
     const inspector = page.getByRole('region', { name: 'Eigenschaften', exact: true });
     const pane = await inspector.boundingBox();
@@ -895,7 +977,7 @@ test('places, inspects, undoes and saves a wall using the keyboard', async ({ pa
   test.skip(baseline, 'Requires the v3 build.');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${localUrl}#${scene}`);
-  const tool = page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
+  const tool = page.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
   const plan = page.getByTestId('plan-canvas');
   const preview = page.getByTestId('placement-preview');
   const objects = page.locator('[data-testid^="object-"]');

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { bounds, dockPanels, enterVenue, expectActiveDock, expectNoPageOverflow, openEditorShell } from '../helpers/editorShell.js';
+import { bounds, dockButtonName, dockPanels, enterVenue, expectActiveDock, expectNoPageOverflow, openEditorShell } from '../helpers/editorShell.js';
 import { commitWallPlacement, showProperties } from '../helpers/inspector.js';
 
 for (const kind of ['stage', 'venue'] as const) {
@@ -9,7 +9,7 @@ for (const kind of ['stage', 'venue'] as const) {
     await page.getByRole('button', { name: 'Seitenleiste schließen' }).click();
     await expectActiveDock(page, null);
     for (const name of dockPanels) {
-      await page.getByRole('button', { name, exact: true }).click();
+      await page.getByRole('button', { name: dockButtonName(name), exact: true }).click();
       await expectActiveDock(page, name);
     }
     if (kind === 'venue') {
@@ -28,7 +28,7 @@ for (const kind of ['stage', 'venue'] as const) {
       await expect(page.getByRole('checkbox', { name, exact: true })).toBeFocused();
     }
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Eigenschaften', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Details · Eigenschaften', exact: true })).toBeFocused();
     await names.focus();
     await page.keyboard.press('Escape');
     await expectActiveDock(page, null);
@@ -116,7 +116,7 @@ for (const kind of ['stage', 'venue'] as const) {
 
 test('Escape closes a property draft without clearing selection, applying or discarding it', async ({ page }) => {
   await openEditorShell(page, 'stage', 'Escape draft');
-  await page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true }).click();
+  await page.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true }).click();
   await commitWallPlacement(page);
   await showProperties(page);
   await expect(page.locator('.save-status')).toHaveText('Gespeichert');

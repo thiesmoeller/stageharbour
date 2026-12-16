@@ -5,6 +5,10 @@ export type EditorKind = 'stage' | 'venue';
 export const dockPanels = ['Eigenschaften', 'Bibliothek', 'Licht', 'Anzeige'] as const;
 export type DockPanel = typeof dockPanels[number];
 
+export function dockButtonName(panel: DockPanel) {
+  return panel === 'Eigenschaften' ? 'Details · Eigenschaften' : panel;
+}
+
 export function editorMenu(page: Page, name: string) {
   return page.getByRole('navigation', { name: 'Editor-Menüs' }).locator('summary').filter({ hasText: new RegExp(`^${name}$`) });
 }
@@ -28,7 +32,7 @@ export async function expectActiveDock(page: Page, active: DockPanel | null) {
   const rail = page.getByRole('navigation', { name: 'Seitenleisten' });
   const grid = page.locator('.dock-grid').filter({ has: rail });
   for (const name of dockPanels) {
-    const button = rail.getByRole('button', { name, exact: true });
+    const button = rail.getByRole('button', { name: dockButtonName(name), exact: true });
     await expect(button).toHaveAttribute('aria-expanded', String(name === active));
     const pane = grid.getByRole('region', { name, exact: true, includeHidden: true });
     await expect(pane).toHaveAttribute('id', (await button.getAttribute('aria-controls'))!);

@@ -13,7 +13,7 @@ export function KeepClearMarks({ zones, selectedIds = [], drawing, display = def
   onPointerDown?: (event: PointerEvent<SVGGElement>, id: string) => void;
   onVertexPointerDown?: (event: PointerEvent<SVGCircleElement>, zoneId: string, index: number) => void;
 }) {
-  return <g aria-label="Freihaltezonen" pointerEvents={onPointerDown || onVertexPointerDown ? undefined : 'none'}>
+  return <g role="group" aria-label="Freihaltezonen" pointerEvents={onPointerDown || onVertexPointerDown ? undefined : 'none'}>
     {zones.map(zone => {
       const cx = zone.polygon.reduce((sum, point) => sum + point.x, 0) / zone.polygon.length;
       const cy = zone.polygon.reduce((sum, point) => sum + point.y, 0) / zone.polygon.length;

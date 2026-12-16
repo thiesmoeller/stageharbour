@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { ToolIcon } from './ToolIcon.js';
 import { SpatialPreferenceScope } from '../workbench/spatialPreferenceScope.js';
 import { scopedStorageKey } from '../local/storageScope.js';
+import { useNarrowEditor } from './useNarrowEditor.js';
 
 type Panel = 'properties' | 'library' | 'lighting' | 'display';
 const panelLabels = {
@@ -26,20 +27,25 @@ export function writeWorkspacePreference(key: string, value: string) {
 export function useEditorDock(scope: 'scene' | 'venue' | 'workbench-v3' | 'workbench-v3-venue') {
   const accountScope = useContext(SpatialPreferenceScope);
   const preference = scope.startsWith('workbench-v3') ? `${scope}.${accountScope}` : scope;
-  const [active, setActive] = useState<Panel | null>(() => {
+  // An overlay obscures the drawing. Only the side-by-side dock should reopen automatically.
+  const narrow = useNarrowEditor();
+  const [overlay, setOverlay] = useState<Panel | null>(null);
+  const [desktop, setDesktop] = useState<Panel | null>(() => {
     const saved = readWorkspacePreference(`${preference}.panel`);
     if (saved && Object.hasOwn(panelLabels, saved)) return saved as Panel;
     return saved !== 'closed' && scope.startsWith('workbench-v3') ? 'properties' : null;
   });
+  const active = narrow ? overlay : desktop;
+  const setActive = narrow ? setOverlay : setDesktop;
   const [pinned, setPinned] = useState(() => readWorkspacePreference(`${preference}.pinned`) === 'true');
   const [libraryVisited, setLibraryVisited] = useState(active === 'library');
   const [lightingHost, setLightingHost] = useState<HTMLDivElement | null>(null);
   const [propertiesHost, setPropertiesHost] = useState<HTMLDivElement | null>(null);
   const [displayHost, setDisplayHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    writeWorkspacePreference(`${preference}.panel`, active ?? 'closed');
+    if (!narrow) writeWorkspacePreference(`${preference}.panel`, active ?? 'closed');
     if (active === 'library') setLibraryVisited(true);
-  }, [preference, active]);
+  }, [preference, active, narrow]);
   useEffect(() => { writeWorkspacePreference(`${preference}.pinned`, String(pinned)); }, [preference, pinned]);
   function setOpen(panel: Panel, value: SetStateAction<boolean>) {
     setActive(current => {
@@ -123,7 +129,7 @@ export function EditorDock({ dock, properties, library, display, stageVisible, o
     </div>
     <nav ref={rail} className="panel-rail" aria-label={t("Sidebars", "Seitenleisten")}>
       {(Object.keys(panelLabels) as Panel[]).map(panel => <button key={panel} type="button" className="quiet" data-panel={panel}
-        aria-label={label(panel)} title={label(panel)} aria-expanded={panel === 'library' ? libraryVisible : dock.active === panel}
+        aria-label={panel === 'properties' ? `Details · ${label(panel)}` : label(panel)} title={label(panel)} aria-expanded={panel === 'library' ? libraryVisible : dock.active === panel}
         aria-controls={`${id}-${panel}`}
         onClick={() => panel === 'library' && sideLibrary ? closeLibrary() : dock.setOpen(panel, open => !open)}>
         <ToolIcon name={icons[panel]} /><span>{panel === 'properties' ? 'Details' : label(panel)}</span>

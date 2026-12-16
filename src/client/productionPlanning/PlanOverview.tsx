@@ -150,29 +150,37 @@ export function PlanOverview({ plan, links = [], venues = [] }: {
       <dl className="production-plan-logistics-kpis">
         <div>
           <dt>{t('Venues & shows', 'Spielstätten & Vorstellungen')}</dt>
-          <dd>{logistics.activeBookingCount}</dd>
-          <small>{t(
-            `${logistics.confirmedCount} confirmed · ${logistics.optionCount} option · ${logistics.performanceCount} shows`,
-            `${logistics.confirmedCount} bestätigt · ${logistics.optionCount} Option · ${logistics.performanceCount} Vorstellungen`,
-          )}</small>
+          <dd>
+            {logistics.activeBookingCount}
+            <small>{t(
+              `${logistics.confirmedCount} confirmed · ${logistics.optionCount} option · ${logistics.performanceCount} shows`,
+              `${logistics.confirmedCount} bestätigt · ${logistics.optionCount} Option · ${logistics.performanceCount} Vorstellungen`,
+            )}</small>
+          </dd>
         </div>
         <div>
           <dt>{t('Trucks / vehicles to rent', 'LKW / Fahrzeuge zu mieten')}</dt>
-          <dd>{logistics.totalVehicles}</dd>
-          <small>{t(
-            `${logistics.totalVehicleDays} vehicle-days · peak ${logistics.maxVehiclesPerBooking}/booking`,
-            `${logistics.totalVehicleDays} Fahrzeugtage · max. ${logistics.maxVehiclesPerBooking}/Gastspiel`,
-          )}</small>
+          <dd>
+            {logistics.totalVehicles}
+            <small>{t(
+              `${logistics.totalVehicleDays} vehicle-days · peak ${logistics.maxVehiclesPerBooking}/booking`,
+              `${logistics.totalVehicleDays} Fahrzeugtage · max. ${logistics.maxVehiclesPerBooking}/Gastspiel`,
+            )}</small>
+          </dd>
         </div>
         <div>
           <dt>{t('Transport costs', 'Transportkosten')}</dt>
-          <dd>{money(logistics.totalTransportCents)}</dd>
-          <small>{t('Rentals, fuel & extras', 'Miete, Sprit & Nebenkosten')}</small>
+          <dd>
+            {money(logistics.totalTransportCents)}
+            <small>{t('Rentals, fuel & extras', 'Miete, Sprit & Nebenkosten')}</small>
+          </dd>
         </div>
         <div>
           <dt>{t('Fixed venue & tech costs', 'Fixe Miete & Technik')}</dt>
-          <dd>{money(logistics.totalVenueFixedCents)}</dd>
-          <small>{t('Rent + billable hours', 'Miete + abrechenbare Stunden')}</small>
+          <dd>
+            {money(logistics.totalVenueFixedCents)}
+            <small>{t('Rent + billable hours', 'Miete + abrechenbare Stunden')}</small>
+          </dd>
         </div>
       </dl>
       <div className="production-plan-venue-grid">

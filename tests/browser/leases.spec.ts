@@ -18,7 +18,7 @@ test('a second session sees who is editing and cannot modify the plan', async ({
     venueName: 'Probesaal',
   });
   await expect(adminPage.getByRole('heading', { name: 'Bühnenbild 1' })).toBeVisible();
-  const adminWall = adminPage.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
+  const adminWall = adminPage.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
   await expect(adminWall).toBeEnabled();
   await expect(adminPage.locator('.save-status')).toHaveText('Gespeichert', { timeout: 10_000 });
 
@@ -28,7 +28,7 @@ test('a second session sees who is editing and cannot modify the plan', async ({
   await card.click();
   await expect(editorPage.getByRole('heading', { name: 'Bühnenbild 1' })).toBeVisible();
   await expect(editorPage.getByRole('button', { name: 'Bearbeitung anfordern', exact: true })).toBeVisible();
-  const editorWall = editorPage.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
+  const editorWall = editorPage.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
   await expect(editorWall).toBeDisabled();
 
   await adminPage.getByRole('button', { name: 'Zur Übersicht', exact: true }).click();
@@ -70,7 +70,7 @@ test('lease loss preserves the local scene and offers separate template recovery
     productionName: 'Entwurfsrettung',
     venueName: 'Probebühne',
   });
-  const wall = page.getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
+  const wall = page.getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
   await expect(wall).toBeEnabled();
   await page.route('**/scenes/*/layout', route => route.fulfill({ status: 423, contentType: 'application/json', body: JSON.stringify({ message: 'Bearbeitung abgelaufen' }) }));
   await placeWallAt(page);
@@ -120,7 +120,7 @@ test('two windows of the same login share a single writable scene', async ({ con
   await signInToPlans(page);
   await createProduction(page, { productionName: 'Fensterprobe', venueName: 'Saal' });
   const wallIn = (window: Page) => window.getByRole('toolbar', { name: 'Werkzeuge' })
-    .getByRole('button', { name: 'Wandelement · Glattwand einsetzen', exact: true });
+    .getByRole('button', { name: 'Wände · Wandelement · Glattwand einsetzen', exact: true });
   await expect(wallIn(page)).toBeEnabled();
   const url = page.url();
   const second = await context.newPage();

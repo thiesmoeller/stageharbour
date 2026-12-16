@@ -129,8 +129,7 @@ export function Venues({ me, onDirty, venueId, workbench = false }: { me: Me; on
     {busy && <p role="status">{t("Loading venues…", "Spielstätten werden geladen …")}</p>}
     {!busy && !error && !venues.length && <p className="muted">{t("No venues yet. A venue is independent of any production or stage layout.", "Noch keine Spielstätten vorhanden. Eine Spielstätte ist unabhängig von einer Produktion oder einem Bühnenbild.")}</p>}
     <div className="venue-cards">{venues.map(item => <div className="venue-card-wrap" key={item.id}>
-      <button className="venue-card quiet" disabled={busy} onClick={() => navigate(item.id)}
-        aria-label={`${item.name} · ${readOnly ? t("View venue", "Spielstätte ansehen") : t("Edit venue", "Spielstätte gestalten")}`}>
+      <button className="venue-card quiet" disabled={busy} onClick={() => navigate(item.id)}>
         <span className="venue-card-art" aria-hidden="true">
           <PlanPreview
             preview={item.preview ?? { width: item.width, depth: item.depth, walls: [], platforms: [] }}

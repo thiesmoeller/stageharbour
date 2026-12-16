@@ -321,7 +321,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
       <div className="schedule-header-actions">
         {canEdit && <label className="schedule-import-label">
           {t('Import termin_planer JSON', 'termin_planer JSON importieren')}
-          <input type="file" accept=".json,application/json" disabled={busy} onChange={event => void handleImportJson(event)} />
+          <input className="sr-only" type="file" accept=".json,application/json" disabled={busy} onChange={event => void handleImportJson(event)} />
         </label>}
         <button type="button" disabled={version === undefined} onClick={handleExportIcs}>{t('Export .ics calendar', '.ics Kalender exportieren')}</button>
       </div>
@@ -409,7 +409,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
                 return <span
                   key={evt.id}
                   className={`schedule-event-pill type-${evt.eventType}`}
-                  style={evt.eventType === 'nicht_da' && member ? { background: member.color } : undefined}
+                  style={evt.eventType === 'nicht_da' && member ? { borderInlineStartColor: member.color } : undefined}
                   title={evt.title}
                 >
                   {evt.title}
@@ -425,7 +425,7 @@ export default function SchedulePage({ workspaceId, canEdit = true }: {
           <span><i className="schedule-swatch type-auffuehrung_plan" style={{ background: '#f3e0b6', border: '1px dashed #d19b39' }} />{t('Option show', 'Aufführung Plan')}</span>
           <span><i className="schedule-swatch type-probentermin" style={{ background: '#d4e5f4', border: '1px solid #9cc0df' }} />{t('Rehearsal', 'Probentermin')}</span>
           <span><i className="schedule-swatch type-aufbautermin" style={{ background: '#fef3dc', border: '1px solid #e7c27b' }} />{t('Build / Load-in', 'Aufbautermin')}</span>
-          <span><i className="schedule-swatch" style={{ background: '#c96a5b' }} />{t('Unavailable (Nicht da)', 'Nicht da')}</span>
+          <span><i className="schedule-swatch type-nicht_da" />{t('Unavailable (Nicht da)', 'Nicht da')}</span>
           <span><i className="schedule-swatch" style={{ background: '#e4f1fb' }} />{t('Holiday', 'Ferien / Feiertag')}</span>
         </div>
       </div>

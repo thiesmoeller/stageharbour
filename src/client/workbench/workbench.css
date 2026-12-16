@@ -136,16 +136,19 @@
   :is(.scene-editor[data-v3], .venue-editor[data-spatial]) { padding-inline-start: 0; }
   :is(.scene-editor[data-v3], .venue-editor[data-spatial]) > :is(.editor-heading, .workspace-statusbar, .editor-local-menubar) { margin-inline-start: 0; }
   :is(.scene-editor[data-v3], .venue-editor[data-spatial]) > .tool-rail { inline-size: 100%; max-block-size: none; }
-  .scene-editor[data-v3] .workbench-task > span { display: none; }
   .scene-editor[data-v3] .scene-title { flex-basis: 100px; }
-  .scene-editor[data-v3] .scene-context { display: none; }
 }
 
+.plans:has(> .production-navigation) > a, .crew-destinations a {
+  color: var(--ui-accent);
+  text-underline-offset: .15em;
+}
 .production-navigation {
+  font-size: .875rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-block: 8px 14px;
+  gap: 4px;
+  margin-block: 6px 10px;
   border-block-end: 1px solid var(--ui-line);
 }
 .production-navigation a {
@@ -374,20 +377,37 @@
   margin-block: 4px;
 }
 .crew-object-details dd { margin: 0; overflow-wrap: anywhere; }
-.crew-status { justify-content: space-between; margin-block-start: 8px; border-block-start: 1px solid var(--ui-line); }
+.crew-dimensions, .crew-workspace .crew-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  font-size: .875rem;
+  color: var(--ui-muted);
+}
+.crew-dimensions { font-variant-numeric: tabular-nums; }
+.crew-status { margin-block-start: 8px; border-block-start: 1px solid var(--ui-line); }
+.crew-status a { color: var(--ui-accent); text-underline-offset: .15em; }
 @container crew (inline-size < 22rem) {
-  .crew-tasks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .crew-workspace h3 { scroll-margin-block-start: 108px; }
 }
-@media (max-width: 760px) and (pointer: coarse) {
-  .scene-editor[data-v3] .dock-grid > .editor-dock {
+@media (max-width: 760px) {
+  :is(.scene-editor[data-v3], .venue-editor[data-spatial]) .dock-grid > .editor-dock {
     inset-block: auto 0;
     inset-inline: 0 var(--workbench-rail);
     inline-size: auto;
-    block-size: min(60%, 28rem);
+    block-size: min(45%, 22rem);
     border-block-start: 1px solid var(--ui-line);
   }
-  .scene-editor[data-v3] .dock-pane button { min-block-size: 44px; }
+  .editor .dock-grid .dock-heading button,
+  .editor .dock-grid .plan-zoom button { min-inline-size: 44px; min-block-size: 44px; font-size: .75rem; }
+  .editor .dock-grid .plan-viewbar { justify-content: flex-end; }
+  .editor .dock-grid .plan-viewbar h3 { display: none; }
+}
+@media (max-width: 760px) and (pointer: coarse) {
+  :is(.scene-editor[data-v3], .venue-editor[data-spatial]) .dock-pane button { min-block-size: 44px; }
 }
 
 /* The authoring adapters share presentation options and retain their own tool and document state. */
@@ -587,6 +607,82 @@ dialog.command-palette {
   font-size: .8rem;
 }
 
+@media (max-width: 900px) {
+  .app:has(.editor) > .masthead .brand { font-size: 0; gap: 0; flex-shrink: 0; }
+  .scene-editor[data-v3] .workbench-task > span,
+  .scene-editor[data-v3] .scene-context { display: none; }
+}
+
+@media (min-width: 761px) and (max-width: 900px) {
+  .scene-editor[data-v3] > .compact-editor-heading { gap: 2px; }
+}
+
 @media (max-width: 760px) {
-  .app:not(:has(.editor)) > .masthead { flex-wrap: wrap; }
+  .app > .masthead { flex-wrap: wrap; }
+  .masthead #editor-menu-slot { order: 1; flex-basis: 100%; }
+  .masthead .editor-menubar { justify-content: space-between; flex-wrap: wrap; }
+  .masthead .editor-menu { position: static; min-width: max-content; }
+  /* Anchor the menu to the bottom of the wrapping header. */
+  .masthead .editor-menubar .editor-menu-panel { position: absolute; top: 100%; }
+  .scene-editor[data-v3] > .workspace-statusbar {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 0;
+  }
+  .scene-editor[data-v3] > .workspace-statusbar button { margin-inline-start: 0; }
+  .scene-editor[data-v3] > .workspace-statusbar .lease-status { white-space: normal; }
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1100px) and (max-height: 500px) {
+  .plans .production-navigation, .plans .pm-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scroll-padding-inline: .5rem;
+  }
+  .plans :is(.production-navigation, .pm-nav) a {
+    flex: none;
+    min-block-size: 44px;
+    white-space: nowrap;
+  }
+  .plans :is(.production-navigation, .pm-nav) a:focus-visible { outline-offset: -3px; }
+}
+
+.crew-view-actions { gap: 4px; justify-content: space-between; }
+.crew-view-actions > div { display: flex; gap: 4px; }
+.crew-view-actions button { display: inline-flex; align-items: center; justify-content: center; padding-inline: .5rem; }
+.crew-plan svg { user-select: none; }
+@container crew (inline-size < 30rem) {
+  .crew-adaptation label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .crew-adaptation select { margin-block: 0 4px; }
+  .crew-tasks { grid-template-columns: repeat(4, auto); }
+  .crew-tasks button, .crew-view-actions button { font-size: .85rem; padding-inline: 4px; }
+  .crew-view-actions > div { flex: 1 0 auto; }
+  .crew-view-actions button { flex: 1 0 auto; }
+}
+@container crew (inline-size < 20rem) {
+  .crew-tasks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-height: 500px) and (min-width: 680px) {
+  .app:has(.crew-page) > footer { display: none; }
+  .workspace[data-workbench="v3"] > .crew-page { padding-block: 0; }
+  .crew-page > .crew-destinations { float: right; }
+  .crew-page > h2 { margin: 0; font-size: 1rem; min-block-size: 44px; display: flex; align-items: center; }
+  .crew-workspace { clear: both; }
+  .crew-workspace:has([data-task="plan"]) {
+    display: grid;
+    grid-template-columns: 35% minmax(0, 1fr);
+    gap: 0 .75rem;
+    align-items: start;
+  }
+  .crew-workspace:has([data-task="plan"]) .crew-tasks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    position: static;
+  }
+  .crew-workspace:has([data-task="plan"]) > div[id] {
+    grid-column: 2;
+    grid-row: 1 / 4;
+  }
+  .crew-view-actions button { font-size: .85rem; }
+  .crew-plan svg { block-size: max(12rem, 100dvh - 156px); }
 }
