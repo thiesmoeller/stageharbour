@@ -1,0 +1,577 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { hashPassword } from 'better-auth/crypto';
+import { createApp } from '../../src/server/app.js';
+import {
+  account,
+  apiToken,
+  membership,
+  production,
+  user,
+  venue,
+  venueVersion,
+} from '../../src/server/db/schema.js';
+import { bootstrapAdministrator } from '../../src/server/identity/bootstrap.js';
+import { hashApiToken } from '../../src/server/mcp/tokens.js';
+import { venueGeometrySchema } from '../../src/shared/layout.js';
+import { testAdministrator, testDatabase } from '../helpers/database.js';
+
+let fixture: Awaited<ReturnType<typeof testDatabase>>;
+let app: Awaited<ReturnType<typeof createApp>>;
+let base: string;
+let adminHeaders: { cookie: string; origin: string };
+let seededProductionId: string;
+let seededVenueId: string;
+
+async function loginAs(email: string, password: string) {
+  const login = await app.inject({
+    method: 'POST',
+    url: '/api/auth/sign-in/email',
+    payload: { email, password },
+  });
+  assert.equal(login.statusCode, 200, login.body);
+  return {
+    cookie: login.cookies.map(c => `${c.name}=${c.value}`).join('; '),
+    origin: fixture.config.APP_ORIGIN,
+  };
+}
+
+async function createUserWithRole(email: string, name: string, role: 'administrator' | 'editor' | 'viewer') {
+  const id = randomUUID();
+  const password = 'Test-Password-12345!';
+  const passwordHash = await hashPassword(password);
+  await fixture.db.insert(user).values({ id, email, name, emailVerified: true });
+  await fixture.db.insert(account).values({
+    id: randomUUID(),
+    accountId: id,
+    providerId: 'credential',
+    userId: id,
+    password: passwordHash,
+  });
+  await fixture.db.insert(membership).values({
+    workspaceId: fixture.config.WORKSPACE_ID,
+    userId: id,
+    role,
+  });
+  return { id, email, password, headers: await loginAs(email, password) };
+}
+
+async function mcpRpc(token: string, method: string, params: Record<string, unknown> = {}, id = 1) {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+    },
+    payload: { jsonrpc: '2.0', id, method, params },
+  });
+  return res;
+}
+
+async function callTool(token: string, name: string, args: Record<string, unknown> = {}) {
+  const res = await mcpRpc(token, 'tools/call', { name, arguments: args });
+  assert.equal(res.statusCode, 200, res.body);
+  const body = res.json();
+  assert.equal(body.error, undefined, JSON.stringify(body));
+  const result = body.result as { isError?: boolean; content: Array<{ type: string; text: string }> };
+  return {
+    isError: Boolean(result.isError),
+    text: result.content[0]?.text ?? '',
+    json: () => JSON.parse(result.content[0]!.text),
+  };
+}
+
+before(async () => {
+  fixture = await testDatabase();
+  await bootstrapAdministrator(fixture.db, fixture.config, testAdministrator);
+  app = await createApp(fixture.db, fixture.config);
+  base = `/api/workspaces/${fixture.config.WORKSPACE_ID}`;
+  adminHeaders = await loginAs(testAdministrator.email, testAdministrator.password);
+
+  // Seed one production and one venue with a geometry version
+  seededProductionId = randomUUID();
+  seededVenueId = randomUUID();
+  await fixture.db.insert(production).values({
+    id: seededProductionId,
+    workspaceId: fixture.config.WORKSPACE_ID,
+    name: 'Der zerbrochne Krug',
+  });
+  await fixture.db.insert(venue).values({
+    id: seededVenueId,
+    workspaceId: fixture.config.WORKSPACE_ID,
+    name: 'Kulturhaus Eppendorf',
+  });
+  await fixture.db.insert(venueVersion).values({
+    id: randomUUID(),
+    workspaceId: fixture.config.WORKSPACE_ID,
+    venueId: seededVenueId,
+    geometry: venueGeometrySchema.parse({
+      schemaVersion: 1,
+      width: 8,
+      depth: 6,
+      ceilingHeight: 4.5,
+    }),
+  });
+
+  // Seed a team schedule member with a nicht_da block on 2026-11-20
+  const saveSchedule = await app.inject({
+    method: 'PUT',
+    url: `${base}/schedule`,
+    headers: adminHeaders,
+    payload: {
+      version: 0,
+      members: [
+        { id: 'm-lisa', name: 'Lisa', color: '#2563eb', role: 'Technik' },
+        { id: 'm-tom', name: 'Tom', color: '#16a34a', role: 'Regie' },
+      ],
+      events: [{
+        id: 'ev-lisa-off',
+        eventType: 'nicht_da',
+        title: 'Fortbildung',
+        allDay: true,
+        start: '2026-11-20',
+        end: '2026-11-21',
+        personId: 'm-lisa',
+      }],
+      holidayCalendars: [],
+    },
+  });
+  assert.equal(saveSchedule.statusCode, 200, saveSchedule.body);
+});
+
+after(async () => {
+  await app?.close();
+  await fixture?.dispose();
+});
+
+test('Personal Access Token lifecycle and 401 enforcement on /mcp', async () => {
+  // Missing auth -> 401
+  const unauth = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+    payload: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+  });
+  assert.equal(unauth.statusCode, 401);
+  assert.match(String(unauth.headers['www-authenticate'] ?? ''), /^Bearer /);
+  assert.equal(unauth.headers['cache-control'], 'no-store');
+
+  // Create PAT
+  const createRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: adminHeaders,
+    payload: { label: 'Cursor Dev', scope: 'write', expiresInDays: 30 },
+  });
+  assert.equal(createRes.statusCode, 201, createRes.body);
+  const created = createRes.json();
+  assert.ok(created.token.startsWith('sh_pat_'));
+  assert.equal(created.mcpUrl, `${fixture.config.APP_ORIGIN}/mcp`);
+
+  // List PATs does not leak raw token
+  const listRes = await app.inject({ url: `${base}/api-tokens`, headers: adminHeaders });
+  assert.equal(listRes.statusCode, 200);
+  const listed = listRes.json();
+  assert.equal(listed.tokens.length, 1);
+  assert.equal(listed.tokens[0].id, created.id);
+  assert.equal(listed.tokens[0].token, undefined);
+
+  // Revoke PAT -> immediately rejected on /mcp
+  const delRes = await app.inject({
+    method: 'DELETE',
+    url: `${base}/api-tokens/${created.id}`,
+    headers: adminHeaders,
+  });
+  assert.equal(delRes.statusCode, 200);
+
+  const afterRevoke = await mcpRpc(created.token, 'initialize', {
+    protocolVersion: '2025-03-26',
+    capabilities: {},
+    clientInfo: { name: 'test', version: '1.0' },
+  });
+  assert.equal(afterRevoke.statusCode, 401);
+
+  // Expired token -> 401
+  const expiredRaw = `sh_pat_${randomUUID().replace(/-/g, '')}${randomUUID().replace(/-/g, '')}`;
+  const meRes = await app.inject({ url: '/api/me', headers: adminHeaders });
+  const adminUserId = meRes.json().user.id;
+  await fixture.db.insert(apiToken).values({
+    id: randomUUID(),
+    workspaceId: fixture.config.WORKSPACE_ID,
+    userId: adminUserId,
+    label: 'Expired token',
+    tokenPrefix: expiredRaw.slice(0, 14),
+    tokenHash: hashApiToken(expiredRaw),
+    scope: 'write',
+    expiresAt: new Date(Date.now() - 60_000),
+  });
+  const expiredRes = await mcpRpc(expiredRaw, 'tools/list');
+  assert.equal(expiredRes.statusCode, 401);
+});
+
+test('End-to-end /mcp venue-email workflow creates booking, performance, schedule projection, conversation, task & audit log', async () => {
+  const createRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: adminHeaders,
+    payload: { label: 'Venue Email Agent', scope: 'write' },
+  });
+  assert.equal(createRes.statusCode, 201);
+  const token: string = createRes.json().token;
+
+  // 1. Initialize & list tools
+  const initRes = await mcpRpc(token, 'initialize', {
+    protocolVersion: '2025-03-26',
+    capabilities: {},
+    clientInfo: { name: 'stageharbour-test', version: '1.0' },
+  });
+  assert.equal(initRes.statusCode, 200, initRes.body);
+  const initJson = initRes.json();
+  assert.equal(initJson.result.serverInfo.name, 'stageharbour');
+  assert.match(initJson.result.instructions, /Canonical Venue-Email Workflow/);
+
+  const listToolsRes = await mcpRpc(token, 'tools/list');
+  assert.equal(listToolsRes.statusCode, 200);
+  const toolNames: string[] = listToolsRes.json().result.tools.map((t: { name: string }) => t.name);
+  for (const expected of [
+    'get_workspace_overview', 'check_availability', 'list_schedule', 'add_schedule_event',
+    'upsert_booking', 'add_performance', 'log_conversation', 'upsert_contact', 'create_task',
+    'get_inventory_summary',
+  ]) {
+    assert.ok(toolNames.includes(expected), `Missing tool ${expected}`);
+  }
+
+  // 2. Discover workspace context
+  const overview = await callTool(token, 'get_workspace_overview');
+  assert.equal(overview.isError, false, overview.text);
+  const ovData = overview.json();
+  assert.equal(ovData.productions.length, 1);
+  assert.equal(ovData.venues.length, 1);
+  assert.equal(ovData.teamMembers.length, 2);
+
+  // 3. Check candidate dates from venue email
+  const avail = await callTool(token, 'check_availability', {
+    dates: ['2026-11-20', '2026-11-21'],
+  });
+  assert.equal(avail.isError, false, avail.text);
+  assert.deepEqual(avail.json().conflictFreeDates, ['2026-11-21']);
+  assert.equal(avail.json().checkedDates[0].unavailableMembers[0].name, 'Lisa');
+
+  // 4. Create venue contact, confirmed booking, performance, email conversation, and follow-up task
+  const contactRes = await callTool(token, 'upsert_contact', {
+    venueId: seededVenueId,
+    venueName: 'Kulturhaus Eppendorf',
+    name: 'Frau Meier',
+    role: 'Programmleitung',
+    details: 'meier@kulturhaus.example · 040-123456',
+  });
+  assert.equal(contactRes.isError, false, contactRes.text);
+  const contactId = contactRes.json().contact.id;
+
+  const bookingRes = await callTool(token, 'upsert_booking', {
+    productionId: seededProductionId,
+    title: 'Gastspiel Eppendorf',
+    venueId: seededVenueId,
+    venueName: 'Kulturhaus Eppendorf',
+    status: 'confirmed',
+    loadIn: '15:00 Uhr über Hofeinfahrt',
+    parking: '2 Sprinter-Plätze im Hof',
+  });
+  assert.equal(bookingRes.isError, false, bookingRes.text);
+  const bookingId = bookingRes.json().booking.id;
+
+  const perfRes = await callTool(token, 'add_performance', {
+    bookingId,
+    title: 'Abendvorstellung Eppendorf',
+    allDay: false,
+    start: '2026-11-21T19:30:00',
+    end: '2026-11-21T22:00:00',
+    crewCall: '15:00',
+  });
+  assert.equal(perfRes.isError, false, perfRes.text);
+
+  const convRes = await callTool(token, 'log_conversation', {
+    bookingId,
+    contactId,
+    date: '2026-11-01',
+    channel: 'email',
+    participants: 'Frau Meier <meier@kulturhaus.example>',
+    summary: 'Termin 21.11. bestätigt, Aufbau ab 15 Uhr.',
+    decision: 'Fest gebucht',
+  });
+  assert.equal(convRes.isError, false, convRes.text);
+
+  const taskRes = await callTool(token, 'create_task', {
+    productionId: seededProductionId,
+    bookingId,
+    title: 'Starkstromanschluss 16A klären',
+    department: 'technical',
+    due: '2026-11-10',
+    purpose: 'venueQuestion',
+  });
+  assert.equal(taskRes.isError, false, taskRes.text);
+
+  // 5. Verify performance projected into combined schedule as `auffuehrung`
+  const sched = await callTool(token, 'list_schedule', { from: '2026-11-21', to: '2026-11-21' });
+  assert.equal(sched.isError, false, sched.text);
+  const showEvent = sched.json().events.find((e: { title: string }) => e.title === 'Abendvorstellung Eppendorf');
+  assert.ok(showEvent, 'Expected projected performance in list_schedule');
+  assert.equal(showEvent.eventType, 'auffuehrung');
+
+  // 6. Verify manual schedule add / update / delete
+  const added = await callTool(token, 'add_schedule_event', {
+    eventType: 'probentermin',
+    title: 'Durchlaufprobe',
+    allDay: false,
+    start: '2026-11-18T18:00:00',
+    end: '2026-11-18T21:00:00',
+    location: 'Probebühne',
+  });
+  assert.equal(added.isError, false, added.text);
+  const evId = added.json().event.id;
+
+  const updated = await callTool(token, 'update_schedule_event', {
+    eventId: evId,
+    title: 'Generalprobe',
+  });
+  assert.equal(updated.isError, false, updated.text);
+  assert.equal(updated.json().event.title, 'Generalprobe');
+
+  const deleted = await callTool(token, 'delete_schedule_event', { eventId: evId });
+  assert.equal(deleted.isError, false, deleted.text);
+  assert.equal(deleted.json().deleted, true);
+
+  // 7. Verify inventory summary & audit log recorded MCP writes
+  const inv = await callTool(token, 'get_inventory_summary');
+  assert.equal(inv.isError, false, inv.text);
+  assert.equal(typeof inv.json().ballast.slabs, 'number');
+
+  const auditRes = await app.inject({ url: `${base}/audit`, headers: adminHeaders });
+  assert.equal(auditRes.statusCode, 200);
+  const actions: string[] = auditRes.json().map((row: { action: string }) => row.action);
+  assert.ok(actions.includes('MCP upsert_booking'));
+  assert.ok(actions.includes('MCP add_performance'));
+  assert.ok(actions.includes('MCP log_conversation'));
+});
+
+test('MCP enforces read-only token scope, viewer role intersection, and coordination privacy', async () => {
+  // Read-only token created by administrator cannot write
+  const roRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: adminHeaders,
+    payload: { label: 'ReadOnly Admin', scope: 'read' },
+  });
+  assert.equal(roRes.statusCode, 201);
+  const roToken: string = roRes.json().token;
+
+  const roWrite = await callTool(roToken, 'add_schedule_event', {
+    eventType: 'probentermin',
+    title: 'Blocked',
+    allDay: true,
+    start: '2026-12-01',
+    end: '2026-12-02',
+  });
+  assert.equal(roWrite.isError, true);
+  assert.match(roWrite.text, /read-only/i);
+
+  // Viewer user with write-scoped token is still blocked from writing
+  const viewerUser = await createUserWithRole('viewer-mcp@example.com', 'Viewer', 'viewer');
+  const viewerTokenRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: viewerUser.headers,
+    payload: { label: 'Viewer Write Request', scope: 'write' },
+  });
+  assert.equal(viewerTokenRes.statusCode, 201);
+  const viewerToken: string = viewerTokenRes.json().token;
+
+  const viewerWrite = await callTool(viewerToken, 'upsert_booking', {
+    productionId: seededProductionId,
+    title: 'Should Fail',
+    venueName: 'Somewhere',
+  });
+  assert.equal(viewerWrite.isError, true);
+  assert.match(viewerWrite.text, /viewer/i);
+
+  // Editor without coordination grant cannot create/see private contacts or log conversations
+  const editorUser = await createUserWithRole('editor-mcp@example.com', 'Editor', 'editor');
+  const editorTokenRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: editorUser.headers,
+    payload: { label: 'Editor Token', scope: 'write' },
+  });
+  assert.equal(editorTokenRes.statusCode, 201);
+  const editorToken: string = editorTokenRes.json().token;
+
+  const editorContact = await callTool(editorToken, 'upsert_contact', {
+    venueName: 'Kulturhaus Eppendorf',
+    name: 'Blocked Contact',
+  });
+  assert.equal(editorContact.isError, true);
+  assert.match(editorContact.text, /coordination/i);
+
+  const editorVenue = await callTool(editorToken, 'get_venue_details', { venueId: seededVenueId });
+  assert.equal(editorVenue.isError, false, editorVenue.text);
+  assert.equal(editorVenue.json().contacts.length, 0);
+});
+
+test('Production HTTP hardening allows Bearer /mcp without Origin while preserving CSRF protection on /api', async () => {
+  const prodApp = await createApp(fixture.db, { ...fixture.config, NODE_ENV: 'production' });
+  try {
+    const createRes = await app.inject({
+      method: 'POST',
+      url: `${base}/api-tokens`,
+      headers: adminHeaders,
+      payload: { label: 'Prod Check', scope: 'read' },
+    });
+    const token: string = createRes.json().token;
+
+    // Non-browser MCP POST without Origin header succeeds in production mode
+    const mcpOk = await prodApp.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+      },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+    });
+    assert.equal(mcpOk.statusCode, 200, mcpOk.body);
+
+    // Cookie-authenticated POST to /api without Origin is still blocked with 403
+    const csrfBlocked = await prodApp.inject({
+      method: 'POST',
+      url: `${base}/api-tokens`,
+      headers: { cookie: adminHeaders.cookie },
+      payload: { label: 'CSRF', scope: 'read' },
+    });
+    assert.equal(csrfBlocked.statusCode, 403);
+  } finally {
+    await prodApp.close();
+  }
+});
+
+test('MCP part authoring workflow validates, creates, and revises a parametric part ("Bild mit Rahmen")', async () => {
+  const createRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: adminHeaders,
+    payload: { label: 'Part Designer Agent', scope: 'write' },
+  });
+  assert.equal(createRes.statusCode, 201);
+  const token: string = createRes.json().token;
+
+  // 1. Inspect schema, materials, and starter parts
+  const schemaRes = await callTool(token, 'get_part_schema');
+  assert.equal(schemaRes.isError, false, schemaRes.text);
+  assert.equal(schemaRes.json().conventions.units, 'millimetres (mm)');
+
+  const matsRes = await callTool(token, 'list_materials');
+  assert.equal(matsRes.isError, false, matsRes.text);
+  const materials: Array<{ key: string; kind: string }> = matsRes.json().materials;
+  const sheetMat = materials.find(m => m.kind === 'sheet');
+  const beamMat = materials.find(m => m.kind === 'profile');
+  assert.ok(sheetMat && beamMat, 'Expected starter sheet and profile materials');
+
+  const partsList = await callTool(token, 'list_parts');
+  assert.equal(partsList.isError, false, partsList.text);
+  assert.ok(partsList.json().parts.length > 0, 'Expected starter parts in workspace');
+
+  // 2. Dry-run invalid material key -> returns valid:false with structured issues
+  const invalidDraft = {
+    name: 'Bild mit Rahmen',
+    category: 'requisite',
+    parameters: [
+      { key: 'B', label: 'Breite', type: 'length', scope: 'placement', default: 800, range: { min: 300, max: 2000 } },
+      { key: 'H', label: 'Höhe', type: 'length', scope: 'placement', default: 600, range: { min: 300, max: 1600 } },
+    ],
+    bodies: [
+      {
+        kind: 'sheet',
+        key: 'bild',
+        material: 'does-not-exist',
+        plane: 'xy',
+        at: [0, 0, 0],
+        outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' },
+      },
+    ],
+    traits: { stock: 'none' },
+  };
+  const badCheck = await callTool(token, 'validate_part', { definition: invalidDraft });
+  assert.equal(badCheck.isError, false, badCheck.text);
+  assert.equal(badCheck.json().valid, false);
+  assert.ok(badCheck.json().issues.length > 0);
+
+  // 3. Dry-run valid parametric "Bild mit Rahmen" -> returns bounds, weight, cutList
+  const validDraft = {
+    ...invalidDraft,
+    bodies: [
+      {
+        kind: 'sheet',
+        key: 'bild',
+        material: sheetMat.key,
+        plane: 'xy',
+        at: [0, 0, 0],
+        outline: { shape: 'rect', x: '-B / 2', y: 0, width: 'B', height: 'H' },
+      },
+      {
+        kind: 'beam',
+        key: 'rahmen_unten',
+        material: beamMat.key,
+        from: ['-B / 2', 20, 20],
+        to: ['B / 2', 20, 20],
+      },
+      {
+        kind: 'beam',
+        key: 'rahmen_oben',
+        material: beamMat.key,
+        from: ['-B / 2', 'H - 20', 20],
+        to: ['B / 2', 'H - 20', 20],
+      },
+    ],
+  };
+  const goodCheck = await callTool(token, 'validate_part', { definition: validDraft });
+  assert.equal(goodCheck.isError, false, goodCheck.text);
+  assert.equal(goodCheck.json().valid, true, goodCheck.text);
+  assert.equal(goodCheck.json().summary.solidCount, 3);
+  assert.ok(goodCheck.json().summary.weightKg > 0);
+
+  // 4. Create part (revision 1) and verify it appears in REST /parts
+  const created = await callTool(token, 'create_part', { definition: validDraft });
+  assert.equal(created.isError, false, created.text);
+  const part = created.json().part;
+  assert.equal(part.name, 'Bild mit Rahmen');
+  assert.equal(part.latestRevision, 1);
+
+  const restParts = await app.inject({ url: `${base}/parts`, headers: adminHeaders });
+  assert.equal(restParts.statusCode, 200);
+  assert.ok(restParts.json().some((p: { id: string }) => p.id === part.id));
+
+  // 5. Push revision 2 via save_part_revision
+  const revised = await callTool(token, 'save_part_revision', {
+    partId: part.id,
+    baseRevision: 1,
+    definition: { ...part.definition, name: 'Bild mit Goldrahmen' },
+  });
+  assert.equal(revised.isError, false, revised.text);
+  assert.equal(revised.json().part.latestRevision, 2);
+  assert.equal(revised.json().part.name, 'Bild mit Goldrahmen');
+
+  // 6. Read-only token cannot create parts
+  const roRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: adminHeaders,
+    payload: { label: 'ReadOnly Parts', scope: 'read' },
+  });
+  const roCreate = await callTool(roRes.json().token, 'create_part', { definition: validDraft });
+  assert.equal(roCreate.isError, true);
+  assert.match(roCreate.text, /read-only/i);
+});
+

@@ -450,3 +450,23 @@ export const managementLink = pgTable('management_link', {
   foreignKey({ name: 'management_target', columns: [t.workspaceId, t.targetId], foreignColumns: [managementRecord.workspaceId, managementRecord.id] }),
   index('management_target_idx').on(t.workspaceId, t.targetId),
 ]);
+
+/** Revocable personal access tokens for MCP / external API access (only SHA-256 hash is stored). */
+export const apiToken = pgTable('api_token', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  label: text('label').notNull(),
+  tokenPrefix: text('token_prefix').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  scope: text('scope').notNull().$type<'read' | 'write'>().default('write'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('api_token_hash_idx').on(t.tokenHash),
+  index('api_token_workspace_user_idx').on(t.workspaceId, t.userId, t.revokedAt),
+  check('api_token_scope_valid', sql`${t.scope} in ('read', 'write')`),
+]);
+

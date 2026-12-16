@@ -33,6 +33,7 @@
     "@better-auth/passkey": "1.7.23",
     "@fastify/static": "10.1.8",
     "@fastify/swagger": "9.9.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
     "@simplewebauthn/browser": "13.3.0",

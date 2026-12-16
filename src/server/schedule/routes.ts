@@ -4,7 +4,6 @@ import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { assertManagementPeople } from '../../shared/managementRules.js';
 import { loadManagementRecords } from '../management/routes.js';
 import { errorSchema, workspaceParamsSchema } from '../../shared/contracts.js';
 import {
@@ -14,6 +13,7 @@ import type { Database } from '../db/connection.js';
 import { scheduleFeedToken, workspace, workspaceSchedule } from '../db/schema.js';
 import { AccessError, type createAccess } from '../identity/access.js';
 import type { ExternalCalendarSyncService } from './externalCalendarService.js';
+import { readWorkspaceSchedule, saveWorkspaceSchedule } from './service.js';
 
 const externalCalendarStatusSchema = z.object({
   featureEnabled: z.boolean(),
@@ -93,13 +93,7 @@ export function registerScheduleRoutes(
   }, async request => {
     const { workspaceId } = request.params;
     await access(request, workspaceId);
-    const [row] = await db.select({
-      version: workspaceSchedule.version,
-      members: workspaceSchedule.members,
-      events: workspaceSchedule.events,
-      holidayCalendars: workspaceSchedule.holidayCalendars,
-    }).from(workspaceSchedule).where(eq(workspaceSchedule.workspaceId, workspaceId));
-    return row ?? { version: 0, members: [], events: [], holidayCalendars: [] };
+    return readWorkspaceSchedule(db, workspaceId);
   });
 
   api.put('/api/workspaces/:workspaceId/schedule', {
@@ -113,59 +107,7 @@ export function registerScheduleRoutes(
     requireOrigin(request);
     const { workspaceId } = request.params;
     const actor = await access(request, workspaceId, ['administrator', 'editor']);
-    const { version, members, events, holidayCalendars } = request.body;
-
-    return db.transaction(async tx => {
-      // Serialize member removal with creation of management person links.
-      await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, workspaceId)).for('no key update');
-      assertManagementPeople(await loadManagementRecords(tx, workspaceId), new Set(members.map(member => member.id)));
-      const [existing] = await tx.select({ version: workspaceSchedule.version })
-        .from(workspaceSchedule)
-        .where(eq(workspaceSchedule.workspaceId, workspaceId));
-
-      if (!existing) {
-        if (version !== 0) {
-          throw new AccessError(409, 'Jemand hat den Kalender geändert. Bitte aktuellen Stand laden.');
-        }
-        await tx.insert(workspaceSchedule).values({
-          workspaceId,
-          version: 1,
-          members,
-          events,
-          holidayCalendars,
-          updatedBy: actor.user.id,
-        });
-        return { version: 1, members, events, holidayCalendars: holidayCalendars ?? [] };
-      }
-
-      if (existing.version !== version) {
-        throw new AccessError(409, 'Jemand hat den Kalender geändert. Bitte aktuellen Stand laden.');
-      }
-
-      const nextVersion = version + 1;
-      const updated = await tx.update(workspaceSchedule)
-        .set({
-          version: nextVersion,
-          members,
-          events,
-          holidayCalendars,
-          updatedBy: actor.user.id,
-          updatedAt: new Date(),
-        })
-        .where(and(
-          eq(workspaceSchedule.workspaceId, workspaceId),
-          eq(workspaceSchedule.version, version),
-        ))
-        .returning({ holidayCalendars: workspaceSchedule.holidayCalendars });
-
-      if (updated.length === 0) {
-        throw new AccessError(409, 'Jemand hat den Kalender geändert. Bitte aktuellen Stand laden.');
-      }
-      return { version: nextVersion, members, events, holidayCalendars: updated[0]!.holidayCalendars };
-    }).then(saved => {
-      externalCalendarSync?.scheduleSync(workspaceId);
-      return saved;
-    });
+    return saveWorkspaceSchedule(db, workspaceId, actor.user.id, request.body, externalCalendarSync);
   });
 
   api.get('/api/workspaces/:workspaceId/schedule/feeds', {
