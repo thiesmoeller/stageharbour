@@ -6,8 +6,24 @@ import { stairCorners } from './levels.js';
 import { overheadBoxCorners } from './overhead.js';
 import { trussCorners } from './truss.js';
 import { curtainEndTicks, curtainWavyPoints } from './curtains.js';
+import { resolveFrozen } from './frozenParts.js';
+import { planFigure, planSymbol, type PlanStrokeKind, type PlanSymbol } from './partDrawings.js';
 
 type Point = { x: number; y: number };
+
+const STROKE_STYLES: Record<PlanStrokeKind, { stroke: string; fill?: string }> = {
+  solid: { stroke: '#4b5d42', fill: '#c9d6c3' },
+  step: { stroke: '#4b5d42' },
+  opening: { stroke: '#4b5d42', fill: '#ffffff' },
+  leaf: { stroke: '#986122' },
+  swing: { stroke: '#986122' },
+};
+
+/** Plan symbols of the frozen objects, lowest first so stacked parts paint over their support. */
+export function snapshotPlanSymbols(snapshot: Pick<ConstructionSnapshot, 'layout' | 'venue' | 'library' | 'stock'>): PlanSymbol[] {
+  return resolveFrozen(snapshot).objects.map(planSymbol)
+    .sort((a, b) => a.elevation - b.elevation);
+}
 export type PlanFeature = { points: Point[]; closed: boolean; label?: string; fill?: string; stroke: string };
 
 /** The same enabled geometry drives PDF painting and automatic framing. */
@@ -16,10 +32,29 @@ export function planFeatures(snapshot: ConstructionSnapshot, partial: Partial<Ex
   const features: PlanFeature[] = [];
   const add = (points: Point[], stroke: string, label?: string, fill?: string, closed = true) =>
     features.push({ points, stroke, label: layers.labels ? label : undefined, fill, closed });
-  for (const source of [layers.venueContext ? snapshot.venue : undefined, layers.scenery ? snapshot.layout : undefined]) {
-    if (!source) continue;
-    for (const platform of source.platforms ?? []) add(platform.outline, '#5a6e52', `${platform.label}${layers.dimensions ? ` · ${platform.elevation} mm` : ''}`, '#e8efe3');
-    for (const stair of source.stairs ?? []) add(stairCorners(stair), '#718469', stair.label, '#f1f4ed');
+  if (layers.venueContext) {
+    for (const platform of snapshot.venue.platforms ?? []) add(platform.outline, '#5a6e52', `${platform.label}${layers.dimensions ? ` · ${platform.elevation} mm` : ''}`, '#e8efe3');
+    for (const stair of snapshot.venue.stairs ?? []) add(stairCorners(stair), '#718469', stair.label, '#f1f4ed');
+  }
+  if (layers.scenery) {
+    const drawn = resolveFrozen(snapshot).objects
+      .map(item => ({ symbol: planSymbol(item), figure: planFigure(item) }))
+      .sort((a, b) => a.symbol.elevation - b.symbol.elevation);
+    for (const { symbol, figure } of drawn) {
+      add(figure.fill, '#4b5d42', symbol.label, '#dfe7d8');
+      for (const opening of figure.openings) add(opening, '#4b5d42', undefined, '#ffffff');
+      for (const frame of figure.frames) add(frame, '#6d6456', undefined, '#e7e0d2');
+      for (const leaf of figure.leaves) {
+        if (leaf.slab.length >= 3) add(leaf.slab, '#6d6456', undefined, '#c8c4b8');
+        else add(leaf.points, '#986122', undefined, undefined, false);
+        if (leaf.arc.length > 1) add(leaf.arc, '#986122', undefined, undefined, false);
+      }
+      for (const stroke of symbol.strokes) {
+        if ((figure.leaves.length || figure.openings.length) && (stroke.kind === 'opening' || stroke.kind === 'leaf' || stroke.kind === 'swing')) continue;
+        const style = STROKE_STYLES[stroke.kind];
+        add(stroke.points, style.stroke, undefined, style.fill, stroke.closed);
+      }
+    }
   }
   if (layers.venueContext) {
     for (const wall of snapshot.venue.walls ?? []) add(wallCorners(resolveWall(wall, snapshot.venue.wallTypes ?? [])), '#625b50', wall.label, '#aaa397');

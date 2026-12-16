@@ -1,0 +1,36 @@
+{
+  "normal": {
+    "width": 1440,
+    "height": 900,
+    "drawablePx": 864931,
+    "share": 0.6673852361985195,
+    "chromePx": 95,
+    "panes": [
+      {
+        "width": 1090,
+        "height": 803
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  },
+  "focus": {
+    "width": 1440,
+    "height": 900,
+    "drawablePx": 1190391,
+    "share": 0.918511779408396,
+    "chromePx": 63,
+    "panes": [
+      {
+        "width": 1438,
+        "height": 835
+      }
+    ],
+    "rootScroll": {
+      "x": 0,
+      "y": 0
+    }
+  }
+}

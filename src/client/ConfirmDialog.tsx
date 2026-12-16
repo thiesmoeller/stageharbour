@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useLocale } from './i18n.js';
 import { useModalFocus } from './editor/useModalFocus.js';
 
 export type ConfirmOptions = {
@@ -85,12 +86,13 @@ export function ConfirmHost() {
 }
 
 function ConfirmDialogView({ job, onDone }: { job: ConfirmJob; onDone: (ok: boolean) => void }) {
+  const { t } = useLocale();
   const titleId = useId();
   const messageId = useId();
   const close = () => onDone(false);
   const dialog = useModalFocus<HTMLDivElement>(true, close);
-  const confirmLabel = job.confirmLabel ?? (job.danger ? 'Löschen' : 'Bestätigen');
-  const cancelLabel = job.cancelLabel ?? 'Abbrechen';
+  const confirmLabel = job.confirmLabel ?? (job.danger ? t('Delete', 'Löschen') : t('Confirm', 'Bestätigen'));
+  const cancelLabel = job.cancelLabel ?? t('Cancel', 'Abbrechen');
   return <div className="modal-backdrop" role="presentation" data-testid="confirm-backdrop"
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <div ref={dialog} className="modal confirm-dialog" role="dialog" aria-modal="true"
@@ -107,6 +109,7 @@ function ConfirmDialogView({ job, onDone }: { job: ConfirmJob; onDone: (ok: bool
 }
 
 function PromptDialog({ job, onDone }: { job: PromptJob; onDone: (value: string | null) => void }) {
+  const { t } = useLocale();
   const titleId = useId();
   const inputId = useId();
   const [value, setValue] = useState(job.defaultValue ?? '');
@@ -127,8 +130,8 @@ function PromptDialog({ job, onDone }: { job: PromptJob; onDone: (value: string 
       <input id={inputId} name="prompt" value={value} autoComplete="off"
         onChange={event => setValue(event.target.value)} />
       <div className="form-actions">
-        <button type="button" className="quiet" onClick={close}>{job.cancelLabel ?? 'Abbrechen'}</button>
-        <button type="submit" data-testid="confirm-accept">{job.confirmLabel ?? 'Sichern'}</button>
+        <button type="button" className="quiet" onClick={close}>{job.cancelLabel ?? t('Cancel', 'Abbrechen')}</button>
+        <button type="submit" data-testid="confirm-accept">{job.confirmLabel ?? t('Save', 'Sichern')}</button>
       </div>
     </form>
   </div>;

@@ -44,6 +44,25 @@ test('OIDC is optional together and rejects incomplete or secret-leaking configu
   });
 });
 
+test('production OIDC requires a clean HTTPS issuer and the planning app callback', () => {
+  const production = { ...env, ...oidc, NODE_ENV: 'production', APP_ORIGIN: 'https://planner.example' };
+  const secured = { ...production, OIDC_ISSUER: 'https://identity.example/pocket-id' };
+  const callback = 'https://planner.example/api/auth/callback/pocket-id';
+  assert.equal(oidcEnabled(readConfig(secured)), true);
+  assert.equal(readConfig({ ...secured, OIDC_REDIRECT_URI: callback }).OIDC_REDIRECT_URI, callback);
+  for (const issuer of [
+    production.OIDC_ISSUER, 'https://user:password@identity.example', 'https://identity.example/?a=b', 'https://identity.example/#oidc',
+  ]) {
+    assert.throws(() => readConfig({ ...secured, OIDC_ISSUER: issuer }), /OIDC_ISSUER/);
+  }
+  for (const redirect of [
+    'https://finance.example/api/auth/callback/pocket-id', 'http://planner.example/api/auth/callback/pocket-id',
+    'https://planner.example/another-path', `${callback}?next=/`, `${callback}#login`,
+  ]) {
+    assert.throws(() => readConfig({ ...secured, OIDC_REDIRECT_URI: redirect }), /OIDC_REDIRECT_URI/);
+  }
+});
+
 test('optional mail SMTP and Brevo API env blanks are accepted', () => {
   const configured = readConfig({
     ...env,

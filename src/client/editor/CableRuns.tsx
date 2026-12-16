@@ -1,3 +1,4 @@
+import { useLocale } from '../i18n.js';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { CablePurpose, CableRun } from '../../shared/infrastructure.js';
 import {
@@ -75,16 +76,18 @@ export function CableRunsPanel({ runs, selectedId, onChange, onSelect, onClose }
   selectedId?: string;
   onChange: (runs: CableRun[]) => void;
   onSelect?: (id: string | undefined) => void;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
+  const { t } = useLocale();
   function patch(id: string, value: CableRun) {
     onChange(runs.map(run => run.id === id ? value : run));
   }
   return <aside className="cable-runs-panel" aria-label="Tatsächliche Kabelwege">
-    <header className="section-heading"><h3>Kabelwege</h3><button type="button" className="quiet" onClick={onClose}>Schließen</button></header>
-    <p className="muted">Polylinie zeichnen (Klicks setzen Punkte, Enter oder Doppelklick beendet). Weg anklicken wählt · nochmal auf die Linie klicken fügt einen Zwischenpunkt ein · Eckpunkt + Entf entfernt · Entf ohne Punktwahl löscht den Weg.</p>
+    <header className="section-heading"><h3>Kabelwege</h3>{onClose && <button type="button" className="quiet" onClick={onClose}>Schließen</button>}</header>
+    <p className="muted">{!onClose ? t('Tap the selected line to add a point. Use Actions to delete.', 'Ausgewählte Linie antippen, um einen Punkt hinzuzufügen. Über „Aktionen“ löschen.')
+      : 'Polylinie zeichnen (Klicks setzen Punkte, Enter oder Doppelklick beendet). Weg anklicken wählt · nochmal auf die Linie klicken fügt einen Zwischenpunkt ein · Eckpunkt + Entf entfernt · Entf ohne Punktwahl löscht den Weg.'}</p>
     {!runs.length && <p>Noch keine Kabelwege. Mit „Kabel zeichnen“ Punkte im Grundriss setzen.</p>}
-    {runs.map((run, index) => <fieldset key={run.id} data-selected={selectedId === run.id || undefined}>
+    {runs.map((run, index) => !onClose && run.id !== selectedId ? null : <fieldset key={run.id} data-selected={selectedId === run.id || undefined}>
       <legend>
         <button type="button" className={selectedId === run.id ? '' : 'quiet'} onClick={() => onSelect?.(run.id)}>
           {index + 1}. {run.label}

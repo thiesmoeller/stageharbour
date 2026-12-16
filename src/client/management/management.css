@@ -1,0 +1,116 @@
+.pm {
+  container: management / inline-size;
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--ui-ink);
+  overflow-wrap: anywhere;
+  font-size: .92rem;
+  line-height: 1.45;
+}
+.pm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem .75rem;
+  min-width: 0;
+}
+.pm-bar > .nav-strip { flex: 1 1 32rem; min-width: 0; }
+.pm-nav, .pm-toolbar, .pm-actions, .pm-sync { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.pm-nav { padding: .28rem; background: #edf2f2; border-radius: .55rem; gap: .1rem; }
+.pm-nav a { color: #35514e; padding: .42rem .36rem; font-size: .84rem; border-radius: .35rem; text-decoration: none; font-weight: 550; }
+.pm-nav a:hover { background: white; }
+.pm-nav a[aria-current] { color: white; background: var(--ui-accent); }
+.pm-sync { margin-inline-start: auto; justify-content: flex-end; color: var(--ui-accent); font-size: .8rem; gap: .4rem; }
+.pm-sync button { padding: .22rem .55rem; font-size: .8rem; }
+.pm-panel, .pm-card, .pm-list { min-width: 0; display: grid; align-content: start; gap: .75rem; }
+.pm-panel, .pm-card {
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-line);
+  border-radius: .55rem;
+  padding: clamp(.75rem, 1.6vw, 1.2rem);
+}
+.pm-panel { box-shadow: 0 1px 2px rgb(20 45 40 / .04); }
+.pm-card { padding: .75rem; gap: .45rem; }
+.pm-panel > :is(h2,h3,h4,p), .pm-card > :is(h3,h4,p) { margin: 0; }
+.pm-grid, .pm-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .9rem; align-items: start; }
+.pm-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); align-items: end; }
+.pm :is(input,textarea,select,fieldset,form,section,article,div,label) { min-width: 0; max-width: 100%; }
+.pm :is(select,input:not([type=checkbox],[type=radio]),textarea) { box-sizing: border-box; padding: .5rem; border: 1px solid #bac8cb; border-radius: .3rem; font: inherit; background: white; color: var(--ui-ink); }
+.pm label:not(:has(input[type=checkbox], input[type=radio])) { display: grid; gap: .28rem; font-size: .855rem; font-weight: 550; }
+.pm input[type=checkbox], .pm input[type=radio] { width: auto; accent-color: var(--ui-accent); }
+.pm :is(input,textarea,select):disabled { background: #f0f3f5; color: #4a5963; }
+.pm textarea { resize: vertical; min-height: 4.5rem; }
+.pm fieldset { border: 1px solid var(--ui-line); border-radius: .4rem; margin: 0; padding: .6rem; }
+.pm legend, .pm summary { font-weight: 620; }
+.pm summary { cursor: pointer; }
+.pm details[open] > summary { margin-bottom: .65rem; }
+.pm button { min-height: 2rem; line-height: 1.25; white-space: normal; }
+.pm button[aria-pressed=true] { color: white; background: var(--ui-accent); }
+.pm a:not(.pm-nav a) { color: #1d645c; text-underline-offset: .15em; }
+.pm .pm-chip { display: inline-flex; align-items: center; justify-self: start; padding: .18rem .5rem; border-radius: .3rem; font-size: .8rem; font-weight: 600; background: #e4f2ee; color: #1d5750; }
+.pm .pm-chip[data-state="active"] { background: #e0eef7; color: #184e77; }
+.pm .pm-chip[data-state="waiting"] { background: #fff3da; color: #804110; }
+.pm .pm-chip[data-state="done"] { background: #e6f4ea; color: #1e5c34; }
+.pm .pm-chip[data-state="cancelled"] { background: #eef1f3; color: #4e5d66; }
+.pm .pm-warning { background: #fff3da; color: #804110; border-radius: .35rem; padding: .6rem .8rem; }
+.pm [role=alert].pm-warning { background: #fff0ef; color: #962e2a; position: sticky; top: .25rem; z-index: 3; }
+.pm-muted, .pm-empty { color: #596973; font-size: .87rem; }
+.pm-empty { padding-block: .8rem; }
+.pm-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: .55rem;
+}
+.pm-metrics button, .pm-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; text-align: start; color: var(--ui-ink); background: transparent; padding: .65rem; border: 0; box-shadow: none; }
+.pm-metrics button {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: .15rem;
+  padding: .7rem .85rem;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-line);
+  border-inline-start: 4px solid #7fb7ac;
+  border-radius: .55rem;
+  font-size: .82rem;
+  font-weight: 550;
+  color: #465862;
+  box-shadow: 0 1px 2px rgb(20 45 40 / .04);
+  transition: background-color .15s, border-color .15s;
+}
+.pm-metrics button strong { font-size: 1.6rem; line-height: 1.1; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
+.pm-metrics button[data-attention=true] {
+  border-inline-start-color: #d97706;
+  background: #fffaf0;
+  color: #6b3b09;
+}
+.pm-metrics button[data-attention=true] strong { color: #9a4a06; }
+.pm button.pm-row:hover { background: #edf5f4; color: var(--ui-ink); }
+.pm-metrics button:hover { background: #f2f8f7; border-color: #9ec5bc; }
+.pm-metrics button[data-attention=true]:hover { background: #fef3dc; border-color: #e3a75d; }
+.pm-row { border-bottom: 1px solid var(--ui-line); border-radius: 0; }
+.pm-row small { display: block; color: #536471; }
+.pm .pm-row time { flex: none; font-size: .83rem; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .pm-bar { gap: .35rem .5rem; }
+  .pm-sync { width: 100%; justify-content: space-between; margin-block: -.15rem; }
+  .pm-nav a, .pm button { min-height: 44px; display: inline-flex; align-items: center; }
+  .pm-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+  .pm-metrics button { align-items: flex-start; padding: .5rem .65rem; min-height: 44px; }
+  .pm-metrics button strong { font-size: 1.3rem; }
+  .pm-metrics button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .pm :is(select, input:not([type=checkbox],[type=radio])) { min-height: 44px; }
+  .pm-nav a { padding-inline: .55rem; }
+  .pm-row { flex-wrap: wrap; }
+}
+.pm label, .pm form, .pm-toolbar h3 { margin: 0; }
+.pm button.primary { margin: 0; width: auto; }

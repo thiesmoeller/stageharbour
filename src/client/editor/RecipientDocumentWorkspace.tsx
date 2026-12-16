@@ -1,3 +1,4 @@
+import { HistoryButtons } from './HistoryButtons.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { assetListSchema, type Asset } from '../../shared/assets.js';
 import {
@@ -10,10 +11,14 @@ import {
   newStudioFrame, newStudioPage, studioLayout, studioSpec, type PageLayoutId,
 } from '../../shared/documentStudio.js';
 import { EXPORT_LAYER_OPTIONS, resolveExportLayers } from '../../shared/exportLayers.js';
-import { sceneListSchema, sceneSchema, type Scene } from '../../shared/layout.js';
-import { inventorySchema, type Inventory } from '../../shared/inventory.js';
+import { sceneListSchema, sceneSchema, type Layout, type Scene } from '../../shared/layout.js';
+import type { LayoutPartIndex } from '../../shared/layoutObjects.js';
+import { inventoryOf, type StockInventory } from '../../shared/partLists.js';
+import { listStockCounts, listStockItems } from '../partsApi.js';
+import { useLayoutParts } from './useLayoutParts.js';
 import type { PaperSize } from '../../shared/tiling.js';
 import { request } from '../api.js';
+import { localCapabilities } from '../local/mode.js';
 import { askConfirm } from '../ConfirmDialog.js';
 import { DocumentSheet, DocumentSheetArtwork } from './DocumentSheet.js';
 import { useDocumentDraft } from './useDocumentDraft.js';
@@ -29,9 +34,9 @@ import './document-studio.css';
 type Scope = 'scene' | 'venue' | 'production';
 type Props = {
   workspaceId: string; productionId: string; seedSceneId: string; seedVenueId: string; liveScene?: Scene;
-  defaultScope?: Scope; freezeDisabled?: boolean; onClose: () => void;
+  defaultScope?: Scope; freezeDisabled?: boolean; onClose: () => void; onDirty?: (dirty: boolean) => void;
 };
-type Loaded = { scenes: Scene[]; assets: Asset[]; draft: DocumentDraft; inventory: Inventory };
+type Loaded = { scenes: Scene[]; assets: Asset[]; draft: DocumentDraft; stock: StockInventory };
 
 function scopeIds(scenes: readonly Scene[], scope: Scope, sceneId: string, venueId: string) {
   return scenes.filter(scene => scope === 'production' || (scope === 'venue' ? scene.venueId === venueId : scene.id === sceneId)).map(scene => scene.id);
@@ -48,12 +53,14 @@ export function RecipientDocumentWorkspace(props: Props) {
     setError('');
     void (async () => {
       try {
-        const [summaries, assets, rawDraft, inventory] = await Promise.all([
+        const [summaries, assets, rawDraft, stockItems, stockCounts] = await Promise.all([
           request(`/api/workspaces/${workspaceId}/scenes`).then(value => sceneListSchema.parse(value)),
           request(`/api/workspaces/${workspaceId}/assets`).then(value => assetListSchema.parse(value)),
           request(`/api/workspaces/${workspaceId}/productions/${productionId}/document-draft`),
-          request(`/api/workspaces/${workspaceId}/inventory`).then(value => inventorySchema.parse(value)),
+          listStockItems(workspaceId, { includeArchived: true }),
+          listStockCounts(workspaceId),
         ]);
+        const stock = inventoryOf(stockItems, stockCounts);
         const scenes = await Promise.all(summaries.filter(scene => scene.productionId === productionId).map(scene =>
           request(`/api/workspaces/${workspaceId}/scenes/${scene.id}`).then(value => sceneSchema.parse(value))));
         const stored = rawDraft ? documentDraftSchema.parse(rawDraft) : null;
@@ -63,23 +70,29 @@ export function RecipientDocumentWorkspace(props: Props) {
           spec: { ...studioSpec('technical', scopeIds(scenes, defaultScope, seedSceneId, seedVenueId)), ...(defaultScope !== 'scene' ? { kind: 'package' as const } : {}) },
         };
         if (!draft.spec.scenes.length) throw new Error('Für dieses Dokument ist kein Bühnenbild verfügbar.');
-        if (!stopped) setLoaded({ scenes, assets, draft, inventory });
+        if (!stopped) setLoaded({ scenes, assets, draft, stock });
       } catch (caught) {
         if (!stopped) setError(caught instanceof Error ? caught.message : 'Dokumentdaten konnten nicht geladen werden.');
       }
     })();
     return () => { stopped = true; };
   }, [workspaceId, productionId, seedSceneId, seedVenueId, defaultScope, attempt]);
-  if (!loaded) return <section className="recipient-document-workspace document-studio studio-loading" aria-label="Dokument erstellen">
+  const partsLayout = useMemo<Layout>(() => ({
+    schemaVersion: 2, joints: [],
+    objects: [...loaded?.scenes ?? [], ...props.liveScene ? [props.liveScene] : []].flatMap(scene => scene.layout.objects),
+  }), [loaded?.scenes, props.liveScene]);
+  const parts = useLayoutParts(workspaceId, partsLayout);
+  const partsReady = !parts.loading || parts.definitions.length > 0;
+  if (!loaded || !partsReady) return <section className="recipient-document-workspace document-studio studio-loading" aria-label="Dokument erstellen">
     <button type="button" className="quiet" onClick={props.onClose}>Zurück zum Editor</button>
     <div><ToolIcon name="library" /><h2>Dokumentstudio</h2>{error
       ? <><p role="alert">{error}</p><button type="button" onClick={() => setAttempt(value => value + 1)}>Erneut versuchen</button></>
       : <p role="status">Bühnenbilder und Dokument werden geladen …</p>}</div>
   </section>;
-  return <DocumentStudio {...props} loaded={loaded} />;
+  return <DocumentStudio {...props} loaded={loaded} partIndex={parts.index} />;
 }
 
-function DocumentStudio({ loaded, workspaceId, productionId, seedSceneId, seedVenueId, liveScene, freezeDisabled = false, onClose }: Props & { loaded: Loaded }) {
+function DocumentStudio({ loaded, partIndex, workspaceId, productionId, seedSceneId, seedVenueId, liveScene, freezeDisabled = false, onClose, onDirty }: Props & { loaded: Loaded; partIndex: LayoutPartIndex }) {
   const draft = useDocumentDraft(loaded.draft);
   const value = draft.value;
   const spec = value.spec;
@@ -132,9 +145,13 @@ function DocumentStudio({ loaded, workspaceId, productionId, seedSceneId, seedVe
     };
   }, [fontReady]);
   const layoutResult = useMemo(() => {
-    try { return { layout: studioLayout({ ...spec, revisionName: spec.revisionName.trim() || 'Entwurf' }, scenes, issuedAt, measure, loaded.inventory), error: '' }; }
-    catch (caught) { return { layout: undefined, error: caught instanceof Error ? caught.message : 'Das Layout konnte nicht erstellt werden.' }; }
-  }, [spec, scenes, issuedAt, measure, loaded.inventory]);
+    try {
+      return {
+        layout: studioLayout({ ...spec, revisionName: spec.revisionName.trim() || 'Entwurf' }, scenes, issuedAt, measure, { index: partIndex, stock: loaded.stock }),
+        error: '',
+      };
+    } catch (caught) { return { layout: undefined, error: caught instanceof Error ? caught.message : 'Das Layout konnte nicht erstellt werden.' }; }
+  }, [spec, scenes, issuedAt, measure, partIndex, loaded.stock]);
   const layout = layoutResult.layout;
   const pages = useMemo(() => spec.customPages?.length ? spec.customPages : layout ? arrangedPages(layout) : [], [spec.customPages, layout]);
   const pageIndex = Math.min(activePage, Math.max(0, pages.length - 1));
@@ -193,6 +210,9 @@ function DocumentStudio({ loaded, workspaceId, productionId, seedSceneId, seedVe
     window.addEventListener('beforeunload', protect);
     return () => window.removeEventListener('beforeunload', protect);
   }, [draft.dirty]);
+
+  useEffect(() => { onDirty?.(draft.dirty || saving); }, [draft.dirty, saving, onDirty]);
+  useEffect(() => () => { onDirty?.(false); }, [onDirty]);
 
   async function close() {
     while (savingRef.current) await new Promise(resolve => window.setTimeout(resolve, 80));
@@ -293,7 +313,12 @@ function DocumentStudio({ loaded, workspaceId, productionId, seedSceneId, seedVe
   }
   async function showProof() {
     setMode('proof'); setMobilePane('sheet');
-    if (!proofCurrent && valid && !freezeDisabled && !preview.busy) await preview.prepare(value, proofKey);
+    if (!proofCurrent && valid && !freezeDisabled && !preview.busy) {
+      await preview.prepare(value, proofKey, localCapabilities.local ? async () => {
+        const { renderLocalDocument } = await import('../local/constructionPdf.js');
+        return renderLocalDocument(value, scenes, { index: partIndex, stock: loaded.stock });
+      } : undefined);
+    }
   }
   async function exportPdf() {
     if (mode !== 'proof' || !proofCurrent) await showProof();
@@ -332,10 +357,7 @@ function DocumentStudio({ loaded, workspaceId, productionId, seedSceneId, seedVe
       <button type="button" className="studio-back" aria-label="Zurück zum Editor" title="Zurück zum Editor" onClick={() => void close()}><ToolIcon name="back" /></button>
       <div className="studio-title"><span>DOKUMENTSTUDIO</span><h2>{selectedScenes[0]?.productionName ?? 'Produktion'}</h2></div>
       <span className={`studio-save-state${saveError ? ' has-error' : ''}`} role="status">{saving ? 'Speichert …' : saveError ? 'Nicht gespeichert' : draft.dirty ? 'Ungespeichert' : 'Gespeichert'}</span>
-      <div className="studio-history" role="group" aria-label="Dokumentverlauf">
-        <button type="button" className="studio-icon" aria-label="Rückgängig" title="Rückgängig · Strg+Z" disabled={!draft.canUndo} onClick={draft.undo}><ToolIcon name="undo" /></button>
-        <button type="button" className="studio-icon" aria-label="Wiederholen" title="Wiederholen · Strg+Umschalt+Z" disabled={!draft.canRedo} onClick={draft.redo}><ToolIcon name="redo" /></button>
-      </div>
+      <HistoryButtons scope="studio" canUndo={draft.canUndo} canRedo={draft.canRedo} onUndo={draft.undo} onRedo={draft.redo} />
       <div className="studio-mode" role="group" aria-label="Dokumentansicht">
         <button type="button" aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}>Bearbeiten</button>
         <button type="button" aria-pressed={mode === 'proof'} onClick={() => void showProof()}>Druckvorschau</button>
@@ -444,7 +466,7 @@ function DocumentStudio({ loaded, workspaceId, productionId, seedSceneId, seedVe
               <div className="studio-field-pair"><label>Papier<select value={page.paper} disabled={!!page.automaticKey} onChange={event => { const next = { ...page, paper: event.target.value as PaperSize }; updatePage({ ...next, frames: next.frames.map(frame => constrainFrame(frame, next)) }); }}>{(['A4', 'A3', 'A2', 'A1'] as const).map(size => <option key={size}>{size}</option>)}</select></label><label>Ausrichtung<select value={page.orientation} disabled={!!page.automaticKey} onChange={event => { const next = { ...page, orientation: event.target.value as DocumentPage['orientation'] }; updatePage({ ...next, frames: next.frames.map(frame => constrainFrame(frame, next)) }); }}><option value="portrait">Hochformat</option><option value="landscape">Querformat</option></select></label></div>
               {page.automaticKey && <div className="studio-auto-note"><ToolIcon name="settings" /><p>Automatisch gesetzt. Listen und Folgeblätter bleiben vollständig. Das Papierformat stellst du unter „Dokument“ ein.</p></div>}
               {page.automaticKey && sheet?.frames.some(frame => frame.kind === 'plan' || frame.kind === 'elevation' || frame.kind === 'view3d') && <button type="button" className="studio-secondary studio-wide" onClick={editDrawing}>Zeichnung bearbeiten</button>}
-              {!page.automaticKey && <p className="studio-hint">Wähle einen Rahmen auf dem Blatt. Ziehen verschiebt; der Griff ändert die Größe. Alt setzt das Einrasten aus.</p>}
+              {!page.automaticKey && <p className="studio-hint">Wähle einen Rahmen auf dem Blatt. Ziehe ihn zum Verschieben oder ziehe am Griff, um die Größe zu ändern.</p>}
               <div className="studio-inspector-section"><h3>Auf dieser Seite</h3>{(page.automaticKey ? sheet?.frames ?? [] : page.frames).map(frame => <button type="button" className="studio-frame-list-item" key={frame.id} disabled={!!page.automaticKey && frame.kind !== 'plan' && frame.kind !== 'elevation' && frame.kind !== 'view3d'} onClick={() => { if (page.automaticKey) { if (frame.kind === 'plan' || frame.kind === 'elevation' || frame.kind === 'view3d') editDrawing(); } else setSelectedFrameId(frame.id); }}><span>{FRAME_LABELS[frame.kind]}</span><span aria-hidden="true">↗</span></button>)}</div>
             </> : <>
               <label>Beschriftung<input value={selectedFrame.label ?? ''} maxLength={80} onChange={event => patchFrame({ label: event.target.value })} /></label>

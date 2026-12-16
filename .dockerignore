@@ -4,8 +4,14 @@
 !tsconfig*.json
 !vite.config.ts
 !index.html
+!public/
+!public/**
 !scripts/
 !scripts/**
+!tests/
+!tests/helpers/
+!tests/helpers/database.ts
+!tests/helpers/model.ts
 !src/
 !src/**
 !drizzle/

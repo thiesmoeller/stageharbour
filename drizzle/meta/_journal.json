@@ -134,6 +134,41 @@
       "when": 1792600000000,
       "tag": "0018_stageharbour_product_name",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1794486211701,
+      "tag": "0019_part_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794630000000,
+      "tag": "0020_auth_passkey",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797260000000,
+      "tag": "0021_workspace_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797330000000,
+      "tag": "0022_holiday_calendars",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797340000000,
+      "tag": "0023_management",
+      "breakpoints": true
     }
   ]
 }

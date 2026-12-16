@@ -4,6 +4,7 @@ import { testAdministrator } from './database.js';
 /** Sign in as the test administrator and land on the plans overview. */
 export async function signInToPlans(page: Page, account: { email: string; password: string } = testAdministrator) {
   await page.goto('/');
+  await page.getByRole('tab', { name: 'Passwort' }).click();
   await page.getByLabel('E-Mail-Adresse').fill(account.email);
   await page.getByLabel('Passwort', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
@@ -23,6 +24,9 @@ export type CreateProductionOptions = {
 
 /** Open the Neue Produktion form and submit. Prefer this over duplicating CTA labels in specs. */
 export async function createProduction(page: Page, options: CreateProductionOptions) {
+  if (/\/(?:productions|produktionen)\/[^/]+$/.test(new URL(page.url()).hash)) {
+    await page.getByRole('navigation', { name: 'Arbeitsbereiche' }).getByRole('link', { name: 'Produktionen', exact: true }).click();
+  }
   await page.getByRole('button', { name: 'Neue Produktion' }).click();
   await page.getByRole('textbox', { name: 'Produktion' }).fill(options.productionName);
   const venueSelect = page.getByLabel('Vorhandene Spielstätte');

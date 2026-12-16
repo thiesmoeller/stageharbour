@@ -7,7 +7,8 @@ type PreparedJob = {
   id: string; status: string; stage: string; pageCount: number | null; error: string | null;
   manifest: { pageCount?: number; diagnostics?: string[]; sheets?: { title: string; index: number; sourceKey?: string | null; pageId?: string | null }[] } | null;
 };
-export type DocumentProof = { job: PreparedJob; url: string; key: string; issued: boolean };
+type ProofDetails = Pick<PreparedJob, 'pageCount' | 'manifest'> & { id?: string };
+export type DocumentProof = { job: ProofDetails; url: string; key: string; issued: boolean };
 
 /** A proof belongs to its exact inputs. Old/slow requests never become a current proof. */
 export function useDocumentProof(workspaceId: string) {
@@ -25,12 +26,26 @@ export function useDocumentProof(workspaceId: string) {
     if (pendingJob.current) void request(`/api/workspaces/${workspaceId}/documents/${pendingJob.current}/cancel`, {}).catch(() => {});
   }, [workspaceId]);
 
-  async function prepare(draft: DocumentDraft, key: string) {
+  function showProof(job: ProofDetails, blob: Blob, key: string) {
+    const url = URL.createObjectURL(blob);
+    urls.current.add(url);
+    if (currentUrl.current) { URL.revokeObjectURL(currentUrl.current); urls.current.delete(currentUrl.current); }
+    currentUrl.current = url;
+    setProof({ job, url, key, issued: false });
+  }
+
+  async function prepare(draft: DocumentDraft, key: string,
+    renderLocal?: () => Promise<{ blob: Blob; manifest: NonNullable<PreparedJob['manifest']> & { pageCount: number } }>) {
     if (busyRef.current) return;
     busyRef.current = true;
     const version = ++generation.current;
     setBusy(true); setError('');
     try {
+      if (renderLocal) {
+        const { blob, manifest } = await renderLocal();
+        if (version === generation.current) showProof({ pageCount: manifest.pageCount, manifest }, blob, key);
+        return;
+      }
       let job = await request(`/api/workspaces/${workspaceId}/documents`, {
         ...draft.spec, revisionName: draft.spec.revisionName.trim(), viewImages: draft.viewImages,
         introduction: draft.spec.introduction?.trim() || undefined, contact: draft.spec.contact?.trim() || undefined,
@@ -53,11 +68,7 @@ export function useDocumentProof(workspaceId: string) {
       if (!response.ok) throw new Error('Die Druckvorschau konnte nicht geladen werden.');
       const blob = await response.blob();
       if (version !== generation.current) return;
-      const url = URL.createObjectURL(blob);
-      urls.current.add(url);
-      if (currentUrl.current) { URL.revokeObjectURL(currentUrl.current); urls.current.delete(currentUrl.current); }
-      currentUrl.current = url;
-      setProof({ job, url, key, issued: false });
+      showProof(job, blob, key);
     } catch (caught) {
       if (version === generation.current) setError(caught instanceof Error ? caught.message : 'Die Vorbereitung ist fehlgeschlagen.');
     } finally {
@@ -70,8 +81,10 @@ export function useDocumentProof(workspaceId: string) {
     busyRef.current = true;
     setBusy(true); setError('');
     try {
-      exportRevisionSchema.parse(await request(`/api/workspaces/${workspaceId}/documents/${proof.job.id}/issue`, {}));
-      setProof(current => current?.key === proof.key ? { ...current, issued: true } : current);
+      if (proof.job.id) {
+        exportRevisionSchema.parse(await request(`/api/workspaces/${workspaceId}/documents/${proof.job.id}/issue`, {}));
+        setProof(current => current?.key === proof.key ? { ...current, issued: true } : current);
+      }
       const link = document.createElement('a');
       link.href = proof.url; link.download = `${filename.replace(/[^\wÄÖÜäöüß-]+/g, '_') || 'Buehnenplan'}.pdf`;
       document.body.append(link); link.click(); link.remove();

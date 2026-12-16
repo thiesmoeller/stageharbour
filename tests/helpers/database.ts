@@ -11,6 +11,8 @@ import { readConfig } from '../../src/server/config.js';
 export const testAdministrator = { email: 'admin@example.test', name: 'Test Administration', password: 'test-only-password-7319' };
 export const testEditor = { email: 'editor@example.test', name: 'Zweite Bearbeitung', password: 'test-only-password-7319' };
 
+export const testViewer = { email: 'viewer@example.test', name: 'Test Ansicht', password: 'test-only-password-7320' };
+
 export async function testDatabase(origin = 'http://localhost:5173', extra: NodeJS.ProcessEnv = {}) {
   // A separate database also isolates migrations' public-qualified enum names.
   const databaseName = `stage_test_${randomUUID().replaceAll('-', '')}`;

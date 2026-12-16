@@ -1,10 +1,17 @@
 import type { Page } from '@playwright/test';
 
+/** Always-visible header controls: undo/redo and the view bar need no menu. */
+const DIRECT = ['Rückgängig', 'Wiederholen', 'Grundriss', 'Raumsicht', 'Geteilt'];
+
 /** Reveal commands that live in the scene editor's application menus. */
 export async function revealEditorCommand(page: Page, command: string) {
-  const visibleCommand = page.getByRole('button', { name: command, exact: true });
-  if (await visibleCommand.count() === 1 && await visibleCommand.isVisible()) return;
-  const menu = ['Kopieren', 'Ausschneiden', 'Einfügen', 'Gruppieren', 'Gruppe auflösen'].includes(command) ? 'Bearbeiten' : 'Datei';
-  const disclosure = page.locator('.editor-menubar > details').filter({ has: page.locator('summary', { hasText: new RegExp(`^${menu}$`) }) });
-  if (await disclosure.count() && await disclosure.getAttribute('open') === null) await disclosure.locator('summary').click();
+  if (DIRECT.includes(command)) return;
+  const menu = ['Kopieren', 'Ausschneiden', 'Einfügen', 'Löschen', 'Gruppieren', 'Gruppe auflösen'].includes(command)
+    ? 'Bearbeiten'
+    : ['Spielstätte', 'Spielstätte bearbeiten', 'Licht einstellen', 'Anzeige einstellen', 'Vollbild umschalten'].includes(command)
+      ? 'Ansicht'
+      : command === 'Bedienung anzeigen' ? 'Hilfe' : 'Datei';
+  const summary = page.locator('.editor-menubar summary').filter({ hasText: new RegExp(`^${menu}$`) });
+  await summary.waitFor({ state: 'visible' });
+  if (!await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) await summary.click();
 }

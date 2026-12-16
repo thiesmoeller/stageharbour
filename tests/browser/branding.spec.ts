@@ -5,11 +5,12 @@ import { pngBytes } from '../helpers/references.js';
 test('administrator can set site branding with a logo', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'StageHarbour Startseite' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Passwort' }).click();
   await page.getByLabel('E-Mail-Adresse').fill(testAdministrator.email);
   await page.getByLabel('Passwort', { exact: true }).fill(testAdministrator.password);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Beispiel-Theatergruppe' })).toBeVisible();
-  await page.getByRole('button', { name: /Verwaltung/ }).click();
+  await page.getByRole('link', { name: /^Verwaltung$/ }).click();
   await expect(page.getByRole('heading', { name: 'Darstellung' })).toBeVisible();
   await page.getByRole('heading', { name: 'Darstellung' }).scrollIntoViewIfNeeded();
 

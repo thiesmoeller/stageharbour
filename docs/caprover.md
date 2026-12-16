@@ -177,6 +177,58 @@ Rollback: CapRover **Deployment** → revert to a previous image version. Env an
 - **Files**: back up the persistent directory mapped to `/data/storage` (uploads and frozen PDFs).
 - Restore means restoring both; then run the app so migrations can apply to retained data.
 
+## Upgrade keeping only Spielstätten and underlays
+
+The layout-v2 / Bauteile release changes Bühnenbild JSON and Bestand. For the first cutover we keep **venues + PDF/image underlays** and start productions/Bestand fresh.
+
+Preferred dry-run path from a project-park backup (no live Postgres required for the export):
+
+```sh
+# CapRover snapshot has db/stageplanner-db.sql.gz and volumes.tar.gz → stageharbour-data
+tar -xzf /home/thies/Backups/project-park/latest/volumes.tar.gz -C /tmp stageharbour-data
+npm run db:bundle-venues-from-dump -- \
+  --dump /home/thies/Backups/project-park/latest/db/stageplanner-db.sql.gz \
+  --storage /tmp/stageharbour-data/_data \
+  --out ./venue-bundle
+
+# Into a fresh local target that already has workspace + admin (.env DATABASE_URL / STORAGE_DIR / WORKSPACE_ID):
+npm run db:migrate
+npm run admin:bootstrap   # only if the target is empty
+npm run db:migrate-venues -- import ./venue-bundle
+```
+
+Into a fresh **CapRover** container (after `node dist/server/cli/bootstrap.js` has created the workspace and admin):
+
+```sh
+# 1. Pack the bundle locally
+tar -czf venue-bundle.tar.gz -C . venue-bundle
+
+# 2. Stream into the running CapRover container and import (reads CapRover env vars directly)
+ssh <caprover-host> 'docker exec -i $(docker ps -qf name=^stageharbour\\.) sh -c "tar -xzf - -C /tmp && node dist/server/cli/migrate-venues.js import /tmp/venue-bundle && rm -rf /tmp/venue-bundle"' < venue-bundle.tar.gz
+```
+
+Alternatively, against a restored Postgres + storage tree:
+
+```sh
+SOURCE_DATABASE_URL='postgresql://…' \
+SOURCE_STORAGE_DIR=/path/to/restored/storage \
+SOURCE_WORKSPACE_ID='…same as CapRover WORKSPACE_ID…' \
+npm run db:migrate-venues -- export ./venue-bundle
+```
+
+Ids are preserved, so `geometry.trace.fileId` still points at the underlay (even when the target has a new `WORKSPACE_ID`). Import refuses to overwrite existing venue or reference ids.
+
+In-place on an upgraded install (after DDL migrate), drop productions/scenes/inventory while leaving venues and auth:
+
+```sh
+# Locally:
+npm run db:migrate-venues -- prune --confirm
+# Inside the production CapRover container:
+node dist/server/cli/migrate-venues.js prune --confirm
+```
+
+Starter Bauteile are re-seeded on app start. Re-check each Spielstätte outline, Blatt-Layout and underlay calibration before inviting the crew back.
+
 ## Optional later
 
 - Pocket ID: set the optional OIDC variables from `.env.example` after the base install works.
@@ -227,7 +279,7 @@ Port `587` uses STARTTLS (recommended). Port `465` uses SSL/TLS if you prefer.
 
 3. Save and **restart** the app.
 4. Sign in as **Administration**, open the workspace home, scroll to **Mitglieder**, and invite a test address.
-5. Open the link in the mail (`/#/einladung/…`), set a password (at least 12 characters), and sign in.
+5. Open the link in the mail (`/#/einladung/…`) and click **Arbeitsbereich öffnen** — no password. Later sign-ins use **Link per E-Mail** or a Passkey (optional under **Mein Konto**).
 
 If invite returns a mail error, check CapRover logs: wrong SMTP key (not API key), unverified `MAIL_FROM`, or incomplete `MAIL_HOST` / `MAIL_USER` / `MAIL_PASS`.
 

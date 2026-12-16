@@ -1,11 +1,20 @@
 import { z } from 'zod';
-import { brandingSchema, roleSchema, type Branding } from '../../shared/contracts.js';
+import { schedulePayloadSchema, type SchedulePayload } from '../../shared/schedule.js';
+import { managementRecordSchema, type ManagementRecord } from '../../shared/management.js';
+import { validateManagement, type ManagementReferences } from '../../shared/managementRules.js';
+import { assetListSchema, type Asset } from '../../shared/assets.js';
+import { brandingSchema, membersSchema, roleSchema, type Branding, type Member } from '../../shared/contracts.js';
+import { surfaceListSchema, type SurfaceRecord } from '../../shared/surfaceRegistry.js';
 import { documentDraftSchema, type DocumentDraft } from '../../shared/exportDocument.js';
 import { inventorySchema, type Inventory } from '../../shared/inventory.js';
 import { layoutSchema, sceneTemplateSchema, venueGeometrySchema, type Layout, type SceneTemplate, type VenueGeometry } from '../../shared/layout.js';
+import { migrateLayout } from '../../shared/layoutMigrate.js';
+import { createLayoutPartIndex } from '../../shared/layoutObjects.js';
 import { leaseHolderSchema, type LeaseHolder } from '../../shared/leases.js';
+import { ensureStarterCatalog, emptyCatalog, localCatalogSchema, type LocalCatalog } from './catalog.js';
 
-export const SNAPSHOT_SCHEMA_VERSION = 1 as const;
+/** Version 2 added the part catalog and 3 adds operational production records. */
+export const SNAPSHOT_SCHEMA_VERSION = 3 as const;
 
 export type LocalUser = { id: string; name: string; email: string };
 export type LocalWorkspace = { id: string; name: string; role: z.infer<typeof roleSchema> };
@@ -41,6 +50,12 @@ export type LocalSnapshot = {
   inventory: LocalInventory;
   documentDrafts: Record<string, DocumentDraft>;
   sceneTemplates: SceneTemplate[];
+  catalog: LocalCatalog;
+  assets: Asset[];
+  surfaces: SurfaceRecord[];
+  schedule?: SchedulePayload;
+  management: ManagementRecord[];
+  members?: Member[];
 };
 
 const localUserSchema = z.strictObject({
@@ -95,10 +110,83 @@ export const localSnapshotSchema = z.strictObject({
   inventory: inventorySchema,
   documentDrafts: z.record(z.uuid(), documentDraftSchema),
   sceneTemplates: z.array(sceneTemplateSchema),
+  catalog: localCatalogSchema,
+  assets: assetListSchema.default([]),
+  surfaces: surfaceListSchema.default([]),
+  schedule: schedulePayloadSchema.optional(),
+  management: z.array(managementRecordSchema),
+  members: membersSchema.optional(),
 });
 
+/** Files and stored snapshots get the catalog first, then every persisted play layout is upgraded once. */
+function upgradeSnapshot(data: unknown): unknown {
+  if (typeof data !== 'object' || data === null) return data;
+  const old = data as Record<string, unknown>;
+  if (old.schemaVersion !== 1 && old.schemaVersion !== 2 && old.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) return data;
+  const savedAt = typeof old.savedAt === 'string' && !Number.isNaN(Date.parse(old.savedAt)) ? new Date(old.savedAt) : new Date();
+  const catalog = ensureStarterCatalog(
+    old.schemaVersion === 1 ? emptyCatalog() : localCatalogSchema.parse(old.catalog),
+    savedAt,
+  );
+  const index = createLayoutPartIndex({
+    parts: catalog.revisions.map(item => item.definition),
+    materials: catalog.materials,
+  });
+  const scenes = Array.isArray(old.scenes)
+    ? old.scenes.map(item => {
+      if (typeof item !== 'object' || item === null) return item;
+      const scene = item as Record<string, unknown>;
+      return { ...scene, layout: migrateLayout(scene.layout, index) };
+    })
+    : old.scenes;
+  const sceneTemplates = Array.isArray(old.sceneTemplates)
+    ? old.sceneTemplates.map(item => {
+      if (typeof item !== 'object' || item === null) return item;
+      const template = item as Record<string, unknown>;
+      return { ...template, layout: migrateLayout(template.layout, index) };
+    })
+    : old.sceneTemplates;
+  return {
+    ...old,
+    schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+    management: old.schemaVersion === SNAPSHOT_SCHEMA_VERSION ? old.management : [],
+    catalog,
+    scenes,
+    sceneTemplates,
+    assets: Array.isArray(old.assets) ? old.assets : [],
+    surfaces: Array.isArray(old.surfaces) ? old.surfaces : [],
+  };
+}
+
 export function parseSnapshot(data: unknown): LocalSnapshot {
-  return localSnapshotSchema.parse(data);
+  const parsed = localSnapshotSchema.parse(upgradeSnapshot(data));
+  if (parsed.management.length) validateManagement(parsed.management, localManagementReferences(parsed));
+  return parsed;
+}
+
+export function snapshotMembers(snapshot: LocalSnapshot): Member[] {
+  if (snapshot.members?.length) return snapshot.members;
+  return [{
+    userId: snapshot.user.id,
+    name: snapshot.user.name,
+    email: snapshot.user.email,
+    role: snapshot.workspace.role,
+  }];
+}
+
+export function localManagementReferences(snapshot: LocalSnapshot): ManagementReferences {
+  const ids = (rows: {id: string}[]) => new Set(rows.map(row => row.id));
+  return {
+    accounts: snapshotMembers(snapshot).map(member => ({ id: member.userId, name: member.name })),
+    calendar: ids(snapshot.schedule?.members ?? []),
+    productions: ids(snapshot.productions),
+    venues: ids(snapshot.venues),
+    scenes: new Map(snapshot.scenes.map(row => [row.id, row])),
+    exports: new Map(), // Issued PDFs are available on the server only.
+    parts: ids(snapshot.catalog.parts),
+    items: new Map(snapshot.catalog.stockItems.map(row => [row.id, row.partId])),
+    counts: ids(snapshot.catalog.stockCounts),
+  };
 }
 
 export function serializeSnapshot(store: LocalSnapshot): LocalSnapshot {

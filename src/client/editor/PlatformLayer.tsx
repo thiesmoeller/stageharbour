@@ -49,7 +49,7 @@ export function PlatformLayer({
   onStairPointerDown?: (event: PointerEvent<SVGGElement>, stair: StairUnit) => void;
 }) {
   const platforms = new Set(selectedPlatformIds ?? []);
-  return <g aria-label="Ebenen">
+  return <g role="group" aria-label="Ebenen">
     {venuePlatforms.map(platform => {
       const caption = platformCaption(platform, display);
       return <g key={platform.id} data-print-layer="platforms" data-print-name={platform.label} data-testid={`venue-platform-${platform.id}`}>

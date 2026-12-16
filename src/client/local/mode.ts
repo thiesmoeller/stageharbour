@@ -1,6 +1,6 @@
 export type LocalCapabilities = {
   local: boolean;
-  pdf: boolean;
+  issuedDocuments: boolean;
   uploads: boolean;
   identity: boolean;
   members: boolean;
@@ -11,7 +11,7 @@ export type LocalCapabilities = {
 
 const fullCapabilities: LocalCapabilities = {
   local: false,
-  pdf: true,
+  issuedDocuments: true,
   uploads: true,
   identity: true,
   members: true,
@@ -22,12 +22,12 @@ const fullCapabilities: LocalCapabilities = {
 
 const demoCapabilities: LocalCapabilities = {
   local: true,
-  pdf: false,
+  issuedDocuments: false,
   uploads: false,
   identity: false,
-  members: false,
-  polyHaven: false,
-  brandingAdmin: false,
+  members: true,
+  polyHaven: true,
+  brandingAdmin: true,
   packages: false,
 };
 

@@ -11,6 +11,7 @@ export class Autosave {
   private latest: Layout;
   private timer?: ReturnType<typeof setTimeout>;
   private inFlight = false;
+  private session = 0;
   private listeners = new Set<() => void>();
   private state: SaveState;
   constructor(layout: Layout, revision: number, private save: (layout: Layout, revision: number) => Promise<number>, private delay = 500) {
@@ -32,8 +33,11 @@ export class Autosave {
       return;
     }
     if (this.inFlight) { this.publish('saving', true); return; }
-    if (JSON.stringify(this.latest) === this.saved) { this.publish('saved', false); return; }
-    this.publish('pending', true);
+    this.schedule(this.state.revision);
+  }
+  private schedule(revision: number) {
+    if (JSON.stringify(this.latest) === this.saved) { this.publish('saved', false, revision); return; }
+    this.publish('pending', true, revision);
     this.timer = setTimeout(() => { void this.flush(); }, this.delay);
   }
   retry() {
@@ -46,7 +50,7 @@ export class Autosave {
   saveNow() {
     if (this.state.status === 'conflict') return;
     clearTimeout(this.timer);
-    if (JSON.stringify(this.latest) === this.saved && !this.inFlight) {
+    if (this.state.status !== 'failed' && JSON.stringify(this.latest) === this.saved && !this.inFlight) {
       this.publish('saved', false);
       return;
     }
@@ -54,10 +58,11 @@ export class Autosave {
   }
   markConflict(kind: 'revision' | 'lease' = 'revision') {
     clearTimeout(this.timer);
-    this.publish('conflict', JSON.stringify(this.latest) !== this.saved, this.state.revision, kind);
+    this.publish('conflict', this.inFlight || this.state.dirty || JSON.stringify(this.latest) !== this.saved, this.state.revision, kind);
   }
   adopt(layout: Layout, revision: number) {
     clearTimeout(this.timer);
+    this.session++;
     this.latest = structuredClone(layout);
     this.saved = JSON.stringify(layout);
     this.inFlight = false;
@@ -70,23 +75,25 @@ export class Autosave {
   private async flush() {
     if (this.inFlight || this.state.status === 'conflict') return;
     const layout = structuredClone(this.latest);
+    const session = this.session;
     this.inFlight = true;
     this.publish('saving', true);
     try {
       const revision = await this.save(layout, this.state.revision);
+      if (session !== this.session) return;
       this.saved = JSON.stringify(layout);
       this.inFlight = false;
       if (this.getSnapshot().status === 'conflict') {
         this.publish('conflict', JSON.stringify(this.latest) !== this.saved, revision);
         return;
       }
-      this.publish('saved', JSON.stringify(this.latest) !== this.saved, revision);
-      this.queue(this.latest);
+      this.schedule(revision);
     } catch (error) {
+      if (session !== this.session) return;
       this.inFlight = false;
       if (this.getSnapshot().status === 'conflict') return;
       this.publish(error instanceof SaveConflict ? 'conflict' : 'failed', true, this.state.revision, error instanceof SaveConflict ? error.kind : undefined);
     }
   }
-  dispose() { clearTimeout(this.timer); }
+  dispose() { clearTimeout(this.timer); this.session++; }
 }

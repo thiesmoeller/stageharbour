@@ -1,577 +1,428 @@
-import { PlanVenue, PlanWalls } from './PlanDrawingLayers.js';
+import { TouchPlanHelp, TouchToolActions } from './TouchToolActions.js';
+import { HistoryButtons } from './HistoryButtons.js';
+import { usePlanGestures } from './usePlanGestures.js';
+import { useLocale } from '../i18n.js';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
+import { z } from 'zod';
+import { ApiError, request } from '../api.js';
+import { askPrompt } from '../ConfirmDialog.js';
+import { listStockCounts, listStockItems } from '../partsApi.js';
+import type { PartSummary, StockItem } from '../../shared/parts/catalog.js';
+import { isHingeConnectable } from '../../shared/parts/definition.js';
+import { STARTER_PART_IDS } from '../../shared/parts/starter/index.js';
+import { supportingSurfaces } from '../../shared/levels.js';
+import { history, redo, undo } from '../../shared/history.js';
+import type { Asset } from '../../shared/assets.js';
+import {
+  DEFAULT_HINGES_PER_JOINT, DEFAULT_JOINT_HARDWARE, DEFAULT_JOINT_HINGE_VARIANT,
+  layoutObjectSchema, renameSceneSchema, type Joint, type Layout, type LayoutObject, type Scene, type VenueGeometry,
+} from '../../shared/layout.js';
+import { newPlaceholder } from '../../shared/placeholders.js';
+import { layoutSupportOptions, resolveLayoutObjectDetails, type ResolvedLayoutObject } from '../../shared/layoutObjects.js';
+import { overlappingResolvedObjectIds } from '../../shared/overlap.js';
+import { SNAP_NOTICE, planRotationAt, snapStatusText, type SnapGuide } from '../../shared/snapping.js';
+import { paintObjectFace, selectionPivot } from '../../shared/editing.js';
+import { objectSnapShapes, transformLayoutGesture, type GestureConnection, type TransformOperation } from '../../shared/plannerTransforms.js';
+import { resizedScene, sceneResizeDocument } from '../../shared/sceneResize.js';
+import { clipboardPivot, copySelection, cutSelection, pasteClipboard, removeSelection, type ClipboardMember, type LayoutClipboard } from '../../shared/clipboard.js';
+import { canFormGroup, formGroup, groupContaining, ungroup } from '../../shared/groups.js';
+import { membersInBounds, normalizeBounds } from '../../shared/selection.js';
+import { defaultPlanDisplay, type PlanDisplayOptions } from '../../shared/planDisplay.js';
+import { useStageDocument } from '../workbench/stageDocument.js';
+import { ObjectList } from '../workbench/ObjectList.js';
+import { inventoryOf, sceneLists } from '../../shared/partLists.js';
+import { SpatialFocusRestore, SpatialSplitOptions, SpatialViewportToggle, SpatialViewOptions, useSpatialPresentation, useSpatialSplit } from '../workbench/SpatialPresentation.js';
+import { projectSceneIssues } from '../workbench/sceneIssues.js';
+import { SceneIssueList } from '../workbench/SceneIssueList.js';
+import { previewPartPlacement } from '../workbench/placement.js';
+import { isTypingTarget, modalOwnsKeyboard } from '../keyboard.js';
+import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
+import { useDocumentTab } from '../workbench/DocumentTabs.js';
+import { CommandButton, CommandPalette } from '../workbench/CommandPalette.js';
+import { dispatchCommand, historyCommands, type WorkbenchCommand } from '../workbench/commands.js';
+import { CommandContextMenu, useCommandContextMenu } from '../workbench/CommandContextMenu.js';
+import { workbenchEditShortcut } from './interactionKeys.js';
+import { EditorDock, EditorDockContext, readWorkspacePreference, useEditorDock, writeWorkspacePreference } from './EditorDock.js';
+import { EditorMenu } from './EditorMenu.js';
+import { EditorMenuBar } from './EditorMenuBar.js';
+import { PlanDisplayToggles } from './PlanDisplayToggles.js';
+import { PlanJoints, PlanObjects, PlanVenue } from './PlanDrawingLayers.js';
+import { PlaceholderLayer } from './PlaceholderLayer.js';
+import { RequisitenPanel, useWorkspaceAssets } from './RequisitenPanel.js';
+import { GroupInspector } from './GroupInspector.js';
+import { InsertionCatalogue, insertChoices, type InsertChoice } from '../workbench/InsertionCatalogue.js';
+import { StockBatchPanel } from '../workbench/StockBatchPanel.js';
+import { PartInspector } from './PartInspector.js';
+import { StageView } from './StageView.js';
+import { InfrastructureMarks, VenuePanel } from './VenuePanel.js';
+import { PlatformLayer } from './PlatformLayer.js';
+import { CableRunMarks, CableRunsPanel } from './CableRuns.js';
+import { CurtainMarks, OverheadMarks, TrussMarks } from './VenueOverhead.js';
+import { KeepClearMarks } from './KeepClearZones.js';
+import { AlignmentGuides, CentrelineMark, SnapToggle } from './SnapGuides.js';
+import { RotationHandle } from './RotationHandle.js';
+import { navigatePlan } from './planNavigation.js';
+import { useViewportWheel } from './viewportWheel.js';
+import { useEditorMediaQuery, useNarrowEditor, useTouchControls } from './useNarrowEditor.js';
+import { SpatialPreferenceScope } from '../workbench/spatialPreferenceScope.js';
+import type { StageEditing } from './StageEditing.js';
+import { localCapabilities } from '../local/mode.js';
+import { scopedStorageKey } from '../local/storageScope.js';
+import { MeasureLayer } from './MeasureLayer.js';
+import { DimensionLayer } from './DimensionLayer.js';
 import { RecipientDocumentWorkspace } from './RecipientDocumentWorkspace.js';
+import { downloadExchangeFile } from './exchangeDownload.js';
+import type { ExchangeFormat } from '../../shared/exchange/formats.js';
+import { SurfaceRegistryPanel } from './SurfaceRegistryPanel.js';
+import { SurfaceRegistryProvider } from './SurfaceRegistryContext.js';
+import { ToolIcon } from './ToolIcon.js';
+import { useEditingLease } from './useEditingLease.js';
+import { useLayoutParts } from './useLayoutParts.js';
+import { adjustPendingCount, usePendingApplyForm } from './usePendingApplyForm.js';
+import { effectiveCurtains, effectiveVenueDoorOpen, setCurtainOpenPercent, setVenueDoorOpenPercent, venueDooredWalls } from '../../shared/venueFixtures.js';
+import { dimensionFromPlacement, dimensionSnapPoints, dimensionValue, nearestSnap, resolveDimension, type SnapAnchor } from '../../shared/dimensions.js';
+import { insertCableRunVertex, nearestCableRunInsert, newCableRun, removeCableRunVertex, setCableRunVertex } from '../../shared/infrastructure.js';
+import type { PlanPoint } from '../../shared/venue.js';
 import { FeedbackButton, useFeedbackAdapter } from '../feedback/Feedback.js';
 import { captureWorkView } from '../feedback/capture.js';
 import { recordFeedbackActivity } from '../feedback/activity.js';
 import type { StageCaptureHandle } from './StageCapture.js';
-import { EditorDock, EditorDockContext, useEditorDock } from './EditorDock.js';
-import { EditorMenuBar } from './EditorMenuBar.js';
-import { EditorMenu } from './EditorMenu.js';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type PointerEvent } from 'react';
-import { z } from 'zod';
-import { applyPlatformSurfaces, applyWallSurfaces, memberIdsByKind, mixedPropertyValue, MIXED_PROPERTY, selectionPivot } from '../../shared/editing.js';
-import { navigatePlan } from './planNavigation.js';
-import { sceneResizeDocument, resizedScene } from '../../shared/sceneResize.js';
-import { editingText, editorCommand } from './interactionKeys.js';
-import { layoutSelectionRotation, transformLayoutGesture, type TransformOperation } from '../../shared/plannerTransforms.js';
-import type { StageEditing } from './StageEditing.js';
-import {
-  clipboardPivot, copySelection, cutSelection, pasteClipboard, removeSelection,
-  type ClipboardMember, type LayoutClipboard,
-} from '../../shared/clipboard.js';
-import { canFormGroup, formGroup, groupContaining, ungroup, type GroupMember } from '../../shared/groups.js';
-import { execute, history, redo, undo, type History } from '../../shared/history.js';
-import { layoutSchema, newBrace, newWall, renameSceneSchema, saveVenueResultSchema, sceneSchema, wallCorners, wallSchema, type Brace, type Layout, type Scene, type VenueGeometry, type Wall } from '../../shared/layout.js';
-import {
-  SNAP_NOTICE, alignBraceToNearestWall, planRotationAt,
-  snapStatusText, snapWallPose, type SnapGuide,
-} from '../../shared/snapping.js';
-import { membersInBounds, normalizeBounds, type PlanBounds } from '../../shared/selection.js';
-import {
-  AUDIENCE_FLOOR_ID, layoutDiagnostics, newPlatform, newStair, platformCentroid, reassignLayoutSupports,
-  supportingSurfaces, type Platform, type StairUnit,
-} from '../../shared/levels.js';
-import { PLACEHOLDER_KIND_LABELS, PLACEHOLDER_KINDS, newPlaceholder, placeholderCorners, type Placeholder } from '../../shared/placeholders.js';
-import { overheadBoxCorners, overheadClearance } from '../../shared/overhead.js';
-import { braceCorners } from '../../shared/braceTransforms.js';
-import { DimensionLayer } from './DimensionLayer.js';
-import { dimensionFromPlacement, dimensionSnapPoints, dimensionValue, nearestSnap, resolveDimension, type SnapAnchor } from '../../shared/dimensions.js';
-import { isDoorOpening, resolveWall, typesOf, type Opening, type WallElementType } from '../../shared/wall-types.js';
-import { sameGeometry } from '../../shared/inventory.js';
-import { measuredOutline } from '../../shared/venue.js';
-import { defaultPlanDisplay, type PlanDisplayOptions } from '../../shared/planDisplay.js';
-import { PlanDisplayToggles } from './PlanDisplayToggles.js';
-import { planningWalls } from '../../shared/planningGeometry.js';
-import { useViewportWheel } from './viewportWheel.js';
-import { LEASE_HEARTBEAT_MS } from '../../shared/leases.js';
-import { ApiError, request } from '../api.js';
-import { askConfirm, askPrompt } from '../ConfirmDialog.js';
-import { localCapabilities } from '../local/mode.js';
-import { Autosave, SaveConflict } from './autosave.js';
-import { BraceInspector } from './BraceInspector.js';
-import { BraceLayer } from './BraceLayer.js';
-import { PlatformInspector, StairInspector } from './PlatformInspector.js';
-import { WallSurfaceEditor } from './WallSurfaceEditor.js';
-import { SurfaceRegistryProvider } from './SurfaceRegistryContext.js';
-import { SurfaceRegistryPanel } from './SurfaceRegistryPanel.js';
-import { liftReportTemplatesToVenue, stripLayoutReportTemplates } from '../../shared/reportTemplate.js';
-import { MeasureLayer } from './MeasureLayer.js';
-import { PlatformLayer, SurfaceField } from './PlatformLayer.js';
-import { RotationHandle } from './RotationHandle.js';
-import { AssetLibrary } from './AssetLibrary.js';
-import { assetListSchema, type Asset } from '../../shared/assets.js';
-import { StageView } from './StageView.js';
-import { VenuePanel, InfrastructureMarks } from './VenuePanel.js';
-import { useEditingLease } from './useEditingLease.js';
-import { OverheadMarks, TrussMarks, CurtainMarks } from './VenueOverhead.js';
-import { KeepClearMarks } from './KeepClearZones.js';
-import {
-  objectOverlapWarnings, overlappingObjectIds, placementOverlaps, wallFootprint,
-} from '../../shared/overlap.js';
-import { keepClearWarnings } from '../../shared/keepClear.js';
-import { InventoryAssignment } from './InventoryPanel.js';
-import { inventorySchema, type InventoryPanel } from '../../shared/inventory.js';
-import { AssemblyPanel } from './AssemblyPanel.js';
-import { GroupInspector } from './GroupInspector.js';
-import { PlaceholderInspector, addPlaceholder } from './PlaceholderInspector.js';
-import { PlaceholderLayer } from './PlaceholderLayer.js';
-import { ToolIcon } from './ToolIcon.js';
-import { WallToolButton } from './WallToolButton.js';
-import { AlignmentGuides, CentrelineMark, SnapToggle } from './SnapGuides.js';
-import { adjustPendingCount, confirmDiscardPending, usePendingApplyForm } from './usePendingApplyForm.js';
-import { canvasModeForWidth, useNarrowEditor } from './useNarrowEditor.js';
-import {
-  effectiveCurtains, effectiveVenueDoorOpen, setCurtainOpenPercent, setVenueDoorOpenPercent, venueDooredWalls,
-} from '../../shared/venueFixtures.js';
-import { insertCableRunVertex, nearestCableRunInsert, newCableRun, removeCableRunVertex, setCableRunVertex } from '../../shared/infrastructure.js';
-import { CableRunMarks, CableRunsPanel } from './CableRuns.js';
 
-const MaterialPicker = lazy(() => import('./MaterialPicker.js'));
+const saveLabels = {
+  saved: ['Saved', 'Gespeichert'],
+  pending: ['Changes pending…', 'Änderungen ausstehend …'],
+  saving: ['Saving…', 'Speichert …'],
+  failed: ['Save failed', 'Speichern fehlgeschlagen'],
+  conflict: ['A newer revision is available', 'Neuere Fassung vorhanden'],
+} as const;
+
+type ViewMode = 'plan' | 'stage' | 'split';
+const SCENE_TASKS = ['Bühnenbild', 'Technik', 'Licht', 'Bestand', 'Prüfung'] as const;
+type SceneTask = typeof SCENE_TASKS[number];
+const PLACEMENT_KEYS = new Map([
+  ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
+  ['ArrowUp', { x: 0, y: 1 }], ['ArrowDown', { x: 0, y: -1 }],
+]);
+const sceneViewport = documentSlot<{
+  mode: ViewMode; task: SceneTask; zoom: number; pan: { x: number; y: number }; snap: boolean; display: PlanDisplayOptions;
+}>();
+type Member = { kind: 'object'; id: string };
+/** One pointer gesture in the plan: the layout it began from, what moves, and the latest snapped result. */
+type PlanGesture = {
+  start: Layout;
+  resolved: readonly ResolvedLayoutObject[];
+  members: Member[];
+  point: { x: number; y: number };
+  pivot: { x: number; y: number };
+  operation: TransformOperation;
+  latest: Layout;
+  connection?: GestureConnection;
+};
+type ToolGroup = { category: string; choices: InsertChoice[] };
 type VenueFixtureSelection = { kind: 'curtain' | 'door'; id: string };
-const statusText = { saved: 'Gespeichert', pending: 'Änderungen ausstehend …', saving: 'Speichert …', failed: 'Speichern fehlgeschlagen', conflict: 'Neuere Fassung vorhanden' };
-const INSPECTOR_PENDING_STATUS = 'Nicht übernommene Eingaben';
-export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, canRename = false, onClose, onDirty, onRequestEditing }: {
-  initial: Scene; workspaceId: string; readOnly: boolean; canRename?: boolean; onClose: () => void; onDirty: (value: boolean) => void; onRequestEditing?: () => void;
-}) {
-  const boot = liftReportTemplatesToVenue({
-    ...initial.layout, braces: initial.layout.braces ?? [], connections: initial.layout.connections ?? [],
-    groups: initial.layout.groups ?? [], placeholders: initial.layout.placeholders ?? [],
-  }, initial.venue);
-  const [state, setState] = useState<History>(() => history<Layout>(boot.layout));
-  const [cablesOpen, setCablesOpen] = useState(false);
-  const [cableDrawing, setCableDrawing] = useState<{ points: { x: number; y: number }[]; cursor?: { x: number; y: number } } | null>(null);
-  const [selectedCableRunId, setSelectedCableRunId] = useState<string>();
-  const [selectedCableVertex, setSelectedCableVertex] = useState<number>();
-  const cableVertexDrag = useRef<{ runId: string; index: number; start: Layout } | undefined>(undefined);
-  const root = useRef<HTMLElement>(null);
-  const feedbackCapture = useRef<StageCaptureHandle | null>(null);
-  const setFeedbackCapture = useCallback((handle: StageCaptureHandle | null) => { feedbackCapture.current = handle; }, []);
-  const dock = useEditorDock('scene');
-  const [viewMode, setViewMode] = useState<'split' | 'plan' | 'stage'>(() => {
-    const saved = readEditorPreference('view');
+type DimensionGesture = { a?: SnapAnchor; b?: SnapAnchor; cursor?: PlanPoint; hover?: SnapAnchor };
+type ObjectPlacement = {
+  start: Layout;
+  latest: Layout;
+  members: ClipboardMember[];
+  origin: PlanPoint;
+  consumed: boolean;
+};
+
+const PLAN_MARGIN_MM = 700;
+const CATALOGUE_DRAG_TYPE = 'application/x-stageharbour-bauteil';
+const VIEW_PREFERENCE = scopedStorageKey('stage-planner.editor.view');
+const VIEW_LABELS: Record<ViewMode, string> = { plan: 'Grundriss', stage: 'Raumsicht', split: 'Geteilt' };
+const ENGLISH_VIEWS: Record<ViewMode, string> = { plan: 'Floor plan', stage: '3D view', split: 'Split view' };
+const ENGLISH_TASKS: Record<SceneTask, string> = { Bühnenbild: 'Stage layout', Technik: 'Technical', Licht: 'Lighting', Bestand: 'Inventory', Prüfung: 'Review' };
+const CATEGORY_ORDER = ['Wände', 'Stützen', 'Podeste', 'Möbel', 'Requisite', 'Darsteller', 'Technik'];
+const CATEGORY_ICONS: Record<string, Parameters<typeof ToolIcon>[0]['name']> = {
+  Wände: 'wall', Stützen: 'brace', Podeste: 'platform', Möbel: 'table', Requisite: 'box', Darsteller: 'person', Technik: 'speaker',
+};
+/** The part a category offers first: the everyday one, not the alphabetically first. */
+const PRIMARY_PARTS: string[] = [
+  STARTER_PART_IDS.wall, STARTER_PART_IDS.brace, STARTER_PART_IDS.deck, STARTER_PART_IDS.audienceChair, STARTER_PART_IDS.table,
+  STARTER_PART_IDS.box, STARTER_PART_IDS.mannequinMale, STARTER_PART_IDS.mannequinFemale,
+  STARTER_PART_IDS.mannequinChild, STARTER_PART_IDS.person, STARTER_PART_IDS.speaker,
+];
+const choiceKey = (choice: InsertChoice) => `${choice.partId}:${choice.variant ?? ''}`;
+
+function savedView(): ViewMode {
+  try {
+    const saved = window.localStorage.getItem(VIEW_PREFERENCE);
     return saved === 'plan' || saved === 'stage' || saved === 'split' ? saved : 'plan';
-  });
-  const [viewShare, setViewShare] = useState(55);
-  const narrowEditor = useNarrowEditor();
-  const activeView = canvasModeForWidth(viewMode, narrowEditor);
-  useEffect(() => { writeEditorPreference('view', viewMode); }, [viewMode]);
-  const current = useRef(state);
-  const stageGesture = useRef<{ layout: Layout; members: ClipboardMember[] } | undefined>(undefined);
-  const [assets, setAssets] = useState<Asset[]>([]);
-  const [assetError, setAssetError] = useState('');
-  const [sceneName, setSceneName] = useState(initial.name);
-  const [renamingScene, setRenamingScene] = useState(false);
-  const [renameBusy, setRenameBusy] = useState(false);
-  const [renameError, setRenameError] = useState('');
-  const setLibraryOpen = (value: import('react').SetStateAction<boolean>) => dock.setOpen('library', value);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const persistLiftedTemplates = useRef(
-    (initial.layout.reportTemplates?.length ?? 0) > 0
-    && !(initial.venue.reportTemplates?.length)
-    && (boot.venue.reportTemplates?.length ?? 0) > 0,
-  );
-  useEffect(() => {
-    let active = true;
-    request(`/api/workspaces/${workspaceId}/assets`).then(data => { if (active) setAssets(assetListSchema.parse(data)); }).catch(() => { if (active) setAssetError('Die Objektbibliothek konnte nicht geladen werden.'); });
-    return () => { active = false; };
-  }, [workspaceId]);
-  const [selectedType, setSelectedType] = useState<string>();
-  const [picked, setPicked] = useState<ClipboardMember[]>([]);
-  const [fixtureSelection, setFixtureSelection] = useState<VenueFixtureSelection>();
-  const presentIds = new Set([...state.present.walls, ...state.present.braces, ...state.present.platforms ?? [], ...state.present.stairs ?? [], ...state.present.placeholders ?? []].map(item => item.id));
-  const primary = picked.find(item => presentIds.has(item.id));
-  const selected = primary?.kind === 'wall' ? primary.id : undefined;
-  const selectedBrace = primary?.kind === 'brace' ? primary.id : undefined;
-  const selectedPlatform = primary?.kind === 'platform' ? primary.id : undefined;
-  const selectedStair = primary?.kind === 'stair' ? primary.id : undefined;
-  const selectedPlaceholder = primary?.kind === 'placeholder' ? primary.id : undefined;
-  const pickedPlatforms = picked.filter(item => item.kind === 'platform').map(item => item.id);
-  useEffect(() => { root.current?.querySelector('.wall-inspector')?.scrollTo({ top: 0 }); }, [primary?.id]);
-  const [clipboard, setClipboard] = useState<LayoutClipboard>();
-  const [placing, setPlacing] = useState<{ wall: Wall; pendingType?: WallElementType }>();
-  const placingRef = useRef<{ wall: Wall; pendingType?: WallElementType } | undefined>(undefined);
-  const objectPlacement = useRef<{
-    start: Layout; latest: Layout; members: ClipboardMember[]; origin: { x: number; y: number }; consumed: boolean;
-  } | undefined>(undefined);
-  const [groupPreview, setGroupPreview] = useState<Layout>();
-  const [panelLabels, setPanelLabels] = useState<Record<string, string>>({});
-  const [inventoryPanels, setInventoryPanels] = useState<InventoryPanel[]>([]);
-  const inventoryGen = useRef(0);
-  function adoptPanels(items: InventoryPanel[]) {
-    inventoryGen.current += 1;
-    setInventoryPanels(items);
-    setPanelLabels(Object.fromEntries(items.map(item => [item.id, item.label])));
+  } catch { return 'plan'; }
+}
+
+function withConnection(
+  layout: Layout,
+  moving: string,
+  connection: GestureConnection | undefined,
+  resolved: readonly ResolvedLayoutObject[],
+): Layout {
+  if (!connection) return layout;
+  const movingItem = resolved.find(item => item.object.id === moving);
+  const targetItem = resolved.find(item => item.object.id === connection.targetObject);
+  const hingeCapable = (!movingItem || isHingeConnectable(movingItem.definition))
+    && (!targetItem || isHingeConnectable(targetItem.definition));
+  const movingConn = movingItem?.connectors.find(c => c.id === connection.moving);
+  const targetConn = targetItem?.connectors.find(c => c.id === connection.target);
+  const isHingeConnector = movingConn?.kind === 'hinge-edge' || targetConn?.kind === 'hinge-edge';
+  if (isHingeConnector && !hingeCapable) return layout;
+  return {
+    ...layout,
+    joints: [
+      ...layout.joints.filter(joint => !(joint.a.object === moving && joint.a.connector === connection.moving)),
+      {
+        id: crypto.randomUUID(),
+        a: { object: moving, connector: connection.moving },
+        b: { object: connection.targetObject, connector: connection.target },
+        ...(hingeCapable
+          ? {
+              hardware: DEFAULT_JOINT_HARDWARE,
+              variant: DEFAULT_JOINT_HINGE_VARIANT,
+              count: DEFAULT_HINGES_PER_JOINT,
+            }
+          : { count: 0 }),
+      },
+    ],
+  };
+}
+
+function findBestHingeEndpoints(a: ResolvedLayoutObject, b: ResolvedLayoutObject): { aConn: string; bConn: string } {
+  const aTop = a.connectors.filter(c => c.path.length === 0);
+  const bTop = b.connectors.filter(c => c.path.length === 0);
+  const aHinges = aTop.filter(c => c.kind === 'hinge-edge');
+  const bHinges = bTop.filter(c => c.kind === 'hinge-edge');
+  const aPool = aHinges.length && bHinges.length ? aHinges : aTop;
+  const bPool = aHinges.length && bHinges.length ? bHinges : bTop;
+  let bestDist = Infinity;
+  let aConn = 'kulissenscharnier';
+  let bConn = 'kulissenscharnier';
+  for (const ca of aPool) {
+    for (const cb of bPool) {
+      if (ca.kind !== cb.kind) continue;
+      const d = Math.hypot(ca.position.x - cb.position.x, ca.position.y - cb.position.y, ca.position.z - cb.position.z);
+      if (d < bestDist) { bestDist = d; aConn = ca.id; bConn = cb.id; }
+    }
   }
-  useEffect(() => {
-    let cancelled = false;
-    const gen = inventoryGen.current;
-    request(`/api/workspaces/${workspaceId}/inventory`)
-      .then(data => {
-        if (cancelled || inventoryGen.current !== gen) return;
-        const panels = inventorySchema.parse(data).panels;
-        setInventoryPanels(panels);
-        setPanelLabels(Object.fromEntries(panels.map(item => [item.id, item.label])));
-      })
-      .catch(() => { /* assignment stays empty until Bestand loads stock */ });
-    return () => { cancelled = true; };
-  }, [workspaceId]);
-  const [exportsOpen, setExportsOpen] = useState(false);
-  const [dimensioning, setDimensioning] = useState<{ a?: SnapAnchor; b?: SnapAnchor; cursor?: { x: number; y: number }; hover?: SnapAnchor } | null>(null);
-  const [selectedDimension, setSelectedDimension] = useState<string>();
-  const [venueOpen, setVenueOpen] = useState(false);
-  const [openVenueSheet, setOpenVenueSheet] = useState(false);
-  const [venueDirty, setVenueDirty] = useState(false);
-  const [inspectorPending, setInspectorPending] = useState(false);
-  const inspectorPendingRef = useRef(false);
-  inspectorPendingRef.current = inspectorPending;
-  const pendingCount = useRef(0);
-  const [inspectorEpoch, setInspectorEpoch] = useState(0);
-  const reportInspectorPending = useCallback((pending: boolean) => {
-    pendingCount.current = adjustPendingCount(pendingCount.current, pending);
-    const next = pendingCount.current > 0;
-    // Keep the ref in lockstep so Auswahl/selection guards in the same event turn
-    // (e.g. right after Übernehmen) do not still see a stale pending flag.
-    inspectorPendingRef.current = next;
-    setInspectorPending(next);
-  }, []);
-  const [venueVersionId, setVenueVersionId] = useState(initial.venueVersionId);
-  const [venue, setVenue] = useState<VenueGeometry>(boot.venue);
-  const lastPlanPoint = useRef({ x: initial.venue.width / 2, y: initial.venue.depth / 2 });
+  return { aConn, bConn };
+}
+
+function pairHasJoint(joints: readonly Joint[], aId: string, bId: string): boolean {
+  return joints.some(j =>
+    (j.a.object === aId && j.b.object === bId) || (j.a.object === bId && j.b.object === aId),
+  );
+}
+
+/** Order 2+ selected objects into a spatial nearest-neighbour chain and connect adjacent unconnected pairs. */
+function connectHingeChain(
+  layout: Layout,
+  selected: readonly ResolvedLayoutObject[],
+  variant = DEFAULT_JOINT_HINGE_VARIANT,
+  count = DEFAULT_HINGES_PER_JOINT,
+): { layout: Layout; added: number } {
+  if (selected.length < 2) return { layout, added: 0 };
+  const remaining = [...selected].sort((a, b) => a.object.x - b.object.x || a.object.y - b.object.y);
+  const ordered: ResolvedLayoutObject[] = [remaining.shift()!];
+  while (remaining.length) {
+    const prev = ordered[ordered.length - 1]!;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < remaining.length; i++) {
+      const cand = remaining[i]!;
+      const d = Math.hypot(cand.object.x - prev.object.x, cand.object.y - prev.object.y);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    }
+    ordered.push(remaining.splice(bestIdx, 1)[0]!);
+  }
+  const nextJoints = [...layout.joints];
+  let added = 0;
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const a = ordered[i]!;
+    const b = ordered[i + 1]!;
+    if (pairHasJoint(nextJoints, a.object.id, b.object.id)) continue;
+    const { aConn, bConn } = findBestHingeEndpoints(a, b);
+    nextJoints.push({
+      id: crypto.randomUUID(),
+      a: { object: a.object.id, connector: aConn },
+      b: { object: b.object.id, connector: bConn },
+      hardware: DEFAULT_JOINT_HARDWARE,
+      variant,
+      count,
+    });
+    added++;
+  }
+  return added > 0 ? { layout: { ...layout, joints: nextJoints }, added } : { layout, added: 0 };
+}
+
+type MarqueeState = {
+  start: { x: number; y: number };
+  current: { x: number; y: number };
+  additive: boolean;
+};
+
+function stockAssignments(objects: Layout['objects'], exceptId: string) {
+  const labels = new Map<string, string[]>();
+  for (const object of objects) {
+    if (object.id === exceptId || !object.stockItemId) continue;
+    labels.set(object.stockItemId, [...labels.get(object.stockItemId) ?? [], object.label]);
+  }
+  return labels;
+}
+
+function uniqueRefs(layout: Layout) {
+  return [...new Map(layout.objects.map(object => [`${object.part.id}@${object.part.revision}`, object.part])).values()];
+}
+
+export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, canRename = false, onClose, onDirty, onSaved, onRequestEditing, workbench = false }: {
+  initial: Scene;
+  workspaceId: string;
+  readOnly: boolean;
+  canRename?: boolean;
+  onClose: () => void;
+  onDirty: (value: boolean) => void;
+  onSaved: (sceneId: string) => void;
+  onRequestEditing?: () => void;
+  workbench?: boolean;
+}) {
+  const { t } = useLocale();
+  const { state, setState, selectedIds, setSelectedIds, saver, saveState, transact } = useStageDocument(workspaceId, initial, workbench);
+  const memory = useDocumentMemory(workbench);
+  const rememberedView = sceneViewport.read(memory);
+  const [preview, setPreview] = useState<Layout>();
+  const shown = preview ?? state.present;
+  const [clipboard, setClipboard] = useState<LayoutClipboard>();
+  const [insertChoice, setInsertChoice] = useState<InsertChoice>();
+  const [requisite, setRequisite] = useState<Asset>();
+  const workspaceAssets = useWorkspaceAssets(workspaceId);
+  const [stockItems, setStockItems] = useState<StockItem[]>([]);
+  const [stockStatus, setStockStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [stockCounts, setStockCounts] = useState<Awaited<ReturnType<typeof listStockCounts>>>();
+  const [stockAttempt, setStockAttempt] = useState(0);
+  const [stageFrame, setStageFrame] = useState(0);
+  const [sceneName, setSceneName] = useState(initial.name);
+  const [venue, setVenue] = useState<VenueGeometry>(initial.venue);
   const [venueName, setVenueName] = useState(initial.venueName);
-  const [updateAvailable, setUpdateAvailable] = useState(!!initial.venueUpdateAvailable);
-  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [venueVersionId, setVenueVersionId] = useState(initial.venueVersionId);
+  const [venueUpdateAvailable, setVenueUpdateAvailable] = useState(!!initial.venueUpdateAvailable);
+  const [venueOpen, setVenueOpen] = useState(false);
+  const [venueDirty, setVenueDirty] = useState(false);
+  const [exportsOpen, setExportsOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>(() => workbench ? rememberedView?.mode ?? 'plan' : savedView());
+  const presentation = useSpatialPresentation(workbench, 'scene');
+  const { focused } = presentation;
+  const wideEditor = useEditorMediaQuery('(min-width: 1440px) and (min-height: 640px)');
+  const spatialScope = useContext(SpatialPreferenceScope);
+  const sideLibraryKey = `workbench-v3.${spatialScope}.scene.side-library-v1`;
+  const [libraryBesideViewport, setLibraryBesideViewport] = useState(() => workbench && readWorkspacePreference(sideLibraryKey) === 'open');
+  const sideLibraryOpen = workbench && wideEditor && libraryBesideViewport;
+  const [issuesOpen, setIssuesOpen] = useState(() => rememberedView?.task === 'Prüfung');
+  const [objectListOpen, setObjectListOpen] = useState(false);
+  const objectListToggle = useRef<HTMLButtonElement>(null);
+  const [task, setTask] = useState(() => rememberedView?.task ?? 'Bühnenbild');
+  const [stageVisited, setStageVisited] = useState(false);
+  const split = useSpatialSplit(workbench, 'scene');
+  const narrowEditor = useNarrowEditor();
+  const touch = useTouchControls();
+  const view = split.view(viewMode, narrowEditor);
+  function setView(mode: ViewMode) {
+    split.setMaximized(undefined);
+    setViewMode(mode);
+  }
+  useEffect(() => { if (workbench && view !== 'plan') setStageVisited(true); }, [view, workbench]);
+  useEffect(() => { if (workbench) return; try { window.localStorage.setItem(VIEW_PREFERENCE, viewMode); } catch { /* private mode */ } }, [viewMode]);
+  const [snapEnabled, setSnapEnabled] = useState(() => rememberedView?.snap ?? true);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [snapStatus, setSnapStatus] = useState<string>();
-  const [marqueeBox, setMarqueeBox] = useState<PlanBounds>();
-  const [viewZoom, setViewZoom] = useState(1);
-  const [viewPan, setViewPan] = useState({ x: 0, y: 0 });
-  const [planDisplay, setPlanDisplay] = useState<PlanDisplayOptions>(defaultPlanDisplay);
-  const planGesture = useRef<{
-    start: Layout; latest: Layout; members: ClipboardMember[]; previousSelection: ClipboardMember[];
-    pointer: { x: number; y: number }; pivot: { x: number; y: number }; operation: TransformOperation;
-  } | undefined>(undefined);
-  const marqueeDrag = useRef<{ x: number; y: number; endX: number; endY: number; additive: boolean; previousSelection: ClipboardMember[] } | undefined>(undefined);
-  const panDrag = useRef<{ clientX: number; clientY: number; panX: number; panY: number } | undefined>(undefined);
-  const pickedRef = useRef(picked);
-  pickedRef.current = picked;
-  const svg = useRef<SVGSVGElement>(null);
-  const [saver] = useState(() => new Autosave({
-    ...boot.layout, braces: boot.layout.braces ?? [], connections: boot.layout.connections ?? [],
-    groups: boot.layout.groups ?? [], placeholders: boot.layout.placeholders ?? [],
-  }, initial.revision, async (layout, revision) => {
-    try {
-      const result = await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}/layout`, {
-        revision, layout: stripLayoutReportTemplates(layout),
-      }, 'PUT');
-      return z.object({ revision: z.number().int() }).parse(result).revision;
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 409 || error.status === 423)) throw new SaveConflict(error.status === 423 ? 'lease' : 'revision');
-      throw error;
-    }
-  }));
-  const saveState = useSyncExternalStore(saver.subscribe, saver.getSnapshot);
-  useEffect(() => { recordFeedbackActivity({ action: `save.${saveState.status}`, area: 'plans' }); }, [saveState.status]);
-  useEffect(() => {
-    if (!persistLiftedTemplates.current || permissionReadOnly) return;
-    const templates = boot.venue.reportTemplates;
-    if (!templates?.length) return;
-    persistLiftedTemplates.current = false;
-    let cancelled = false;
-    void request(`/api/workspaces/${workspaceId}/scenes/${initial.id}/venue/report-templates`, { reportTemplates: templates, venueVersionId }, 'PATCH')
-      .then(data => {
-        if (cancelled) return;
-        const result = saveVenueResultSchema.parse(data);
-        saver.acknowledgeRevision(result.revision);
-        setVenue(result.venue);
-    if (result.venueVersionId) setVenueVersionId(result.venueVersionId);
-      })
-      .catch(() => { /* stay in-memory until the next venue save */ });
-    return () => { cancelled = true; };
-  }, [workspaceId, initial.id, permissionReadOnly, saver]);
-  const readOnly = permissionReadOnly || saveState.status === 'conflict';
-  const venueLease = useEditingLease(`/api/workspaces/${workspaceId}/venues/${initial.venueId}`, venueOpen && !readOnly);
-  useEffect(() => { if (venueOpen && !readOnly) void venueLease.acquire(); }, [venueOpen, readOnly]);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [lastUsed, setLastUsed] = useState<Record<string, string>>({});
+  const [toolMenu, setToolMenu] = useState<{ category: string; left: number; top: number }>();
+  const root = useRef<HTMLElement>(null);
+  const [planDisplay, setPlanDisplay] = useState<PlanDisplayOptions>(() => rememberedView?.display ?? defaultPlanDisplay);
+  const [viewZoom, setViewZoom] = useState(() => rememberedView?.zoom ?? 1);
+  const [viewPan, setViewPan] = useState(() => rememberedView?.pan ?? { x: 0, y: 0 });
+  useLayoutEffect(() => {
+    sceneViewport.write(memory, { mode: viewMode, task, zoom: viewZoom, pan: viewPan, snap: snapEnabled, display: planDisplay });
+  }, [memory, viewMode, task, viewZoom, viewPan, snapEnabled, planDisplay]);
+  const [catalogMessage, setCatalogMessage] = useState('');
+  const [pendingForms, setPendingForms] = useState(0);
+  const [cablesOpen, setCablesOpen] = useState(false);
+  const [cableDrawing, setCableDrawing] = useState<{ points: PlanPoint[]; cursor?: PlanPoint } | null>(null);
+  const [selectedCableRunId, setSelectedCableRunId] = useState<string>();
+  const [selectedCableVertex, setSelectedCableVertex] = useState<number>();
+  const [dimensioning, setDimensioning] = useState<DimensionGesture | null>(null);
+  const [selectedDimension, setSelectedDimension] = useState<string>();
+  const [fixtureSelection, setFixtureSelection] = useState<VenueFixtureSelection>();
+  const [placingGhost, setPlacingGhost] = useState(false);
+  const lastPlanPoint = useRef<PlanPoint>({ x: initial.venue.width / 2, y: initial.venue.depth / 2 });
+  const objectPlacement = useRef<ObjectPlacement | undefined>(undefined);
+  const cableVertexDrag = useRef<{ runId: string; index: number; start: Layout; latest: Layout } | undefined>(undefined);
   const [recoveryMessage, setRecoveryMessage] = useState('');
   const [recovering, setRecovering] = useState(false);
-  async function recoverDraft() {
-    const name = await askPrompt({
-      title: 'Entwurf als Bühnenbildvorlage sichern',
-      message: 'Unter diesem Namen erscheint die Vorlage in der Übersicht.',
-      defaultValue: `${initial.name} – gesicherter Entwurf`,
-      inputLabel: 'Name der Bühnenbildvorlage',
-      confirmLabel: 'Sichern',
-    });
-    if (!name) return;
-    setRecovering(true);
-    try {
-      await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}/recover`, {
-        name, layout: current.current.present, sourceSurfaces: (venue.platforms ?? []).map(({ id, label }) => ({ id, label })),
-      });
-      setRecoveryMessage('Entwurf als Bühnenbildvorlage gesichert. Sie finden ihn in der Übersicht.');
-    } catch (error) { setRecoveryMessage(error instanceof ApiError ? error.message : 'Entwurf konnte nicht gesichert werden. Bitte herunterladen.'); }
-    finally { setRecovering(false); }
-  }
-  async function renameScene(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const parsed = renameSceneSchema.safeParse({ name: new FormData(event.currentTarget).get('name') });
-    if (!parsed.success) { setRenameError('Bitte geben Sie einen gültigen Namen ein.'); return; }
-    setRenameBusy(true); setRenameError('');
-    try {
-      const result = sceneSchema.parse(await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}`, parsed.data, 'PATCH'));
-      setSceneName(result.name);
-      setRenamingScene(false);
-    } catch (error) {
-      setRenameError(error instanceof ApiError ? error.message : 'Das Bühnenbild konnte nicht umbenannt werden.');
-    } finally { setRenameBusy(false); }
-  }
-  const dirty = venueDirty || saveState.dirty || !!groupPreview || !!placing || inspectorPending;
-  const onDirtyRef = useRef(onDirty);
-  onDirtyRef.current = onDirty;
-  useEffect(() => { onDirtyRef.current(dirty); }, [dirty]);
+  const svg = useRef<SVGSVGElement>(null);
+  const feedbackCapture = useRef<StageCaptureHandle | null>(null);
+  const setFeedbackCapture = useCallback((handle: StageCaptureHandle | null) => { feedbackCapture.current = handle; }, []);
+  const drag = useRef<PlanGesture | undefined>(undefined);
+  const stageGesture = useRef<{ layout: Layout; members: Member[]; resolved: readonly ResolvedLayoutObject[] } | undefined>(undefined);
+  const resizeGesture = useRef<Layout | undefined>(undefined);
+  const panDrag = useRef<{ clientX: number; clientY: number; panX: number; panY: number } | undefined>(undefined);
+  const marquee = useRef<MarqueeState | undefined>(undefined);
+  const [marqueePreview, setMarqueePreview] = useState<MarqueeState>();
+  const dock = useEditorDock(workbench ? 'workbench-v3' : 'scene');
   useEffect(() => {
-    if (readOnly) return;
-    const tick = window.setInterval(() => {
-      request(`/api/workspaces/${workspaceId}/scenes/${initial.id}/lease/heartbeat`, {}).catch(error => {
-        saver.markConflict('lease');
-      });
-    }, LEASE_HEARTBEAT_MS);
-    return () => clearInterval(tick);
-  }, [readOnly, saver, workspaceId, initial.id]);
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if (saver.getSnapshot().dirty || busyGesture() || inspectorPendingRef.current) { event.preventDefault(); event.returnValue = ''; }
+    if (workbench) writeWorkspacePreference(sideLibraryKey, libraryBesideViewport ? 'open' : 'closed');
+  }, [workbench, sideLibraryKey, libraryBesideViewport]);
+  const insertion = useRef<{ id: string; rotation: number }>(undefined);
+  const catalogueDrag = useRef<InsertChoice>(undefined);
+  const catalog = useLayoutParts(workspaceId, state.present);
+  const supports = useMemo(() => supportingSurfaces(venue), [venue]);
+  const supportOptionsForLayout = useMemo(() => layoutSupportOptions(venue), [venue]);
+  const committedResolution = useMemo(
+    () => resolveLayoutObjectDetails(state.present, catalog.index, supportOptionsForLayout),
+    [state.present, catalog.index, supportOptionsForLayout],
+  );
+  const resolution = useMemo(
+    () => shown === state.present ? committedResolution : resolveLayoutObjectDetails(shown, catalog.index, supportOptionsForLayout),
+    [shown, state.present, committedResolution, catalog.index, supportOptionsForLayout],
+  );
+  const objects = resolution.objects;
+  const selected = objects.find(object => object.object.id === selectedIds[0]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedMembers: Member[] = selectedIds.map(id => ({ kind: 'object' as const, id }));
+  const snapShapes = useMemo(() => objectSnapShapes(objects), [objects]);
+  const selectedGroup = selectedMembers[0] ? groupContaining(shown, selectedMembers[0]) : undefined;
+  const overlapIds = useMemo(() => overlappingResolvedObjectIds(objects), [objects]);
+  const committedObjects = committedResolution.objects;
+  const stockReview = useMemo(() => {
+    if (!workbench || stockStatus !== 'ready' || !stockCounts || catalog.loading) return undefined;
+    return sceneLists({
+      objects: committedObjects, context: catalog.index.context, stock: inventoryOf(stockItems, stockCounts),
+      scene: { id: initial.id, name: sceneName }, joints: state.present.joints,
+    }).stock;
+  }, [workbench, stockStatus, stockCounts, stockItems, catalog.loading, catalog.index, committedObjects, initial.id, sceneName, state.present.joints]);
+  const stockCheckFailed = workbench && stockStatus !== 'loading' && (stockStatus === 'failed' || !stockCounts);
+  const stockWarnings = stockReview?.warnings;
+  const warnings = useMemo(() => projectSceneIssues(venue, resolution, stockWarnings, catalog.error, stockCheckFailed),
+    [venue, resolution, stockWarnings, catalog.error, stockCheckFailed]);
+  const sceneCurtains = useMemo(() => effectiveCurtains(venue, shown), [venue, shown]);
+  const venueDoors = useMemo(() => venueDooredWalls(venue), [venue]);
+  const selectedCurtain = fixtureSelection?.kind === 'curtain'
+    ? sceneCurtains.find(item => item.id === fixtureSelection.id) : undefined;
+  const selectedVenueDoor = fixtureSelection?.kind === 'door'
+    ? venueDoors.find(wall => wall.id === fixtureSelection.id) : undefined;
+  const resolvedDimensions = useMemo(() => (shown.dimensions ?? []).flatMap(dimension => {
+    const resolved = resolveDimension(dimension, venue, shown, objects);
+    return resolved ? [resolved] : [];
+  }), [shown, venue, objects]);
+  const dimensionPreview = dimensioning?.a && dimensioning.b && dimensioning.cursor ? (() => {
+    const placed = dimensionFromPlacement(dimensioning.a.point, dimensioning.b.point, dimensioning.cursor);
+    return {
+      id: 'preview', orientation: placed.orientation,
+      a: dimensioning.a.point, b: dimensioning.b.point, offset: placed.offset,
+      valueMm: dimensionValue(placed.orientation, dimensioning.a.point, dimensioning.b.point),
     };
-    window.addEventListener('beforeunload', warn);
-    // Dispose only on unmount — onDirty identity changes whenever Plans
-    // re-renders from dirty, and clearing the debounce timer left status stuck on pending.
-    return () => { window.removeEventListener('beforeunload', warn); saver.dispose(); onDirtyRef.current(false); };
-  }, [saver]);
-  function afterPending(command: () => void) {
-    if (!pendingCount.current) { command(); return; }
-    void confirmDiscardPending(true).then(ok => {
-      if (!ok) return;
-      pendingCount.current = 0;
-      inspectorPendingRef.current = false;
-      setInspectorPending(false);
-      setInspectorEpoch(value => value + 1);
-      command();
-    });
-  }
-  function pendingBlocksEdit() {
-    if (!pendingCount.current) return false;
-    setSnapStatus('Bitte Eingaben zuerst übernehmen oder verwerfen.');
-    return true;
-  }
-  function apply(next: History) {
-    if (pendingBlocksEdit()) return;
-    if (readOnly || busyGesture() || next === current.current) return;
-    current.current = next;
-    setState(next);
-    saver.queue(next.present);
-    recordFeedbackActivity({ action: 'editor.change', area: 'plans' });
-  }
-  function commit(layout: Layout) {
-    const withSupports = reassignLayoutSupports(stripLayoutReportTemplates(layout), venue);
-    const valid = layoutSchema.safeParse(withSupports);
-    if (!valid.success) { setSnapStatus('Änderung nicht übernommen: ungültige Maße oder Objektverweise.'); return; }
-    apply(execute(current.current, valid.data));
-  }
-  function adoptVenue(result: { venueVersionId?: string; venue: VenueGeometry; layout: Layout; revision: number; venueUpdateAvailable: boolean }) {
-    setVenue(result.venue);
-    if (result.venueVersionId) setVenueVersionId(result.venueVersionId);
-    const next = history({
-      ...stripLayoutReportTemplates(result.layout), braces: result.layout.braces ?? [], connections: result.layout.connections ?? [],
-      groups: result.layout.groups ?? [], placeholders: result.layout.placeholders ?? [],
-    });
-    current.current = next;
-    setState(next);
-    saver.adopt(next.present, result.revision);
-    setUpdateAvailable(!!result.venueUpdateAvailable);
-  }
-  function replace(wall: Wall) { commit({ ...current.current.present, walls: current.current.present.walls.map(item => item.id === wall.id ? wall : item) }); }
-  function applyWall(wall: Wall) {
-    const present = current.current.present;
-    const withPrimary = { ...present, walls: present.walls.map(item => item.id === wall.id ? wall : item) };
-    const wallIds = memberIdsByKind(selection(), 'wall');
-    const targets = wallIds.includes(wall.id) ? wallIds : [wall.id];
-    commit(applyWallSurfaces(withPrimary, targets, wall.surfaces));
-  }
-  function applyPlatform(platform: Platform) {
-    const present = current.current.present;
-    const withPrimary = { ...present, platforms: (present.platforms ?? []).map(item => item.id === platform.id ? platform : item) };
-    const platformIds = memberIdsByKind(selection(), 'platform');
-    const targets = platformIds.includes(platform.id) ? platformIds : [platform.id];
-    commit(applyPlatformSurfaces(withPrimary, targets, platform.surfaces));
-  }
-  function applyType(type: WallElementType) {
-    const present = current.current.present;
-    const types = typesOf(present);
-    commit({
-      ...present,
-      wallTypes: types.some(item => item.id === type.id) ? types.map(item => item.id === type.id ? type : item) : [...types, type],
-      walls: present.walls.map(wall => wall.typeId === type.id ? { ...wall, width: type.width, height: type.height, thickness: type.thickness } : wall),
-    });
-    setSelectedType(type.id);
-  }
-  function beginPlacingWall(type?: WallElementType) {
-    const present = current.current.present;
-    if (readOnly || busyGesture() || present.walls.length >= 250) return;
-    setDimensioning(null);
-    setSelectedDimension(undefined);
-    const types = typesOf(present);
-    let pendingType: WallElementType | undefined;
-    let wall: Wall;
-    if (type) {
-      const known = types.find(item => item.id === type.id)
-        ?? types.find(item => sameGeometry(item, type));
-      const resolved = known ?? type;
-      pendingType = known ? undefined : resolved;
-      wall = {
-        ...newWall(crypto.randomUUID(), venue.width / 2, venue.depth / 2),
-        typeId: resolved.id, label: resolved.name, width: resolved.width, height: resolved.height, thickness: resolved.thickness,
-      };
-      setSelectedType(resolved.id);
-    } else {
-      wall = newWall(crypto.randomUUID(), venue.width / 2, venue.depth / 2);
-    }
-    const draft = { wall, pendingType };
-    placingRef.current = draft;
-    setPlacing(draft);
-    setGuides([]);
-    setSnapStatus('Klicken zum Platzieren · Escape abbricht');
-  }
-  function cancelPlacing() {
-    objectPlacement.current = undefined; setGroupPreview(undefined);
-    placingRef.current = undefined;
-    setPlacing(undefined);
-    setGuides([]);
-    setSnapStatus(undefined);
-  }
-  function commitPlacing() {
-    const object = objectPlacement.current;
-    if (object) {
-      objectPlacement.current = undefined; setGroupPreview(undefined);
-      commit(object.latest);
-      setSelection(object.members, true);
-      if (object.consumed) setClipboard(undefined);
-      else if (object.members.length) setClipboard(copySelection(object.latest, object.members));
-      setGuides([]); setSnapStatus(undefined); return;
-    }
-    const draft = placingRef.current;
-    if (!draft) return;
-    const present = current.current.present;
-    if (present.walls.length >= 250) { cancelPlacing(); return; }
-    const types = typesOf(present);
-    placingRef.current = undefined;
-    commit({
-      ...present,
-      wallTypes: draft.pendingType ? [...types, draft.pendingType] : present.wallTypes,
-      walls: [...present.walls, draft.wall],
-    });
-    placingRef.current = undefined;
-    setPlacing(undefined);
-    setGuides([]);
-    setSnapStatus(undefined);
-    pick({ kind: 'wall', id: draft.wall.id }, false, true);
-  }
-  function placeType(type: WallElementType) {
-    beginPlacingWall(type);
-  }
-  function removeType(id: string) {
-    const present = current.current.present;
-    commit({
-      ...present,
-      wallTypes: typesOf(present).filter(type => type.id !== id),
-      walls: present.walls.map(wall => wall.typeId === id ? { ...wall, typeId: undefined } : wall),
-    });
-    setSelectedType(undefined);
-  }
-  function replaceBrace(brace: Brace) { commit({ ...current.current.present, braces: current.current.present.braces.map(item => item.id === brace.id ? brace : item) }); }
-  function replacePlaceholder(item: Placeholder) {
-    commit({ ...current.current.present, placeholders: (current.current.present.placeholders ?? []).map(entry => entry.id === item.id ? item : entry) });
-  }
-  function replacePlatform(platform: Platform) {
-    applyPlatform(platform);
-  }
-  function replaceStair(stair: StairUnit) {
-    commit({ ...current.current.present, stairs: (current.current.present.stairs ?? []).map(item => item.id === stair.id ? stair : item) });
-  }
-  function clearSelection(force = false) {
-    if (force || pendingCount.current === 0) {
-      pickedRef.current = []; setPicked([]); setFixtureSelection(undefined); setSelectedDimension(undefined); setSelectedCableRunId(undefined); setSelectedCableVertex(undefined);
-      return;
-    }
-    void confirmDiscardPending(true).then(ok => {
-      if (!ok) return;
-      pickedRef.current = []; setPicked([]); setFixtureSelection(undefined); setSelectedDimension(undefined); setSelectedCableRunId(undefined); setSelectedCableVertex(undefined);
-    });
-  }
-  function setSelection(members: ClipboardMember[], force = false) {
-    if (force || pendingCount.current === 0) {
-      pickedRef.current = members; setPicked(members); setFixtureSelection(undefined); setSelectedDimension(undefined);
-      return;
-    }
-    void confirmDiscardPending(true).then(ok => {
-      if (!ok) return;
-      pickedRef.current = members; setPicked(members); setFixtureSelection(undefined); setSelectedDimension(undefined);
-    });
-  }
-  function selectDimension(id: string) {
-    setDimensioning(null);
-    setSnapStatus(undefined);
-    const select = () => {
-      pickedRef.current = [];
-      setPicked([]);
-      setFixtureSelection(undefined);
-      setSelectedDimension(id);
-    };
-    if (pendingCount.current === 0) select();
-    else void confirmDiscardPending(true).then(ok => { if (ok) select(); });
-  }
-  function selection(): ClipboardMember[] {
-    const present = current.current.present;
-    const ids = new Set([...present.walls, ...present.braces, ...present.platforms ?? [], ...present.stairs ?? [], ...present.placeholders ?? []].map(item => item.id));
-    return pickedRef.current.filter(item => ids.has(item.id));
-  }
-  function applyHits(hit: ClipboardMember[], additive: boolean) {
-    setSelection(additive ? [...selection(), ...hit.filter(item => !selection().some(old => old.id === item.id))] : hit);
-  }
-  function pick(member: ClipboardMember, additive: boolean, force = false) {
-    if (busyGesture() && !force) return;
-    const old = selection();
-    if (additive) setSelection(old.some(item => item.id === member.id) ? old.filter(item => item.id !== member.id) : [member, ...old], force);
-    else {
-      const group = member.kind === 'platform' ? undefined : groupContaining(current.current.present, { kind: member.kind, id: member.id });
-      setSelection(group ? [member, ...group.members.filter(item => item.id !== member.id)] : [member], force);
-    }
-  }
-  function pickVenueFixture(fixture: VenueFixtureSelection) {
-    if (busyGesture()) return;
-    if (pendingCount.current === 0) {
-      pickedRef.current = [];
-      setPicked([]);
-      setFixtureSelection(fixture);
-      setSelectedDimension(undefined);
-      return;
-    }
-    void confirmDiscardPending(true).then(ok => {
-      if (!ok) return;
-      pickedRef.current = [];
-      setPicked([]);
-      setFixtureSelection(fixture);
-      setSelectedDimension(undefined);
-    });
-  }
-  function remove() {
-    if (busyGesture()) return;
-    afterPending(() => { commit(removeSelection(current.current.present, selection())); clearSelection(true); });
-  }
-  function copy() {
-    if (busyGesture()) return;
-    const taken = copySelection(current.current.present, selection());
-    if (taken) setClipboard(taken);
-  }
-  function cut() {
-    if (busyGesture()) return;
-    afterPending(() => {
-    const result = cutSelection(current.current.present, selection());
-    if (!result.clipboard) return;
-    setClipboard(result.clipboard);
-    commit(result.layout);
-    clearSelection(true);
-    });
-  }
-  function paste() {
-    if (busyGesture() || !clipboard) return;
-    if (viewMode === 'stage') setViewMode('plan');
-    const cursor = lastPlanPoint.current;
-    const pivot = clipboardPivot(clipboard) ?? cursor;
-    const result = pasteClipboard(current.current.present, clipboard, () => crypto.randomUUID(), {
-      x: cursor.x - pivot.x, y: cursor.y - pivot.y,
-    });
-    if (!result.pasted.length) return;
-    beginObjectPlacement(result.layout, result.pasted, cursor, result.consumed);
-    setSelection(result.pasted, true);
-    if (result.consumed) setClipboard(undefined);
-  }
-  function finishCableDrawing(path: { x: number; y: number }[]) {
-    if (path.length < 2 || (current.current.present.cableRuns ?? []).length >= 250) {
-      setCableDrawing(null);
-      setSnapStatus(path.length < 2 ? 'Kabelweg braucht mindestens zwei Punkte.' : undefined);
-      return;
-    }
-    const run = newCableRun(crypto.randomUUID(), path);
-    const end = path.at(-1)!;
-    const pin = (venue.connectionPoints ?? []).find(item => Math.hypot(item.x - end.x, item.y - end.y) <= 250);
-    const finished = pin
-      ? setCableRunVertex({ ...run, end: { ...run.end, label: pin.label, connectionPointId: pin.id } }, run.path.length - 1, { x: pin.x, y: pin.y })
-      : run;
-    commit({ ...current.current.present, cableRuns: [...current.current.present.cableRuns ?? [], finished] });
-    setSelectedCableRunId(finished.id);
-    setCablesOpen(true);
-    setCableDrawing(null);
-    setSnapStatus(undefined);
-  }
+  })() : undefined;
   const cableDraftPath = cableDrawing ? (() => {
     const { points, cursor } = cableDrawing;
     if (!cursor) return points;
@@ -579,181 +430,213 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (last && last.x === cursor.x && last.y === cursor.y) return points;
     return [...points, cursor];
   })() : undefined;
+  const latestById = useMemo(() => new Map(catalog.summaries.map(part => [part.id, part.latestRevision])), [catalog.summaries]);
+  const summaryById = useMemo(() => new Map(catalog.summaries.map(part => [part.id, part])), [catalog.summaries]);
+  const supportOptions = useMemo(() => [
+    ...supports.map(surface => ({ id: surface.id, label: surface.label })),
+    ...objects.filter(object => object.resolved.surfaces.length > 0).map(object => ({ id: object.object.id, label: `${object.object.label} · Bauteilfläche` })),
+  ], [supports, objects]);
+
+  const readOnly = permissionReadOnly || saveState.status === 'conflict';
+  useDocumentTab(workbench ? sceneName : undefined, `Bühnenbild · ${initial.productionName}`, readOnly, saveState.status === 'saving');
+  const exchangeBlocked = saveState.dirty || venueDirty || pendingForms > 0;
+  const sceneLease = useEditingLease(`/api/workspaces/${workspaceId}/scenes/${initial.id}`, !permissionReadOnly, workbench);
+
+  useEffect(() => { recordFeedbackActivity({ action: `save.${saveState.status}`, area: 'plans' }); }, [saveState.status]);
   useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if ((event as KeyboardEvent & { stageToolExitHandled?: boolean }).stageToolExitHandled) return;
-      if (venueOpen) return;
-      if (cableDrawing && (event.key === 'Enter' || event.key === 'NumpadEnter') && !editingText(event.target)) {
-        event.preventDefault();
-        finishCableDrawing(cableDrawing.points);
-        return;
-      }
-      const command = editorCommand(event);
-      if (!command) return;
-      event.preventDefault();
-      if (command === 'cancel') {
-        if (cableDrawing) { setCableDrawing(null); setSnapStatus(undefined); return; }
-        if (dimensioning) { setDimensioning(null); setSnapStatus(undefined); return; }
-        if (placingRef.current || objectPlacement.current) cancelPlacing();
-        else if (cableVertexDrag.current || planGesture.current || marqueeDrag.current || panDrag.current) finish(true);
-        else if (selectedCableVertex !== undefined) { setSelectedCableVertex(undefined); return; }
-        else if (selectedCableRunId) { setSelectedCableRunId(undefined); setSelectedCableVertex(undefined); return; }
-        else if (!stageGesture.current) clearSelection();
-        return;
-      }
-      if (readOnly || busyGesture()) return;
-      if (command === 'undo') afterPending(() => apply(undo(current.current)));
-      else if (command === 'redo') afterPending(() => apply(redo(current.current)));
-      else if (command === 'copy') copy();
-      else if (command === 'cut') cut();
-      else if (command === 'paste') paste();
-      else if (command === 'save') saver.saveNow();
-      else if (command === 'delete') {
-        if (selectedCableRunId) {
-          const run = current.current.present.cableRuns?.find(item => item.id === selectedCableRunId);
-          if (run && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < run.path.length - 1 && run.path.length > 2) {
-            commit({
-              ...current.current.present,
-              cableRuns: (current.current.present.cableRuns ?? []).map(item => item.id === selectedCableRunId
-                ? removeCableRunVertex(item, selectedCableVertex) : item),
-            });
-            setSelectedCableVertex(undefined);
-          } else {
-            commit({ ...current.current.present, cableRuns: (current.current.present.cableRuns ?? []).filter(item => item.id !== selectedCableRunId) });
-            setSelectedCableRunId(undefined);
-            setSelectedCableVertex(undefined);
-          }
-        } else if (selectedDimension) {
-          commit({ ...current.current.present, dimensions: (current.current.present.dimensions ?? []).filter(item => item.id !== selectedDimension) });
-          setSelectedDimension(undefined);
-        } else remove();
-      }
-    };
-    window.addEventListener('keydown', shortcut);
-    return () => window.removeEventListener('keydown', shortcut);
-  });
-  const selectedWall = state.present.walls.find(wall => wall.id === selected);
-  const selectedWallCount = selection().filter(item => item.kind === 'wall').length;
-  const wallTypes = typesOf(state.present);
-  const selectedBraceItem = state.present.braces.find(brace => brace.id === selectedBrace);
-  const selectedPlatformItem = (state.present.platforms ?? []).find(item => item.id === selectedPlatform);
-  const selectedStairItem = (state.present.stairs ?? []).find(item => item.id === selectedStair);
-  const selectedPlaceholderItem = (state.present.placeholders ?? []).find(item => item.id === selectedPlaceholder);
-  const groupPicked = picked.filter((item): item is GroupMember => item.kind !== 'platform');
-  const activeGroup = groupPicked.map(member => groupContaining(state.present, member)).find(item => item);
-  const canGroup = canFormGroup(state.present, groupPicked);
-  const surfaces = supportingSurfaces(venue, state.present);
-  const diagnostics = layoutDiagnostics(state.present, venue);
-  const liveLayout = groupPreview ?? state.present;
-  const overheadWarnings = overheadClearance(liveLayout, venue);
-  const overlapWarnings = keepClearWarnings(venue, {
-    ...liveLayout,
-    placeholders: [...(liveLayout.placeholders ?? []), ...(venue.placeholders ?? [])],
-  });
-  const raised = surfaces.find(surface => surface.id !== AUDIENCE_FLOOR_ID);
-  function point(event: { clientX: number; clientY: number }) {
-    const matrix = svg.current?.getScreenCTM();
-    if (!matrix) return { x: 0, y: 0 };
-    const value = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    return { x: Math.round(value.x), y: Math.round(-value.y) };
+    if (!permissionReadOnly && !workbench) void sceneLease.acquire();
+  }, [permissionReadOnly, workbench]);
+  useEffect(() => {
+    if (workbench && !permissionReadOnly && !sceneLease.holding && sceneLease.message) saver.markConflict('lease');
+  }, [workbench, permissionReadOnly, sceneLease.holding, sceneLease.message, saver]);
+  useEffect(() => {
+    let active = true;
+    setStockStatus('loading');
+    const itemsRequest = listStockItems(workspaceId, workbench ? { includeArchived: true } : undefined);
+    const countsRequest = workbench ? listStockCounts(workspaceId) : Promise.resolve(undefined);
+    void Promise.allSettled([itemsRequest, countsRequest]).then(([items, counts]) => {
+      if (!active) return;
+      setStockStatus(items.status === 'fulfilled' ? 'ready' : 'failed');
+      setStockItems(items.status === 'fulfilled' ? items.value : []);
+      setStockCounts(counts.status === 'fulfilled' ? counts.value : undefined);
+    });
+    return () => { active = false; };
+  }, [workspaceId, workbench, stockAttempt]);
+  useEffect(() => () => saver.dispose(), [saver]);
+  useEffect(() => { onDirty(saveState.dirty || venueDirty || pendingForms > 0); }, [saveState.dirty, venueDirty, pendingForms, onDirty]);
+  useEffect(() => {
+    if (saveState.status === 'saved' && saveState.revision > initial.revision) onSaved(initial.id);
+  }, [saveState.status, saveState.revision, initial.id, initial.revision, onSaved]);
+  useEffect(() => {
+    setSelectedIds(ids => ids.filter(id => state.present.objects.some(object => object.id === id)));
+  }, [state.present.objects]);
+
+  function commit(layout: Layout) {
+    if (workbench && readOnly) return;
+    setPreview(undefined);
+    transact(layout);
+    recordFeedbackActivity({ action: 'editor.change', area: 'plans' });
   }
-  function busyGesture() {
-    return !!(placingRef.current || objectPlacement.current || planGesture.current || stageGesture.current || marqueeDrag.current || panDrag.current || cableVertexDrag.current);
+  function commitObject(object: LayoutObject) {
+    commit({ ...state.present, objects: state.present.objects.map(item => item.id === object.id ? object : item) });
   }
-  function startPan(event: PointerEvent<SVGSVGElement>) {
-    if (event.button === 1) {
-      if (busyGesture()) return;
-      event.preventDefault(); event.stopPropagation();
-      panDrag.current = { clientX: event.clientX, clientY: event.clientY, panX: viewPan.x, panY: viewPan.y };
-      event.currentTarget.style.cursor = 'grabbing';
-      event.currentTarget.setPointerCapture(event.pointerId);
-      return;
-    }
-    // Letterboxed empty SVG chrome has no painted children — start rubberband anywhere in the 2D view.
-    if (event.button === 0 && event.target === event.currentTarget) startMarquee(event);
+  function removeSelected() {
+    if (readOnly || !selectedIds.length) return;
+    commit(removeSelection(state.present, selectedIds.map(id => ({ kind: 'object', id }))));
+    setSelectedIds([]);
   }
-  function startObject(event: PointerEvent<SVGGElement>, member: ClipboardMember, operation: TransformOperation = 'translate') {
-    if (event.button !== 0) return;
-    event.stopPropagation();
-    if (busyGesture()) return;
-    if (event.shiftKey) { pick(member, true); return; }
-    if (pendingBlocksEdit()) return;
-    const previousSelection = selection();
-    if (!previousSelection.some(item => item.id === member.id)) pick(member, false);
+  function removeCurrentSelection() {
     if (readOnly) return;
-    const members = selection();
-    const pivot = selectionPivot(current.current.present, members);
-    if (!pivot) return;
-    planGesture.current = { start: current.current.present, latest: current.current.present, members, previousSelection, pointer: point(event), pivot, operation };
-    setGroupPreview(current.current.present);
+    if (selectedCableRunId) {
+      const run = state.present.cableRuns?.find(item => item.id === selectedCableRunId);
+      if (run && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < run.path.length - 1 && run.path.length > 2) {
+        commit({
+          ...state.present,
+          cableRuns: (state.present.cableRuns ?? []).map(item => item.id === selectedCableRunId
+            ? removeCableRunVertex(item, selectedCableVertex) : item),
+        });
+        setSelectedCableVertex(undefined);
+      } else {
+        commit({ ...state.present, cableRuns: (state.present.cableRuns ?? []).filter(item => item.id !== selectedCableRunId) });
+        setSelectedCableRunId(undefined);
+        setSelectedCableVertex(undefined);
+      }
+    } else if (selectedDimension) {
+      commit({ ...state.present, dimensions: (state.present.dimensions ?? []).filter(item => item.id !== selectedDimension) });
+      setSelectedDimension(undefined);
+    } else if ((state.present.placeholders ?? []).some(item => selectedIds.includes(item.id))) {
+      commit({ ...state.present, placeholders: (state.present.placeholders ?? []).filter(item => !selectedIds.includes(item.id)) });
+      setSelectedIds([]);
+    } else removeSelected();
+  }
+  function performUndo() {
+    const next = undo(state);
+    setState(next);
+    saver.queue(next.present);
+    recordFeedbackActivity({ action: 'editor.undo', area: 'plans' });
+  }
+  function performRedo() {
+    const next = redo(state);
+    setState(next);
+    saver.queue(next.present);
+    recordFeedbackActivity({ action: 'editor.redo', area: 'plans' });
+  }
+  function planPoint(event: Pick<PointerEvent<SVGSVGElement | SVGGElement>, 'clientX' | 'clientY'>) {
+    const matrix = svg.current?.getScreenCTM();
+    if (!matrix) return { x: venue.width / 2, y: venue.depth / 2 };
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    return { x: point.x, y: -point.y };
+  }
+  const busyGesture = () => !!(drag.current || stageGesture.current || resizeGesture.current || marquee.current || panDrag.current || objectPlacement.current || cableVertexDrag.current);
+  function clearGestureFeedback() { setPreview(undefined); setGuides([]); setSnapStatus(undefined); }
+  function clearPlanSelection() {
+    setSelectedDimension(undefined);
+    setSelectedCableRunId(undefined);
+    setSelectedCableVertex(undefined);
+    setFixtureSelection(undefined);
+  }
+  function cancelPlacement() {
+    const active = !!objectPlacement.current;
+    objectPlacement.current = undefined;
+    setPlacingGhost(false);
+    if (!active) return;
+    setPreview(undefined);
+    setGuides([]);
+    setSnapStatus(undefined);
+    setSelectedIds([]);
+  }
+  function cancelGesture() {
+    const placing = !!objectPlacement.current;
+    drag.current = undefined; stageGesture.current = undefined; marquee.current = undefined; panDrag.current = undefined;
+    cableVertexDrag.current = undefined;
+    objectPlacement.current = undefined;
+    setPlacingGhost(false);
+    setMarqueePreview(undefined);
+    clearGestureFeedback();
+    if (placing) setSelectedIds([]);
+    resizeGesture.current = undefined;
+  }
+  function beginGesture(event: PointerEvent<SVGGElement>, ids: string[], operation: TransformOperation) {
+    const members: Member[] = ids.map(id => ({ kind: 'object', id }));
+    const point = planPoint(event);
     event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      start: state.present, resolved: objects, members, point, operation, latest: state.present,
+      pivot: selectionPivot(state.present, members) ?? point,
+    };
   }
-  const start = (event: PointerEvent<SVGGElement>, wall: Wall) => startObject(event, { kind: 'wall', id: wall.id });
-  const startBrace = (event: PointerEvent<SVGGElement>, item: Brace) => startObject(event, { kind: 'brace', id: item.id });
-  const startPlatform = (event: PointerEvent<SVGGElement>, item: Platform) => startObject(event, { kind: 'platform', id: item.id });
-  const startStair = (event: PointerEvent<SVGGElement>, item: StairUnit) => startObject(event, { kind: 'stair', id: item.id });
-  const startPlaceholder = (event: PointerEvent<SVGGElement>, item: Placeholder) => startObject(event, { kind: 'placeholder', id: item.id });
-  const startRotate = (event: PointerEvent<SVGGElement>, item: Wall) => startObject(event, { kind: 'wall', id: item.id }, 'rotate');
-  const startRotateBrace = (event: PointerEvent<SVGGElement>, item: Brace) => startObject(event, { kind: 'brace', id: item.id }, 'rotate');
-  const startPlatformRotate = (event: PointerEvent<SVGGElement>, item: Platform) => startObject(event, { kind: 'platform', id: item.id }, 'rotate');
-  const startRotateStair = (event: PointerEvent<SVGGElement>, item: StairUnit) => startObject(event, { kind: 'stair', id: item.id }, 'rotate');
-  const startRotatePlaceholder = (event: PointerEvent<SVGGElement>, item: Placeholder) => startObject(event, { kind: 'placeholder', id: item.id }, 'rotate');
-  function startMarquee(event: PointerEvent<Element>) {
-    if (event.button !== 0 || readOnly || busyGesture()) return;
-    const position = point(event);
-    marqueeDrag.current = { ...position, additive: event.shiftKey, endX: position.x, endY: position.y, previousSelection: selection() };
-    if (!event.shiftKey) clearSelection();
-    setMarqueeBox(normalizeBounds(position, position));
-    (event.currentTarget as Element).setPointerCapture(event.pointerId);
-  }
-  function updatePlacingAt(position: { x: number; y: number }, bypass: boolean) {
-    lastPlanPoint.current = position;
-    const object = objectPlacement.current;
-    if (object) {
-      const result = transformLayoutGesture(object.start, venue, object.members, { x: position.x - object.origin.x, y: position.y - object.origin.y, rotation: 0 }, 'translate', bypass);
-      object.latest = result.layout; setGroupPreview(result.layout); setGuides(result.guides);
-      setSnapStatus(snapStatusText({ guides: result.guides })
-        ?? (overlappingObjectIds(result.layout).size
-          ? 'Überschneidung · Klicken zum Platzieren · Escape abbricht'
-          : 'Klicken zum Platzieren · Escape abbricht'));
+  function beginObjectDrag(event: PointerEvent<SVGGElement>, object: (typeof objects)[number]) {
+    if (event.button !== 0 || busyGesture()) return;
+    event.stopPropagation();
+    if (workbench && pendingForms > 0) {
+      event.preventDefault();
+      setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
       return;
     }
-    const draft = placingRef.current;
-    if (!draft) return;
-    const clamp = (value: number) => Math.max(-100000, Math.min(100000, Math.round(value)));
-    const types = draft.pendingType ? [...typesOf(current.current.present), draft.pendingType] : typesOf(current.current.present);
-    const walls = planningWalls(current.current.present, venue);
-    const next = { ...draft.wall, x: clamp(position.x), y: clamp(position.y) };
-    const snapped = snapWallPose(resolveWall(next, types), walls, venue.stageCentreline, { bypass });
-    const wall = { ...next, x: clamp(snapped.x), y: clamp(snapped.y) };
-    const updated = { ...draft, wall };
-    placingRef.current = updated;
-    setPlacing(updated);
-    setGuides(snapped.guides);
-    const colliding = placementOverlaps(current.current.present, wallFootprint(resolveWall(wall, types)));
-    setSnapStatus(snapStatusText({ guides: snapped.guides })
-      ?? (colliding
-        ? 'Überschneidung · Klicken zum Platzieren · Escape abbricht'
-        : 'Klicken zum Platzieren · Escape abbricht'));
+    const group = groupContaining(shown, { kind: 'object', id: object.object.id });
+    const targetIds = group?.members.map(member => member.id) ?? [object.object.id];
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+    const allSelected = targetIds.every(id => selectedIds.includes(id));
+    const ids = additive
+      ? allSelected ? selectedIds.filter(id => !targetIds.includes(id)) : [...new Set([...selectedIds, ...targetIds])]
+      : selectedIds.includes(object.object.id) ? selectedIds : targetIds;
+    setSelectedIds(ids);
+    clearPlanSelection();
+    if (workbench) svg.current?.focus({ preventScroll: true });
+    if (readOnly || preview || (additive && allSelected)) return;
+    beginGesture(event, ids, 'translate');
   }
-  function move(event: PointerEvent) {
+  function beginRotation(event: PointerEvent<SVGGElement>) {
+    if (event.button !== 0 || readOnly || preview || busyGesture() || !selectedIds.length) return;
+    event.stopPropagation();
+    beginGesture(event, selectedIds, 'rotate');
+  }
+  function updatePlacement(position: PlanPoint, bypass: boolean) {
+    const placing = objectPlacement.current;
+    if (!placing) return;
+    const result = transformLayoutGesture(placing.start, venue, placing.members, {
+      x: position.x - placing.origin.x, y: position.y - placing.origin.y, rotation: 0,
+    }, 'translate', bypass);
+    placing.latest = result.layout;
+    setPreview(result.layout);
+    setGuides(result.guides);
+    setSnapStatus(snapStatusText({ guides: result.guides }) ?? 'Klicken zum Platzieren · Escape bricht ab');
+  }
+  function commitPlacement() {
+    const placing = objectPlacement.current;
+    if (!placing) return;
+    objectPlacement.current = undefined;
+    setPlacingGhost(false);
+    setGuides([]);
+    setSnapStatus(undefined);
+    commit(placing.latest);
+    setSelectedIds(placing.members.map(member => member.id));
+    if (placing.consumed) setClipboard(undefined);
+    else {
+      const copied = copySelection(placing.latest, placing.members);
+      if (copied) setClipboard(copied);
+    }
+  }
+  function moveDrag(event: PointerEvent<SVGSVGElement>) {
+    const point = planPoint(event);
+    lastPlanPoint.current = point;
     const panning = panDrag.current;
     if (panning) {
-      const rect = svg.current?.getBoundingClientRect();
-      if (rect && rect.width && rect.height) {
-        const mmPerPxX = viewW / rect.width;
-        const mmPerPxY = viewH / rect.height;
-        setViewPan({
-          x: panning.panX - (event.clientX - panning.clientX) * mmPerPxX,
-          y: panning.panY + (event.clientY - panning.clientY) * mmPerPxY,
-        });
+      const scale = 1 / (svg.current?.getScreenCTM()?.a || 1);
+      setViewPan({ x: panning.panX - (event.clientX - panning.clientX) * scale, y: panning.panY + (event.clientY - panning.clientY) * scale });
+      return;
+    }
+    if (insertion.current && insertChoice && !readOnly) {
+      const next = placementAt(point, event.altKey || !snapEnabled);
+      if (next) {
+        setPreview(next.layout);
+        setGuides(next.guides);
+        setSnapStatus(snapStatusText(next) ?? `Drehung ${insertion.current.rotation}° · R dreht · Enter platziert · Esc bricht ab`);
       }
       return;
     }
-    const position = point(event);
-    lastPlanPoint.current = position;
-    if (cableDrawing) {
-      setCableDrawing(current => current ? { ...current, cursor: position } : current);
+    if (objectPlacement.current) {
+      updatePlacement(point, event.altKey || !snapEnabled);
       return;
     }
     const cableVertex = cableVertexDrag.current;
@@ -761,156 +644,440 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       const layout = {
         ...cableVertex.start,
         cableRuns: (cableVertex.start.cableRuns ?? []).map(run => run.id === cableVertex.runId
-          ? setCableRunVertex(run, cableVertex.index, position) : run),
+          ? setCableRunVertex(run, cableVertex.index, { x: Math.round(point.x), y: Math.round(point.y) }) : run),
       };
-      setGroupPreview(layout);
+      cableVertex.latest = layout;
+      setPreview(layout);
+      return;
+    }
+    if (cableDrawing) {
+      setCableDrawing(current => current ? { ...current, cursor: point } : current);
+      return;
+    }
+    const current = drag.current;
+    if (!current) {
+      const box = marquee.current;
+      if (box) {
+        box.current = point;
+        setMarqueePreview({ ...box });
+      }
       return;
     }
     const bypass = event.altKey || !snapEnabled;
-    if (placingRef.current || objectPlacement.current) { updatePlacingAt(position, bypass); return; }
-    const marquee = marqueeDrag.current;
-    if (marquee) { marquee.endX = position.x; marquee.endY = position.y; setMarqueeBox(normalizeBounds(marquee, position)); return; }
-    const held = planGesture.current;
-    if (!held) return;
-    const delta = held.operation === 'translate'
-      ? { x: position.x - held.pointer.x, y: position.y - held.pointer.y, rotation: 0 }
-      : { x: 0, y: 0, rotation: planRotationAt(held.pivot, position) - planRotationAt(held.pivot, held.pointer) };
-    const result = transformLayoutGesture(held.start, venue, held.members, delta, held.operation, bypass);
-    held.latest = result.layout;
-    setGroupPreview(result.layout); setGuides(result.guides);
-    setSnapStatus(snapStatusText({ guides: result.guides }));
+    let rotation = 0;
+    if (current.operation === 'rotate') {
+      rotation = planRotationAt(current.pivot, point) - planRotationAt(current.pivot, current.point);
+      rotation = ((rotation + 540) % 360) - 180;
+    }
+    const delta = current.operation === 'rotate'
+      ? { x: 0, y: 0, rotation }
+      : { x: point.x - current.point.x, y: point.y - current.point.y, rotation: 0 };
+    const result = transformLayoutGesture(current.start, venue, current.members, delta, current.operation, bypass, current.resolved);
+    current.latest = result.layout;
+    current.connection = result.connection;
+    setPreview(result.layout);
+    setGuides(result.guides);
+    const turned = current.operation === 'rotate' ? result.layout.objects.find(item => item.id === current.members[0]?.id) : undefined;
+    setSnapStatus(turned && current.members.length === 1
+      ? `Drehung ${Math.round(turned.rotation * 10) / 10}°${bypass ? '' : ' · rastet in 15°-Schritten'}`
+      : snapStatusText({ guides: result.guides }));
   }
-  function finish(cancelled = false) {
-    if (panDrag.current) { panDrag.current = undefined; if (svg.current) svg.current.style.cursor = ''; return; }
+  function endDrag(event: PointerEvent<SVGSVGElement>) {
+    if (panDrag.current) { panDrag.current = undefined; return; }
     if (cableVertexDrag.current) {
-      const preview = groupPreview;
+      const latest = cableVertexDrag.current.latest;
+      const moved = latest !== cableVertexDrag.current.start;
       cableVertexDrag.current = undefined;
-      setGroupPreview(undefined); setGuides([]); setSnapStatus(undefined);
-      if (!cancelled && preview) commit(preview);
+      setPreview(undefined);
+      setGuides([]);
+      setSnapStatus(undefined);
+      if (event.type !== 'pointercancel' && moved) commit(latest);
       return;
     }
-    const marquee = marqueeDrag.current;
-    marqueeDrag.current = undefined; setMarqueeBox(undefined);
-    if (marquee) {
-      if (cancelled) setSelection(marquee.previousSelection);
-      else applyHits(membersInBounds(current.current.present, normalizeBounds(marquee, { x: marquee.endX, y: marquee.endY })), marquee.additive);
+    const current = drag.current;
+    if (!current) {
+      const box = marquee.current;
+      if (!box) return;
+      marquee.current = undefined;
+      setMarqueePreview(undefined);
+      const point = planPoint(event);
+      const moved = Math.hypot(point.x - box.start.x, point.y - box.start.y) > 10;
+      if (!moved) {
+        if (!box.additive) { setSelectedIds([]); clearPlanSelection(); }
+        return;
+      }
+      clearPlanSelection();
+      const hits = membersInBounds(objects, normalizeBounds(box.start, point)).flatMap(member => {
+        const group = groupContaining(shown, member);
+        return group?.members.map(item => item.id) ?? [member.id];
+      });
+      setSelectedIds(currentIds => box.additive
+        ? [...new Set([...currentIds, ...hits])]
+        : [...new Set(hits)]);
       return;
     }
-    const held = planGesture.current;
-    planGesture.current = undefined;
-    setGroupPreview(undefined); setGuides([]); setSnapStatus(undefined);
-    if (!held) return;
-    if (cancelled) setSelection(held.previousSelection);
-    else if (JSON.stringify(held.start) !== JSON.stringify(held.latest)) commit(held.latest);
-  }
-  // Bounds stay fixed during a gesture, so moving an object cannot move its coordinate system.
-  const shown = groupPreview ?? state.present;
-  const sceneCurtains = effectiveCurtains(venue, shown);
-  const selectedCurtain = fixtureSelection?.kind === 'curtain'
-    ? sceneCurtains.find(item => item.id === fixtureSelection.id) : undefined;
-  const selectedVenueDoor = fixtureSelection?.kind === 'door'
-    ? venueDooredWalls(venue).find(wall => wall.id === fixtureSelection.id) : undefined;
-  const groupedIds = new Set(selection().map(item => `${item.kind}:${item.id}`));
-  const selectionBundle = selection().length > 1 ? { members: selection(), rotation: layoutSelectionRotation(state.present, selection()) } : undefined;
-  const selectionCentre = selectionBundle ? selectionPivot(shown, selectionBundle.members) : undefined;
-  const selectionHandleWidth = 1200;
-  const corners = [
-    ...state.present.walls.flatMap(wall => wallCorners(resolveWall(wall, wallTypes))),
-    ...state.present.braces.flatMap(braceCorners),
-    ...(state.present.placeholders ?? []).flatMap(placeholderCorners),
-  ];
-  const floor = measuredOutline(venue);
-  const infra = [...(venue.connectionPoints ?? []), ...(venue.cableRoutingCorridors ?? []).flatMap(corridor => corridor.path),
-    ...(venue.overheadBoxes ?? []).flatMap(overheadBoxCorners),
-    ...(venue.keepClearZones ?? []).flatMap(zone => zone.polygon),
-    ...(venue.stageCentreline ? [venue.stageCentreline] : [])];
-  const minX = Math.min(0, ...floor.map(p => p.x), ...infra.map(p => p.x), ...corners.map(p => p.x)) - 600;
-  const maxX = Math.max(venue.width, ...floor.map(p => p.x), ...infra.map(p => p.x), ...corners.map(p => p.x)) + 600;
-  const minY = Math.min(0, ...floor.map(p => p.y), ...infra.map(p => p.y), ...corners.map(p => p.y)) - 800;
-  const maxY = Math.max(venue.depth, ...floor.map(p => p.y), ...infra.map(p => p.y), ...corners.map(p => p.y)) + 600;
-  const fitW = Math.max(1, maxX - minX), fitH = Math.max(1, maxY - minY);
-  const viewW = fitW / viewZoom, viewH = fitH / viewZoom;
-  const viewCx = (minX + maxX) / 2 + viewPan.x, viewCy = (minY + maxY) / 2 + viewPan.y;
-  const viewBox = `${viewCx - viewW / 2} ${-(viewCy + viewH / 2)} ${viewW} ${viewH}`;
-  const objectOverlaps = objectOverlapWarnings(shown);
-  const overlapIds = overlappingObjectIds(shown);
-  function onPlanWheel(event: WheelEvent) {
-    if (busyGesture()) return;
-    const next = navigatePlan(event, { zoom: viewZoom, pan: viewPan, centre: { x: (minX + maxX) / 2, y: (minY + maxY) / 2 } }, point(event));
-    if (next) { event.preventDefault(); setViewZoom(next.zoom); setViewPan(next.pan); }
-  }
-  useViewportWheel(svg, onPlanWheel, !venueOpen);
-  function stageSelect(id: string, additive: boolean) {
-    if (busyGesture()) return;
-    const member = membersInBounds(current.current.present, { minX: -Infinity, maxX: Infinity, minY: -Infinity, maxY: Infinity }).find(item => item.id === id);
-    if (member) pick(member, additive);
+    drag.current = undefined;
+    setGuides([]); setSnapStatus(undefined);
+    const point = planPoint(event);
+    if (event.type === 'pointercancel' || Math.hypot(point.x - current.point.x, point.y - current.point.y) <= 1) {
+      setPreview(undefined);
+      return;
+    }
+    commit(current.members.length === 1 ? withConnection(current.latest, current.members[0]!.id, current.connection, current.resolved) : current.latest);
   }
   const stageTransform: StageEditing['onTransform'] = (phase, delta, bypass, operation = 'translate') => {
     if (readOnly) return;
-    if (phase === 'begin') { if (!pendingBlocksEdit() && !busyGesture()) { stageGesture.current = { layout: current.current.present, members: selection() }; setGroupPreview(current.current.present); } return; }
-    if (phase === 'cancel') { stageGesture.current = undefined; setGroupPreview(undefined); setGuides([]); return; }
+    if (phase === 'begin') {
+      if (!busyGesture() && selectedMembers.length) {
+        stageGesture.current = { layout: state.present, members: selectedMembers, resolved: objects };
+        setPreview(state.present);
+      }
+      return;
+    }
     const held = stageGesture.current;
+    if (phase === 'cancel') { stageGesture.current = undefined; clearGestureFeedback(); return; }
     if (!held) return;
-    const result = transformLayoutGesture(held.layout, venue, held.members, delta, operation, bypass);
+    const result = transformLayoutGesture(held.layout, venue, held.members, delta, operation, bypass, held.resolved);
     setGuides(result.guides);
-    if (phase === 'preview') setGroupPreview(result.layout);
-    else { stageGesture.current = undefined; setGroupPreview(undefined); setGuides([]); if (JSON.stringify(result.layout) !== JSON.stringify(held.layout)) commit(result.layout); }
+    if (phase === 'preview') { setPreview(result.layout); return; }
+    stageGesture.current = undefined;
+    clearGestureFeedback();
+    if (JSON.stringify(result.layout) !== JSON.stringify(held.layout)) {
+      commit(held.members.length === 1 ? withConnection(result.layout, held.members[0]!.id, result.connection, held.resolved) : result.layout);
+    }
   };
   const stageResize: StageEditing['onPushPull'] = (phase, next) => {
     if (readOnly) return;
-    if (phase === 'begin') { if (!pendingBlocksEdit() && !busyGesture()) { stageGesture.current = { layout: current.current.present, members: selection() }; setGroupPreview(current.current.present); } return; }
-    if (phase === 'cancel') { stageGesture.current = undefined; setGroupPreview(undefined); return; }
-    const held = stageGesture.current;
+    if (phase === 'begin') {
+      if (!busyGesture()) { resizeGesture.current = state.present; setPreview(state.present); }
+      return;
+    }
+    if (phase === 'cancel') { resizeGesture.current = undefined; setPreview(undefined); return; }
+    const held = resizeGesture.current;
     if (!held) return;
-    const result = resizedScene(held.layout, next);
-    if (phase === 'preview') setGroupPreview(result);
-    else { stageGesture.current = undefined; setGroupPreview(undefined); if (JSON.stringify(result) !== JSON.stringify(held.layout)) commit(result); }
+    const result = resizedScene(held, next, catalog.index);
+    if (phase === 'preview') { setPreview(result); return; }
+    resizeGesture.current = undefined;
+    setPreview(undefined);
+    if (JSON.stringify(result) !== JSON.stringify(held)) commit(result);
   };
-  function beginObjectPlacement(
-    layout: Layout,
-    members: ClipboardMember | ClipboardMember[],
-    origin = { x: venue.width / 2, y: venue.depth / 2 },
-    consumed = false,
-  ) {
-    if (readOnly || busyGesture()) return;
+  const resizeDocument = useMemo(
+    () => sceneResizeDocument(shown, venue, catalog.index),
+    [shown, venue, catalog.index],
+  );
+  function cancelTool() {
+    cancelGesture();
+    cancelInsertion();
     setDimensioning(null);
-    setSelectedDimension(undefined);
-    const list = Array.isArray(members) ? members : [members];
-    objectPlacement.current = { start: layout, latest: layout, members: list, origin, consumed };
-    setGroupPreview(layout); setGuides([]); setSnapStatus('Klicken zum Platzieren · Escape abbricht');
+    setCableDrawing(null);
+    setRequisite(undefined);
+    setToolMenu(undefined);
   }
-  function placeAsset(asset: Asset) {
+  function cancelInsertion() {
+    catalogueDrag.current = undefined;
+    setInsertChoice(undefined);
+    if (!insertion.current) return;
+    insertion.current = undefined;
+    clearGestureFeedback();
+  }
+  useEffect(() => {
+    if (readOnly && insertion.current) cancelInsertion();
+  }, [readOnly]);
+
+  function hasInsertionRevision(choice: InsertChoice) {
+    const definition = catalog.index.part({ id: choice.partId, revision: choice.revision });
+    return !!definition && (choice.variant === undefined || definition.variants?.some(variant => variant.key === choice.variant));
+  }
+
+  function beginInsertion(choice: InsertChoice, category?: string) {
+    if (readOnly || busyGesture()) return;
+    if (workbench) {
+      if (pendingForms > 0) {
+        setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
+        return;
+      }
+      if (!hasInsertionRevision(choice)) {
+        setSnapStatus('Bauteilrevision oder Variante nicht verfügbar.');
+        return;
+      }
+    }
+    cancelPlacement();
+    cancelInsertion();
+    setDimensioning(null);
+    setCableDrawing(null);
+    setRequisite(undefined);
+    setSnapStatus(undefined);
+    setToolMenu(undefined);
+    if (category) setLastUsed(used => ({ ...used, [category]: choiceKey(choice) }));
+    setInsertChoice(choice);
+    if (workbench) insertion.current = { id: crypto.randomUUID(), rotation: 0 };
+    return true;
+  }
+  function chooseInsert(choice: InsertChoice, category?: string) {
+    if (!beginInsertion(choice, category)) return;
+    if (workbench) {
+      if (view === 'stage') setView('plan');
+      if (dock.active === 'library' && !dock.pinned) dock.setActive('properties');
+      requestAnimationFrame(() => svg.current?.focus({ preventScroll: true }));
+    } else dock.closeAfterPlacement();
+  }
+  function placementAt(point: PlanPoint, bypass: boolean, choice = insertChoice) {
+    if (!choice || readOnly || (workbench && !hasInsertionRevision(choice))) return;
+    const object: LayoutObject = {
+      id: insertion.current?.id ?? crypto.randomUUID(),
+      label: choice.label,
+      part: { id: choice.partId, revision: choice.revision },
+      ...(choice.variant ? { variant: choice.variant } : {}),
+      x: Math.max(-100000, Math.min(100000, Math.round(point.x))),
+      y: Math.max(-100000, Math.min(100000, Math.round(point.y))),
+      rotation: insertion.current?.rotation ?? 0,
+    };
+    return insertion.current
+      ? previewPartPlacement(state.present, object, venue, catalog.index, bypass)
+      : { layout: { ...state.present, objects: [...state.present.objects, object] }, guides: [] };
+  }
+  function placeAt(point: PlanPoint, bypass = true, choice = insertChoice) {
+    const next = placementAt(point, bypass, choice);
+    const object = next?.layout.objects.at(-1);
+    if (!next || !object) return;
+    cancelInsertion();
+    const placedLayout = 'connection' in next && next.connection
+      ? withConnection(
+          next.layout,
+          object.id,
+          next.connection,
+          resolveLayoutObjectDetails(next.layout, catalog.index, layoutSupportOptions(venue)).objects,
+        )
+      : next.layout;
+    commit(placedLayout);
+    clearPlanSelection();
+    setSelectedIds([object.id]);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    svg.current?.focus({ preventScroll: true });
+  }
+  function startCatalogueDrag(choice: InsertChoice, category: string, event: DragEvent<HTMLButtonElement>) {
+    if (view === 'stage' || !beginInsertion(choice, category)) { event.preventDefault(); return; }
+    catalogueDrag.current = choice;
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData(CATALOGUE_DRAG_TYPE, 'catalogue');
+  }
+
+  function endCatalogueDrag() {
+    if (catalogueDrag.current) cancelInsertion();
+  }
+
+  function acceptCatalogueDrag(event: DragEvent<SVGSVGElement>) {
+    const choice = catalogueDrag.current;
+    if (!choice || !insertion.current || !event.dataTransfer.types.includes(CATALOGUE_DRAG_TYPE)) return;
+    if (readOnly || pendingForms > 0 || busyGesture()) { endCatalogueDrag(); return; }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    return choice;
+  }
+
+  function catalogueDragOver(event: DragEvent<SVGSVGElement>) {
+    const choice = acceptCatalogueDrag(event);
+    if (!choice) return;
+    const point = planPoint(event);
+    lastPlanPoint.current = point;
+    const next = placementAt(point, event.altKey || !snapEnabled, choice);
+    if (!next) return;
+    setPreview(next.layout);
+    setGuides(next.guides);
+    setSnapStatus('Im Grundriss ablegen · Escape bricht ab');
+  }
+
+  function catalogueDrop(event: DragEvent<SVGSVGElement>) {
+    const choice = acceptCatalogueDrag(event);
+    if (!choice) return;
+    placeAt(planPoint(event), event.altKey || !snapEnabled, choice);
+    if (dock.active === 'library' && !dock.pinned) dock.setActive('properties');
+  }
+
+  function placeRequisite(point: { x: number; y: number }) {
+    const definition = requisite?.definition;
+    if (!requisite || definition?.kind !== 'model' || readOnly) return;
+    const item = {
+      ...newPlaceholder('box', crypto.randomUUID(), Math.round(point.x), Math.round(point.y)),
+      label: requisite.name,
+      assetId: requisite.id,
+      modelRotation: definition.rotation,
+      width: definition.width,
+      depth: definition.depth,
+      height: definition.height,
+    };
+    commit({ ...state.present, placeholders: [...(state.present.placeholders ?? []), item] });
+    setSelectedIds([item.id]);
+    setRequisite(undefined);
+  }
+  function backgroundPointer(event: PointerEvent<SVGSVGElement>) {
+    if (busyGesture()) return;
+    if (event.button === 1) {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      panDrag.current = { clientX: event.clientX, clientY: event.clientY, panX: viewPan.x, panY: viewPan.y };
+      return;
+    }
+    if (event.button !== 0) return;
+    if (dimensioning || cableDrawing) return;
+    if (insertChoice) {
+      placeAt(planPoint(event));
+      clearPlanSelection();
+      return;
+    }
+    if (requisite) {
+      placeRequisite(planPoint(event));
+      return;
+    }
+    const point = planPoint(event);
+    const box = { start: point, current: point, additive: event.shiftKey || event.ctrlKey || event.metaKey };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    marquee.current = box;
+    setMarqueePreview(box);
+  }
+  function copy() {
+    const copied = copySelection(state.present, selectedIds.map(id => ({ kind: 'object', id })));
+    if (copied) setClipboard(copied);
+  }
+  function cut() {
+    if (readOnly) return;
+    const result = cutSelection(state.present, selectedIds.map(id => ({ kind: 'object', id })));
+    if (result.clipboard) setClipboard(result.clipboard);
+    commit(result.layout);
+    setSelectedIds([]);
+  }
+  function beginObjectPlacement(layout: Layout, members: ClipboardMember[], origin: PlanPoint, consumed: boolean) {
     if (readOnly || busyGesture()) return;
     setDimensioning(null);
-    setSelectedDimension(undefined);
-    dock.closeAfterPlacement();
-    if (viewMode === 'stage') setViewMode('plan');
-    const definition = asset.definition, id = crypto.randomUUID(), x = venue.width / 2, y = venue.depth / 2;
-    if (definition.kind === 'wall') {
-      const { typeId: _type, panelId: _panel, finishAssignment: _finishAssignment, assemblyNumber: _assembly, ...template } = definition.template;
-      const wall = { ...template, id, label: asset.name, x, y, rotation: 0, supportingSurfaceId: AUDIENCE_FLOOR_ID };
-      const draft = { wall };
-      placingRef.current = draft;
-      setPlacing(draft);
-      setGuides([]);
-      setSnapStatus('Klicken zum Platzieren · Escape abbricht');
-    } else {
-      const brace = definition.kind === 'brace' ? { ...definition.template, id, label: asset.name, x, y, rotation: 0, supportingSurfaceId: AUDIENCE_FLOOR_ID } : undefined;
-      const item = definition.kind === 'model' ? { ...newPlaceholder('box', id, x, y), label: asset.name, assetId: asset.id, width: definition.width, height: definition.height, depth: definition.depth } : undefined;
-      const start = brace ? { ...current.current.present, braces: [...current.current.present.braces, brace] }
-        : { ...current.current.present, placeholders: [...current.current.present.placeholders ?? [], item!] };
-      beginObjectPlacement(start, { kind: brace ? 'brace' : 'placeholder', id }, { x, y });
+    setCableDrawing(null);
+    cancelInsertion();
+    clearPlanSelection();
+    objectPlacement.current = { start: layout, latest: layout, members, origin, consumed };
+    setPlacingGhost(true);
+    setPreview(layout);
+    setGuides([]);
+    setSelectedIds(members.map(member => member.id));
+    setSnapStatus('Klicken zum Platzieren · Escape bricht ab');
+    if (consumed) setClipboard(undefined);
+  }
+  function paste() {
+    if (readOnly || !clipboard || busyGesture()) return;
+    if (view === 'stage') setView('plan');
+    const cursor = lastPlanPoint.current;
+    const pivot = clipboardPivot(clipboard) ?? cursor;
+    const result = pasteClipboard(state.present, clipboard, () => crypto.randomUUID(), {
+      x: cursor.x - pivot.x, y: cursor.y - pivot.y,
+    });
+    if (!result.pasted.length) return;
+    beginObjectPlacement(result.layout, result.pasted, cursor, result.consumed);
+  }
+  async function renameScene() {
+    const next = await askPrompt({
+      title: t("Rename scene", "Bühnenbild umbenennen"),
+      inputLabel: 'Name des Bühnenbilds',
+      defaultValue: sceneName,
+      confirmLabel: t("Rename", "Umbenennen"),
+    });
+    if (!next || next === sceneName || (workbench && !renameSceneAllowed.current())) return;
+    const input = renameSceneSchema.safeParse({ name: next });
+    if (!input.success) { setSnapStatus('Bitte einen gültigen Namen für das Bühnenbild eingeben.'); return; }
+    try {
+      const result = await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}`, input.data, 'PATCH');
+      setSceneName(z.object({ name: z.string() }).parse(result).name);
+      onSaved(initial.id);
+    } catch {
+      setCatalogMessage('Der Name konnte nicht gespeichert werden.');
     }
   }
+  async function renameObject() {
+    if (!selected || selectedIds.length !== 1) return;
+    const { id, label } = selected.object;
+    const next = await askPrompt({
+      title: 'Bauteil umbenennen', inputLabel: 'Bezeichnung', defaultValue: label, confirmLabel: t("Rename", "Umbenennen"),
+    });
+    if (!next || next === label) return;
+    const parsed = layoutObjectSchema.shape.label.safeParse(next);
+    if (!parsed.success) { setSnapStatus('Bitte eine gültige Bezeichnung für das Bauteil eingeben.'); return; }
+    applyObjectName.current(id, label, parsed.data);
+  }
+  async function exportExchange(format: ExchangeFormat) {
+    setCatalogMessage('');
+    try {
+      await downloadExchangeFile(workspaceId, initial.id, sceneName, format);
+    } catch (error) {
+      setCatalogMessage(error instanceof ApiError ? error.message : 'Der Export konnte nicht erstellt werden.');
+    }
+  }
+  function downloadDraft() {
+    const url = URL.createObjectURL(new Blob([
+      JSON.stringify({ ...initial, name: sceneName, revision: saveState.revision, layout: state.present }, null, 2),
+    ], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `buehnenentwurf-${initial.id}.json`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function recoverDraft() {
+    const name = await askPrompt({
+      title: 'Entwurf als Bühnenbildvorlage sichern',
+      message: 'Unter diesem Namen erscheint die Vorlage in der Übersicht.',
+      defaultValue: `${sceneName} – gesicherter Entwurf`,
+      inputLabel: 'Name der Bühnenbildvorlage',
+      confirmLabel: 'Sichern',
+    });
+    if (!name) return;
+    setRecovering(true);
+    setRecoveryMessage('');
+    try {
+      await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}/recover`, {
+        name,
+        layout: state.present,
+        sourceSurfaces: (venue.platforms ?? []).map(({ id, label }) => ({ id, label })),
+      });
+      setRecoveryMessage('Entwurf als Bühnenbildvorlage gesichert. Sie finden ihn in der Übersicht.');
+    } catch (error) {
+      setRecoveryMessage(error instanceof ApiError ? error.message : 'Entwurf konnte nicht gesichert werden. Bitte herunterladen.');
+    } finally {
+      setRecovering(false);
+    }
+  }
+
   function dimensionReach(pixels = 16) {
     const rect = svg.current?.getBoundingClientRect();
-    return rect && rect.width ? (viewW / rect.width) * pixels : pixels * 20;
+    const width = (venue.width + 2 * PLAN_MARGIN_MM) / viewZoom;
+    return rect && rect.width ? (width / rect.width) * pixels : pixels * 20;
+  }
+  function finishCableDrawing(path: PlanPoint[]) {
+    const rounded = path.map(point => ({ x: Math.round(point.x), y: Math.round(point.y) }));
+    const distinct = rounded.filter((point, index) => index === 0 || point.x !== rounded[index - 1]!.x || point.y !== rounded[index - 1]!.y);
+    if (distinct.length < 2 || (state.present.cableRuns ?? []).length >= 250) {
+      setCableDrawing(null);
+      setSnapStatus(distinct.length < 2 ? 'Kabelweg braucht mindestens zwei Punkte.' : undefined);
+      return;
+    }
+    const run = newCableRun(crypto.randomUUID(), distinct);
+    const end = distinct.at(-1)!;
+    const pin = (venue.connectionPoints ?? []).find(item => Math.hypot(item.x - end.x, item.y - end.y) <= 250);
+    const finished = pin
+      ? setCableRunVertex({ ...run, end: { ...run.end, label: pin.label, connectionPointId: pin.id } }, run.path.length - 1, { x: pin.x, y: pin.y })
+      : run;
+    commit({ ...state.present, cableRuns: [...state.present.cableRuns ?? [], finished] });
+    setSelectedIds([]);
+    setSelectedDimension(undefined);
+    setFixtureSelection(undefined);
+    setSelectedCableRunId(finished.id);
+    setSelectedCableVertex(undefined);
+    setCablesOpen(true);
+    setCableDrawing(null);
+    setSnapStatus(undefined);
   }
   function pickDimension(event: PointerEvent<SVGRectElement>) {
-    if (event.button !== 0 || !dimensioning) return;
+    if (event.button !== 0 || !dimensioning || readOnly) return;
     event.stopPropagation();
-    const at = point(event);
-    const hit = nearestSnap(dimensionSnapPoints(venue, current.current.present), at, dimensionReach());
+    const at = planPoint(event);
+    lastPlanPoint.current = at;
+    const hit = nearestSnap(dimensionSnapPoints(venue, state.present, objects), at, dimensionReach());
     if (!dimensioning.a) {
       if (!hit) return;
       setDimensioning({ a: hit, hover: hit });
@@ -918,15 +1085,15 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       return;
     }
     if (!dimensioning.b) {
-      if (!hit || (hit.anchor.kind === dimensioning.a.anchor.kind && hit.point.x === dimensioning.a.point.x && hit.point.y === dimensioning.a.point.y)) return;
+      if (!hit || (hit.point.x === dimensioning.a.point.x && hit.point.y === dimensioning.a.point.y)) return;
       setDimensioning({ ...dimensioning, b: hit, cursor: at, hover: hit });
       setSnapStatus('Maßlinie zur Seite ziehen, dann klicken zum Ablegen.');
       return;
     }
     const placed = dimensionFromPlacement(dimensioning.a.point, dimensioning.b.point, at);
     commit({
-      ...current.current.present,
-      dimensions: [...(current.current.present.dimensions ?? []), {
+      ...state.present,
+      dimensions: [...(state.present.dimensions ?? []), {
         id: crypto.randomUUID(), ...placed, a: dimensioning.a.anchor, b: dimensioning.b.anchor,
       }],
     });
@@ -935,577 +1102,1069 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   }
   function hoverDimension(event: PointerEvent<SVGRectElement>) {
     if (!dimensioning) return;
-    const at = point(event);
-    const hover = nearestSnap(dimensionSnapPoints(venue, current.current.present), at, dimensionReach());
+    const at = planPoint(event);
+    lastPlanPoint.current = at;
+    const hover = nearestSnap(dimensionSnapPoints(venue, state.present, objects), at, dimensionReach());
     setDimensioning({ ...dimensioning, cursor: at, hover });
     if (dimensioning.a && dimensioning.b) {
       const placed = dimensionFromPlacement(dimensioning.a.point, dimensioning.b.point, at);
       setSnapStatus(`${Math.round(dimensionValue(placed.orientation, dimensioning.a.point, dimensioning.b.point))} mm · klicken zum Ablegen`);
     } else if (hover) setSnapStatus(dimensioning.a ? 'Zweiten Punkt wählen.' : 'Ersten Punkt wählen.');
   }
-  const resolvedDimensions = (state.present.dimensions ?? []).flatMap(item => {
-    const resolved = resolveDimension(item, venue, liveLayout);
-    return resolved ? [resolved] : [];
-  });
-  const dimensionPreview = dimensioning?.a && dimensioning.b && dimensioning.cursor ? (() => {
-    const placed = dimensionFromPlacement(dimensioning.a.point, dimensioning.b.point, dimensioning.cursor);
-    const valueMm = dimensionValue(placed.orientation, dimensioning.a.point, dimensioning.b.point);
-    return { id: 'preview', orientation: placed.orientation, a: dimensioning.a.point, b: dimensioning.b.point, offset: placed.offset, valueMm };
-  })() : undefined;
-  function downloadDraft() {
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...initial, revision: saveState.revision, layout: current.current.present }, null, 2)], { type: 'application/json' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = `buehnenentwurf-${initial.id}.json`; anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  function selectDimension(id: string) {
+    setDimensioning(null);
+    setSnapStatus(undefined);
+    setSelectedIds([]);
+    setSelectedCableRunId(undefined);
+    setSelectedCableVertex(undefined);
+    setFixtureSelection(undefined);
+    setSelectedDimension(id);
   }
-  const menus = <EditorMenuBar>
-    <EditorMenu label="Datei">
-      {localCapabilities.pdf
-        ? <button className="quiet" aria-expanded={exportsOpen} onClick={() => {
-          setExportsOpen(open => !open);
-          setLibraryOpen(false);
-        }}>{exportsOpen ? 'PDF schließen' : 'PDF gestalten'}</button>
-        : <button className="quiet" disabled title="Im lokalen Demo-Modus nicht verfügbar (kein PDF, keine Cloud).">PDF gestalten</button>}
-      <button className="quiet" aria-expanded={venueOpen} disabled={venueOpen ? venueDirty : dirty} onClick={() => {
-        setVenueOpen(open => {
-          const next = !open;
-          if (!next) setOpenVenueSheet(false);
-          return next;
-        });
-        setExportsOpen(false);
-      }}>{venueOpen ? 'Spielstätte schließen' : 'Spielstätte bearbeiten'}</button>
-      <button className="quiet" disabled={dirty} onClick={onClose}>Zur Übersicht</button>
-    </EditorMenu>
-    <EditorMenu label="Bearbeiten">
-      {!readOnly && !venueOpen ? <>
-      <button className="quiet" type="button" disabled={!!groupPreview || !!placing || selection().length === 0} hidden={venueOpen} onClick={copy}>Kopieren</button>
-      <button className="quiet" type="button" disabled={!!groupPreview || !!placing || selection().length === 0} hidden={venueOpen} onClick={cut}>Ausschneiden</button>
-      <button className="quiet" type="button" disabled={!!groupPreview || !!placing || !clipboard} hidden={venueOpen} onClick={paste}>Einfügen</button>
-      <button className="quiet" type="button" disabled={!!groupPreview || !!placing || !canGroup} hidden={venueOpen}
-        onClick={() => commit(formGroup(current.current.present, groupPicked, crypto.randomUUID()))}>Gruppieren</button>
-      {activeGroup && <button className="quiet" type="button" disabled={!!groupPreview || !!placing} hidden={venueOpen}
-        onClick={() => commit(ungroup(current.current.present, activeGroup.id))}>Gruppe auflösen</button>}
-      </> : <p className="muted">{venueOpen ? 'Werkzeuge in der Spielstätte verwenden.' : 'Nur Ansicht'}</p>}
-    </EditorMenu>
-    <EditorMenu label="Ansicht">
-      <button className="quiet" onClick={() => dock.setOpen('properties', open => !open)}>{dock.active === 'properties' ? 'Eigenschaften ausblenden' : 'Eigenschaften einblenden'}</button>
-      <button className="quiet" onClick={() => dock.setActive('display')}>Anzeige einstellen</button>
-      <button className="quiet" onClick={() => dock.setActive('lighting')}>Licht einstellen</button>
-      <label className="split-control" hidden={activeView !== 'split'}>Aufteilung<input aria-label="Ansichten aufteilen" type="range" min="30" max="70" value={viewShare} onChange={event => setViewShare(Number(event.target.value))} /></label>
-      <button className="quiet" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void root.current?.requestFullscreen(); }}>Vollbild umschalten</button>
-    </EditorMenu>
-    {!venueOpen && <EditorMenu label="Einfügen">
-      <button className="quiet" onClick={() => { setLibraryOpen(true); setExportsOpen(false); }}>Objektbibliothek öffnen</button>
-      {!readOnly && !venueOpen && PLACEHOLDER_KINDS.map(kind => <button key={kind} className="quiet" disabled={busyGesture() || (state.present.placeholders ?? []).length >= 250} onClick={() => {
-        const item = addPlaceholder(kind, venue.width / 2, venue.depth / 2);
-        beginObjectPlacement({ ...current.current.present, placeholders: [...current.current.present.placeholders ?? [], item] }, { kind: 'placeholder', id: item.id });
-      }}>{PLACEHOLDER_KIND_LABELS[kind]} hinzufügen</button>)}
-    </EditorMenu>}
-    <EditorMenu label="Hilfe">{!localCapabilities.local && <FeedbackButton />}<button className="quiet" onClick={() => setHelpOpen(open => !open)}>Bedienung anzeigen</button><a href="#/hilfe">Zur vollständigen Hilfe</a></EditorMenu>
-  </EditorMenuBar>;
+  function pickVenueFixture(fixture: VenueFixtureSelection) {
+    if (busyGesture()) return;
+    setSelectedIds([]);
+    setSelectedDimension(undefined);
+    setSelectedCableRunId(undefined);
+    setSelectedCableVertex(undefined);
+    setFixtureSelection(fixture);
+    dock.setActive('properties');
+  }
+  function focusPlan() {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    svg.current?.focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (workbench && (event.defaultPrevented || event.isComposing || venueOpen || exportsOpen || menu.anchor || modalOwnsKeyboard())) return;
+      if (workbench && event.target instanceof Node && !root.current?.contains(event.target) &&
+        event.target !== document.body) return;
+      const target = event.target as HTMLElement | null;
+      const typing = !!target?.closest('input, textarea, select, [contenteditable="true"]');
+      if (!typing && presentation.handleFocusKey(event, busyGesture() || !!(insertion.current || dimensioning || cableDrawing || requisite))) return;
+      if (cableDrawing && (event.key === 'Enter' || event.key === 'NumpadEnter') && !typing) {
+        event.preventDefault();
+        finishCableDrawing(cableDrawing.points);
+        return;
+      }
+      if (typing) return;
+      const modifier = (event.ctrlKey || event.metaKey) && (!workbench || !event.altKey);
+      if (workbench && insertion.current && !event.ctrlKey && !event.metaKey && !isTypingTarget(event.target)) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          cancelInsertion();
+          return;
+        }
+        if (event.key === 'Enter' && (event.target === svg.current || event.target === document.body)) {
+          event.preventDefault();
+          runStageCommand('place', event.altKey);
+          return;
+        }
+        const direction = PLACEMENT_KEYS.get(event.key);
+        if (direction && !event.altKey && event.target === svg.current) {
+          event.preventDefault();
+          const step = event.shiftKey ? 500 : 100;
+          const point = lastPlanPoint.current;
+          lastPlanPoint.current = {
+            x: Math.max(-100000, Math.min(100000, point.x + step * direction.x)),
+            y: Math.max(-100000, Math.min(100000, point.y + step * direction.y)),
+          };
+          previewInsertion(lastPlanPoint.current, false);
+          return;
+        }
+        if (event.key.toLowerCase() === 'r') {
+          event.preventDefault();
+          runStageCommand('rotate-placement', event.altKey);
+          return;
+        }
+      }
+      if (workbench && insertion.current) {
+        if (workbenchEditShortcut(event) === 'save' && dispatchCommand(saveCommand)) event.preventDefault();
+        return;
+      }
+      if (busyGesture()) {
+        // A running gesture owns the document: Escape cancels it and keeps the selection, everything else waits.
+        if (event.key === 'Escape') { event.preventDefault(); cancelGesture(); }
+        else if ((!workbench && modifier) || event.key === 'Delete' || event.key === 'Backspace') event.preventDefault();
+        return;
+      }
+      if (workbench && event.key !== 'Escape') {
+        if (menu.handleKey(event, svg.current ?? menu.trigger.ref.current)) return;
+        const key = workbenchEditShortcut(event);
+        if (!key || key === 'cancel') return;
+        if (key === 'copy' && window.getSelection()?.isCollapsed === false) return;
+        const command = key === 'rename'
+          ? selectedIds.length ? editCommands.renameObject : editCommands.renameScene
+          : key === 'group' && selectedGroup ? editCommands.ungroup : editCommands[key];
+        if (dispatchCommand(command)) event.preventDefault();
+        return;
+      }
+      if (modifier && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        runStageCommand(event.shiftKey ? 'redo' : 'undo');
+      } else if (modifier && event.key.toLowerCase() === 'y') {
+        event.preventDefault(); runStageCommand('redo');
+      } else if (modifier && event.key.toLowerCase() === 'c') {
+        event.preventDefault(); copy();
+      } else if (modifier && event.key.toLowerCase() === 'x') {
+        event.preventDefault(); cut();
+      } else if (modifier && event.key.toLowerCase() === 'v') {
+        event.preventDefault(); paste();
+      } else if (modifier && event.key.toLowerCase() === 's') {
+        event.preventDefault(); runStageCommand('save');
+      } else if (!event.altKey && event.key.toLowerCase() === 'g') {
+        // Bare G matches Designer; Ctrl/Cmd+G is the same action.
+        event.preventDefault();
+        const members = selectedIds.map(id => ({ kind: 'object' as const, id }));
+        const group = members[0] ? groupContaining(state.present, members[0]) : undefined;
+        if (group) commit(ungroup(state.present, group.id));
+        else if (canFormGroup(state.present, members)) commit(formGroup(state.present, members, crypto.randomUUID()));
+      } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault();
+        removeCurrentSelection();
+      } else if (event.key === 'Escape') {
+        // The room view has just left its move/rotate tool with this key press; keep the selection.
+        if ((event as KeyboardEvent & { stageToolExitHandled?: boolean }).stageToolExitHandled) return;
+        if (cableDrawing) { setCableDrawing(null); setSnapStatus(undefined); }
+        else if (dimensioning) { setDimensioning(null); setSnapStatus(undefined); }
+        else if (placingGhost) cancelPlacement();
+        else if (selectedCableVertex !== undefined) setSelectedCableVertex(undefined);
+        else if (selectedCableRunId) { setSelectedCableRunId(undefined); setSelectedCableVertex(undefined); }
+        else if (selectedDimension) setSelectedDimension(undefined);
+        else if (fixtureSelection) setFixtureSelection(undefined);
+        else if (toolMenu) setToolMenu(undefined);
+        else if (helpOpen) setHelpOpen(false);
+        else if (insertChoice) cancelInsertion();
+        else if (requisite) setRequisite(undefined);
+        else setSelectedIds([]);
+      }
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  });
+
+  const essentialIds = new Set<string>(Object.values(STARTER_PART_IDS));
+  const allParts = catalog.summaries.filter(part => !part.archived);
+  const toolGroups = useMemo<ToolGroup[]>(() => {
+    const rank = (id: string) => { const at = PRIMARY_PARTS.indexOf(id); return at < 0 ? PRIMARY_PARTS.length : at; };
+    const byCategory = new Map<string, InsertChoice[]>();
+    const essentials = catalog.summaries
+      .filter(part => !part.archived && (part.favourite || essentialIds.has(part.id)))
+      .map((part, index) => ({ part, index }))
+      .sort((a, b) => rank(a.part.id) - rank(b.part.id) || a.index - b.index);
+    for (const { part } of essentials) {
+      byCategory.set(part.category, [...byCategory.get(part.category) ?? [], ...insertChoices(part)]);
+    }
+    const order = (category: string) => { const at = CATEGORY_ORDER.indexOf(category); return at < 0 ? CATEGORY_ORDER.length : at; };
+    return [...byCategory].map(([category, choices]) => ({ category, choices }))
+      .sort((a, b) => order(a.category) - order(b.category) || a.category.localeCompare(b.category, 'de'));
+  }, [catalog.summaries]);
+  const openGroup = toolMenu && toolGroups.find(group => group.category === toolMenu.category);
+  // Room around the stage for its dimension labels and the audience note.
+  const viewWidth = (venue.width + 2 * PLAN_MARGIN_MM) / viewZoom;
+  const viewHeight = (venue.depth + 2 * PLAN_MARGIN_MM) / viewZoom;
+  const viewCx = venue.width / 2 + viewPan.x;
+  const viewCy = venue.depth / 2 + viewPan.y;
+  const planGestures = usePlanGestures({ zoom: viewZoom, pan: viewPan }, next => {
+    setViewZoom(next.zoom); setViewPan(next.pan);
+  }, { disabled: !!(insertChoice || requisite || placingGhost || dimensioning || cableDrawing), cancelEdit: cancelGesture });
+  useViewportWheel(svg, event => {
+    const next = navigatePlan(event, { zoom: viewZoom, pan: viewPan, centre: { x: venue.width / 2, y: venue.depth / 2 } }, planPoint(event));
+    event.preventDefault();
+    setViewZoom(next.zoom); setViewPan(next.pan);
+  }, view !== 'stage' && !venueOpen && !exportsOpen);
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen(); else void root.current?.requestFullscreen();
+  }
+  const rotationHandle = (() => {
+    if (readOnly || insertChoice || dimensioning || cableDrawing || placingGhost || !selectedIds.length) return null;
+    if (selectedIds.length === 1) {
+      if (!selected) return null;
+      const shape = snapShapes.get(selected.object.id);
+      return <RotationHandle centre={selected.object} rotation={selected.object.rotation} width={Math.max(shape?.width ?? 0, 600)}
+        testId={`rotate-${selected.object.id}`} label={`${selected.object.label} drehen`} onPointerDown={beginRotation} />;
+    }
+    const pivot = selectionPivot(shown, selectedMembers);
+    const points = objects.filter(item => selectedSet.has(item.object.id)).flatMap(item => item.footprint);
+    if (!pivot || !points.length) return null;
+    const reach = Math.max(...points.map(point => Math.abs(point.x - pivot.x)));
+    return <RotationHandle centre={pivot} rotation={0} width={Math.max(reach * 2, 600)}
+      testId="rotate-selection" label="Auswahl drehen" onPointerDown={beginRotation} />;
+  })();
+
   useFeedbackAdapter(() => ({
     work: {
       productionId: initial.productionId, sceneId: initial.id, venueId: initial.venueId,
-      production: initial.productionName, layout: sceneName, venue: venueName, revision: saveState.revision,
-      venueVersionId, view: activeView, tool: placing ? 'place-wall' : dimensioning ? 'dimension' : 'select',
-      saveStatus: saveState.status, dirty, unappliedInputs: inspectorPending, readOnly,
-      selection: picked.map(item => `${item.kind}:${item.id}`).slice(0, 200),
+      production: initial.productionName, layout: sceneName, venue: venueName,
+      revision: saveState.revision, venueVersionId, view,
+      tool: insertChoice || placingGhost ? 'place-part' : dimensioning ? 'dimension' : cableDrawing ? 'cable' : 'select', saveStatus: saveState.status,
+      dirty: saveState.dirty, unappliedInputs: pendingForms > 0, readOnly,
+      selection: selectedIds.slice(0, 200),
       display: { ...planDisplay, snapEnabled, zoom: viewZoom, panX: viewPan.x, panY: viewPan.y, panel: dock.active ?? '' },
     },
-    snapshot: JSON.stringify({ version: 1, kind: 'layout', layout: current.current.present, venue }),
-    capture: exportsOpen ? undefined : () => captureWorkView(activeView, svg.current, feedbackCapture.current),
+    snapshot: JSON.stringify({ version: 1, kind: 'layout', layout: state.present, venue }),
+    capture: exportsOpen ? undefined : () => captureWorkView(view, svg.current, feedbackCapture.current),
+  }), 2);
+
+  function previewInsertion(point: PlanPoint, bypass: boolean) {
+    const next = placementAt(point, bypass || !snapEnabled);
+    if (!next || !insertion.current) return;
+    setPreview(next.layout);
+    setGuides(next.guides);
+    setSnapStatus(`Drehung ${insertion.current.rotation}° · Pfeiltasten verschieben · Enter platziert · Esc bricht ab`);
+  }
+  function runStageCommand(command: 'undo' | 'redo' | 'save' | 'rotate-placement' | 'place', bypass = false) {
+    if (readOnly || busyGesture()) return;
+    if (command === 'save') {
+      saver.saveNow();
+      return;
+    }
+    if (command === 'rotate-placement' && insertion.current) {
+      insertion.current.rotation = (insertion.current.rotation + 15) % 360;
+      previewInsertion(lastPlanPoint.current, bypass);
+      return;
+    }
+    if (command === 'place' && insertion.current) {
+      placeAt(lastPlanPoint.current, bypass || !snapEnabled);
+      return;
+    }
+    if (insertion.current) return;
+    if (command === 'undo' && state.past.length) performUndo();
+    if (command === 'redo' && state.future.length) performRedo();
+  }
+  function gestureBlocked() {
+    if (busyGesture() || preview || insertion.current || dimensioning || cableDrawing || requisite || placingGhost) {
+      return 'Laufendes Werkzeug zuerst abschließen.';
+    }
+  }
+  function toolBlocked() {
+    return pendingForms > 0 ? 'Offene Eigenschaften zuerst übernehmen oder verwerfen.' : gestureBlocked();
+  }
+  const editingBlocked = () => readOnly ? t("Read only", "Nur Ansicht") : toolBlocked();
+  const renameSceneAllowed = useRef<() => boolean>(() => false);
+  renameSceneAllowed.current = () => !!root.current && canRename && !editingBlocked();
+  const applyObjectName = useRef<(id: string, before: string, label: string) => void>(() => {});
+  applyObjectName.current = (id, before, label) => {
+    if (!root.current || editingBlocked() || selectedIds.length !== 1 || selectedIds[0] !== id) return;
+    const object = state.present.objects.find(item => item.id === id);
+    if (object?.label === before) commitObject({ ...object, label });
+  };
+  const saveCommand: WorkbenchCommand = {
+    id: 'save', label: t("Save", "Speichern"), shortcut: 'Strg/⌘+S',
+    unavailable: () => readOnly ? t("Read only", "Nur Ansicht") : pendingForms > 0 || busyGesture() ? 'Laufende Eingabe zuerst abschließen'
+      : !saveState.dirty ? 'Keine ungespeicherten Änderungen' : undefined,
+    run: () => runStageCommand('save'),
+  };
+  const editCommands = {
+    ...historyCommands(t,
+      { run: () => runStageCommand('undo'), unavailable: () => editingBlocked() ?? (state.past.length ? undefined : 'Keine Änderung') },
+      { run: () => runStageCommand('redo'), unavailable: () => editingBlocked() ?? (state.future.length ? undefined : 'Keine Änderung') },
+    ),
+    save: saveCommand,
+    copy: { id: 'copy', label: 'Kopieren', shortcut: 'Strg/⌘+C', run: copy,
+      unavailable: () => toolBlocked() ?? (!selectedIds.length ? 'Kein Bauteil ausgewählt' : undefined) },
+    cut: { id: 'cut', label: 'Ausschneiden', shortcut: 'Strg/⌘+X', run: cut,
+      unavailable: () => editingBlocked() ?? (!selectedIds.length ? 'Kein Bauteil ausgewählt' : undefined) },
+    paste: { id: 'paste', label: t("Insert", "Einfügen"), shortcut: 'Strg/⌘+V', run: paste,
+      unavailable: () => editingBlocked() ?? (!clipboard ? 'Zwischenablage leer' : undefined) },
+    delete: { id: 'delete', label: 'Löschen', shortcut: 'Entf', run: removeCurrentSelection,
+      unavailable: () => editingBlocked() ?? (!selectedIds.length && !selectedCableRunId && !selectedDimension ? 'Nichts ausgewählt' : undefined) },
+    group: { id: 'group', label: 'Gruppieren', shortcut: 'G', run: () => commit(formGroup(state.present, selectedMembers, crypto.randomUUID())),
+      unavailable: () => editingBlocked() ?? (!canFormGroup(state.present, selectedMembers) ? 'Auswahl kann nicht gruppiert werden' : undefined) },
+    ungroup: { id: 'ungroup', label: 'Gruppe auflösen', shortcut: 'G', run: () => { if (selectedGroup) commit(ungroup(state.present, selectedGroup.id)); },
+      unavailable: () => editingBlocked() ?? (!selectedGroup ? 'Keine Gruppe ausgewählt' : undefined) },
+    connectHinges: {
+      id: 'connect-hinges',
+      label: t("Connect with hinges (DIN 56923)", "Mit Kulissenscharnier verbinden (DIN 56923)"),
+      run: () => {
+        const connectable = objects.filter(item => selectedSet.has(item.object.id) && isHingeConnectable(item.definition));
+        const res = connectHingeChain(state.present, connectable);
+        if (res.added > 0) {
+          commit(res.layout);
+          setSnapStatus(t(
+            `Added ${res.added} loose-pin hinge connection(s) (DIN 56923).`,
+            `${res.added} Kulissenscharnier-Verbindung(en) (DIN 56923) hinzugefügt.`,
+          ));
+        }
+      },
+      unavailable: () => {
+        const blocked = editingBlocked();
+        if (blocked) return blocked;
+        const connectable = objects.filter(item => selectedSet.has(item.object.id) && isHingeConnectable(item.definition));
+        if (connectable.length < 2) {
+          return t("Select at least two hinge-connectable elements", "Mindestens zwei mit Scharnier verbindbare Bauteile wählen");
+        }
+        const previewRes = connectHingeChain(state.present, connectable);
+        if (previewRes.added === 0) {
+          return t("Selected elements are already connected", "Ausgewählte Bauteile sind bereits verbunden");
+        }
+      },
+    },
+    disconnectHinges: {
+      id: 'disconnect-hinges',
+      label: t("Disconnect hinges", "Scharnier-Verbindung trennen"),
+      run: () => {
+        const nextJoints = selectedIds.length >= 2
+          ? state.present.joints.filter(j => !(selectedSet.has(j.a.object) && selectedSet.has(j.b.object)))
+          : state.present.joints.filter(j => !(selectedSet.has(j.a.object) || selectedSet.has(j.b.object)));
+        const removed = state.present.joints.length - nextJoints.length;
+        if (removed > 0) {
+          commit({ ...state.present, joints: nextJoints });
+          setSnapStatus(t(
+            `Removed ${removed} hinge connection(s).`,
+            `${removed} Scharnier-Verbindung(en) getrennt.`,
+          ));
+        }
+      },
+      unavailable: () => {
+        const blocked = editingBlocked();
+        if (blocked) return blocked;
+        if (!selectedIds.length) return t("No element selected", "Kein Bauteil ausgewählt");
+        const hasJoint = selectedIds.length >= 2
+          ? state.present.joints.some(j => selectedSet.has(j.a.object) && selectedSet.has(j.b.object))
+          : state.present.joints.some(j => selectedSet.has(j.a.object) || selectedSet.has(j.b.object));
+        if (!hasJoint) return t("No hinge connection on selection", "Keine Scharnier-Verbindung an der Auswahl");
+      },
+    },
+    renameObject: { id: 'rename-object', label: 'Bauteil umbenennen', shortcut: 'F2', run: () => void renameObject(),
+      unavailable: () => editingBlocked() ?? (!selected || selectedIds.length !== 1 ? 'Ein einzelnes Bauteil auswählen' : undefined) },
+    renameScene: { id: 'rename-scene', label: t("Rename scene", "Bühnenbild umbenennen"), shortcut: 'F2', run: () => void renameScene(),
+      unavailable: () => editingBlocked() ?? (!canRename ? 'Umbenennen nicht verfügbar' : undefined) },
+  } satisfies Record<string, WorkbenchCommand>;
+  const propertiesCommand: WorkbenchCommand = { id: 'properties', label: t("Show properties", "Eigenschaften anzeigen"), run: () => dock.setActive('properties') };
+  const removeInspectedObject = useRef<(id: string) => void>(() => {});
+  removeInspectedObject.current = id => {
+    if (!root.current || readOnly || gestureBlocked() || selectedIds.length !== 1 || selectedIds[0] !== id) return;
+    // PartInspector confirms discarding its pending fields before invoking this action.
+    editCommands.delete.run();
+  };
+  const selectionCommands = [editCommands.connectHinges, editCommands.disconnectHinges, editCommands.renameObject,
+    editCommands.copy, editCommands.cut, editCommands.paste, editCommands.group, editCommands.ungroup, editCommands.delete];
+  const menu = useCommandContextMenu(workbench, toolBlocked);
+  function contextInPlan(event: MouseEvent<SVGSVGElement>) {
+    if (!workbench || !menu.open(event.currentTarget, { x: event.clientX, y: event.clientY })) return;
+    event.preventDefault();
+    lastPlanPoint.current = planPoint(event);
+    const id = (event.target instanceof Element ? event.target.closest('[data-layout-object]') : null)?.getAttribute('data-layout-object');
+    if (id && !selectedSet.has(id)) {
+      const group = groupContaining(state.present, { kind: 'object', id });
+      setSelectedIds(group?.members.map(member => member.id) ?? [id]);
+      clearPlanSelection();
+    }
+  }
+  function stockBatchBlocked() {
+    if (readOnly) return t("Read only", "Nur Ansicht");
+    if (pendingForms > 0) return 'Offene Eigenschaften zuerst übernehmen oder verwerfen.';
+    if (busyGesture() || preview || insertion.current || dimensioning || cableDrawing || requisite) return 'Laufendes Werkzeug zuerst abschließen.';
+    if (catalog.loading) return 'Bauteilrevisionen werden geladen …';
+  }
+  function capturePlanPointer(event: PointerEvent<SVGSVGElement>) {
+    if (insertion.current && event.button === 0 && !readOnly) {
+      lastPlanPoint.current = planPoint(event);
+      runStageCommand('place', event.altKey);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (cableDrawing !== null && event.button === 0 && !readOnly) {
+      const at = planPoint(event);
+      const rounded = { x: Math.round(at.x), y: Math.round(at.y) };
+      lastPlanPoint.current = rounded;
+      const last = cableDrawing.points.at(-1);
+      if (last && last.x === rounded.x && last.y === rounded.y) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const points = [...cableDrawing.points, rounded];
+      setCableDrawing({ points, cursor: rounded });
+      setSnapStatus(points.length < 2
+        ? 'Nächsten Punkt setzen · Escape bricht ab.'
+        : `${points.length} Punkte · Enter oder Doppelklick beendet · Escape bricht ab.`);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (objectPlacement.current && event.button === 0 && !readOnly) {
+      const at = planPoint(event);
+      lastPlanPoint.current = at;
+      updatePlacement(at, event.altKey || !snapEnabled);
+      commitPlacement();
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+  function finishCableOnDoubleClick(event: { preventDefault(): void; clientX: number; clientY: number }) {
+    if (cableDrawing === null || readOnly) return;
+    event.preventDefault();
+    const at = planPoint(event);
+    const rounded = { x: Math.round(at.x), y: Math.round(at.y) };
+    const last = cableDrawing.points.at(-1);
+    const path = last && last.x === rounded.x && last.y === rounded.y ? cableDrawing.points : [...cableDrawing.points, rounded];
+    finishCableDrawing(path);
+  }
+
+  const cablePanel = <CableRunsPanel runs={state.present.cableRuns ?? []} selectedId={selectedCableRunId}
+    onSelect={id => {
+      setSelectedCableRunId(id);
+      setSelectedCableVertex(undefined);
+      if (id) { setSelectedIds([]); setSelectedDimension(undefined); setFixtureSelection(undefined); }
+    }}
+    onClose={touch ? undefined : () => setCablesOpen(false)}
+    onChange={cableRuns => { if (!readOnly && !busyGesture()) commit({ ...state.present, cableRuns }); }} />;
+  const placing = !!(insertChoice || requisite || placingGhost);
+  const touchHint = placing
+    ? insertChoice && insertion.current ? t(`Tap to place · ${insertion.current.rotation}°`, `Zum Platzieren tippen · ${insertion.current.rotation}°`)
+      : t('Tap to place', 'Zum Platzieren tippen')
+    : cableDrawing ? t(`Tap to add a point · ${cableDrawing.points.length}`, `Punkt setzen · ${cableDrawing.points.length}`)
+    : dimensioning ? dimensioning.b ? t('Tap to place the dimension', 'Maßlinie durch Tippen setzen')
+      : dimensioning.a ? t('Tap the second point', 'Zweiten Punkt antippen') : t('Tap the first point', 'Ersten Punkt antippen')
+    : selectedCableRunId ? t('Cable settings under Details', 'Kabelweg über „Details“ bearbeiten')
+    : snapStatus ?? (selectedIds.length || selectedDimension
+      ? t('Selection options under Actions', 'Auswahl über „Aktionen“ bearbeiten')
+      : t('Tap to select · Pinch to zoom', 'Antippen wählt aus · Zwei Finger zoomen'));
+  const auxiliaryOpen = venueOpen || exportsOpen;
+  const auxiliaryWorkspace = venueOpen
+    ? <section className="editor scene-editor"><VenuePanel workbench={workbench} workspaceId={workspaceId} sceneId={initial.id} venue={venue} venueId={initial.venueId}
+      venueName={venueName} venueUpdateAvailable={venueUpdateAvailable} readOnly={readOnly}
+      sceneLayout={state.present} onDirty={setVenueDirty} onClose={() => setVenueOpen(false)}
+      onVenueRenamed={update => { setVenueName(update.name); setVenueVersionId(update.venueVersionId); }}
+      onSaved={result => {
+        setVenue(result.venue);
+        setVenueVersionId(result.venueVersionId ?? venueVersionId);
+        setVenueUpdateAvailable(result.venueUpdateAvailable);
+        setState(history(result.layout));
+        saver.adopt(result.layout, result.revision);
+        setVenueDirty(false);
+      }} /></section>
+    : exportsOpen ? <section className="editor scene-editor"><RecipientDocumentWorkspace workspaceId={workspaceId} productionId={initial.productionId}
+      seedSceneId={initial.id} seedVenueId={initial.venueId}
+      liveScene={{ ...initial, name: sceneName, venueName, venueVersionId, venue, layout: state.present, revision: saveState.revision }}
+      freezeDisabled={saveState.dirty} onClose={() => setExportsOpen(false)} /></section> : null;
+
+  function locateIssue(ids: readonly string[]) {
+    if (pendingForms > 0) {
+      dock.setActive('properties');
+      setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
+      return;
+    }
+    cancelGesture();
+    cancelInsertion();
+    clearPlanSelection();
+    const affected = state.present.objects.filter(object => ids.includes(object.id));
+    if (!affected.length) return;
+    setSelectedIds(affected.map(object => object.id));
+    if (view !== 'plan') setStageFrame(value => value + 1);
+    if (view === 'stage') return;
+    setViewZoom(1.5);
+    setViewPan({
+      x: affected.reduce((sum, object) => sum + object.x, 0) / affected.length - venue.width / 2,
+      y: affected.reduce((sum, object) => sum + object.y, 0) / affected.length - venue.depth / 2,
+    });
+  }
+  function changeTask(next: SceneTask) {
+    cancelGesture();
+    cancelInsertion();
+    setDimensioning(null);
+    setCableDrawing(null);
+    setRequisite(undefined);
+    setToolMenu(undefined);
+    setTask(next);
+    setIssuesOpen(next === 'Prüfung');
+    if (next === 'Licht') { setView('stage'); dock.setActive('lighting'); }
+    else if (next === 'Prüfung') setView('plan');
+    else { setView('plan'); dock.setActive('properties'); }
+    if (next === 'Technik') setPlanDisplay({ ...defaultPlanDisplay, showObjectNames: false });
+    else if (next === 'Bestand') setPlanDisplay({ ...defaultPlanDisplay, showTrusses: false, showLightingFixtures: false });
+    else setPlanDisplay(defaultPlanDisplay);
+  }
+  const taskCommands = SCENE_TASKS.map((name): WorkbenchCommand => ({
+    id: `task-${name}`, label: t(`Task · ${ENGLISH_TASKS[name]}`, `Arbeitsplatz · ${name}`),
+    unavailable: () => task === name ? t("Already active", "Bereits aktiv") : undefined,
+    run: () => changeTask(name),
   }));
-  return <SurfaceRegistryProvider workspaceId={workspaceId} productionId={initial.productionId}>
-    <EditorDockContext value={dock}><section ref={root} className="editor scene-editor" aria-label="Bühnenbild bearbeiten">
-    {!venueOpen && menus}
-    <div className="editor-heading compact-editor-heading" hidden={venueOpen}>
-      <button className="quiet back-button" disabled={dirty} onClick={onClose} title="Zur Übersicht" aria-label="Zur Übersicht"><ToolIcon name="back" /></button>
-      <EditorMenu className="scene-menu" label={<><span className="scene-context">{initial.productionName} · {venueName}</span><h2>{sceneName}</h2><span aria-hidden="true">▾</span></>}>
-        <p>{initial.productionName} · {venueName}</p>
-        {canRename && <button className="quiet" onClick={() => { setRenamingScene(true); setRenameError(''); }}>Umbenennen</button>}
-      <button className="quiet" aria-expanded={venueOpen} disabled={venueOpen ? venueDirty : dirty} onClick={() => {
-        setVenueOpen(open => {
-          const next = !open;
-          if (!next) setOpenVenueSheet(false);
-          return next;
-        });
-        setExportsOpen(false);
-      }}>{venueOpen ? 'Spielstätte schließen' : 'Spielstätte bearbeiten'}</button>
-      </EditorMenu>
-      <div className="document-history">{!readOnly && <>
-      <button className="quiet" disabled={!!groupPreview || !!placing || !state.past.length} onClick={() => afterPending(() => apply(undo(current.current)))} hidden={venueOpen} title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><ToolIcon name="undo" /></button>
-      <button className="quiet" disabled={!!groupPreview || !!placing || !state.future.length} onClick={() => afterPending(() => apply(redo(current.current)))} hidden={venueOpen} title="Wiederholen (Strg+Shift+Z)" aria-label="Wiederholen"><ToolIcon name="redo" /></button>
-      </>}</div>
-      {!readOnly && !venueOpen && <SnapToggle enabled={snapEnabled} onChange={setSnapEnabled} />}
-      <span className={`save-status ${inspectorPending ? 'pending' : saveState.status}`} role="status">{permissionReadOnly
-        ? (initial.lease ? `Nur Ansicht · Bearbeitung durch ${initial.lease.holderName}` : 'Nur Ansicht')
-        : saveState.status === 'conflict' && saveState.conflictKind === 'lease' ? 'Bearbeitung abgelaufen'
-          : inspectorPending ? INSPECTOR_PENDING_STATUS : statusText[saveState.status]}</span>
-    <div className="workspace-viewbar" hidden={venueOpen} role="toolbar" aria-label="Ansichten">
-      <div className="view-modes">{(narrowEditor ? (['plan', 'stage'] as const) : (['plan', 'stage', 'split'] as const)).map(mode => <button key={mode} type="button" className="quiet" aria-pressed={activeView === mode} onClick={() => setViewMode(mode)}>{mode === 'split' ? '2D + 3D' : mode === 'plan' ? 'Grundriss' : 'Raumansicht'}</button>)}</div>
-
-
-      <button type="button" className="quiet" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void root.current?.requestFullscreen(); }} title="Vollbild" aria-label="Vollbild"><ToolIcon name="expand" /></button>
-    </div>
-    </div>
-    {canRename && renamingScene && <div className="scene-rename-panel"><form className="create-plan" onSubmit={event => void renameScene(event)}>
-        <label htmlFor="rename-open-scene">Neuer Name</label>
-        <input id="rename-open-scene" name="name" required maxLength={120} defaultValue={sceneName} autoFocus />
-        <div className="form-actions">
-          <button type="submit" disabled={renameBusy}>Umbenennen</button>
-          <button type="button" className="quiet" disabled={renameBusy} onClick={() => { setRenamingScene(false); setRenameError(''); }}>Abbrechen</button>
-        </div>
-        {renameError && <p className="error" role="alert">{renameError}</p>}
-      </form></div>}
-    <div className="tool-rail" hidden={venueOpen || exportsOpen} role="toolbar" aria-label="Objekte hinzufügen">
-      <button className="quiet" title="Auswählen · Platzieren abbrechen" aria-pressed={!placing && !groupPreview && !dimensioning && !cableDrawing} onClick={() => { cancelPlacing(); setDimensioning(null); setCableDrawing(null); setSelectedDimension(undefined); setSelectedCableRunId(undefined); setSnapStatus(undefined); }}><ToolIcon name="select" /><span>Auswahl</span></button>
-
-      {!readOnly && <><WallToolButton
-        disabled={!!groupPreview || state.present.walls.length >= 250}
-        sceneTypes={wallTypes}
-        onAddPlain={() => beginPlacingWall()}
-        onAddType={placeType} />
-      <button disabled={!!groupPreview || !!placing || state.present.braces.length >= 250} onClick={() => {
-        const id = crypto.randomUUID(), brace = newBrace(id, venue.width / 2, venue.depth / 2);
-        beginObjectPlacement({ ...current.current.present, braces: [...current.current.present.braces, brace] }, { kind: 'brace', id });
-      }} title="Stütze hinzufügen" aria-label="Stütze hinzufügen"><ToolIcon name="brace" /><span>Stütze</span></button>
-      <button disabled={!!groupPreview || !!placing || (state.present.platforms ?? []).length >= 250} onClick={() => {
-        const id = crypto.randomUUID(), platform = newPlatform(id, venue.width / 2, venue.depth / 2);
-        beginObjectPlacement({ ...current.current.present, platforms: [...current.current.present.platforms ?? [], platform] }, { kind: 'platform', id });
-      }} title="Podest hinzufügen" aria-label="Podest hinzufügen"><ToolIcon name="platform" /><span>Podest</span></button>
-      <button disabled={!!groupPreview || !!placing || !raised || (state.present.stairs ?? []).length >= 250} onClick={() => {
-        if (!raised) return;
-        const id = crypto.randomUUID(), stair = newStair(id, AUDIENCE_FLOOR_ID, raised.id, venue.width / 2, venue.depth / 2);
-        beginObjectPlacement({ ...current.current.present, stairs: [...current.current.present.stairs ?? [], stair] }, { kind: 'stair', id });
-      }} title="Treppe hinzufügen" aria-label="Treppe hinzufügen"><ToolIcon name="stairs" /><span>Treppe</span></button>
-      <button type="button" aria-pressed={dimensioning !== null} disabled={!!groupPreview || !!placing || (state.present.dimensions ?? []).length >= 200} onClick={() => {
-        cancelPlacing();
-        setSelectedDimension(undefined);
-        setDimensioning(dimensioning ? null : {});
-        setSnapStatus(dimensioning ? undefined : 'Ersten Punkt wählen. Der rote Punkt zeigt Ecke oder Kantenmitte. Escape bricht ab.');
-      }} title="Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen" aria-label="Maß hinzufügen"><ToolIcon name="expand" /><span>Maß</span></button>
-      <button type="button" aria-pressed={cableDrawing !== null} disabled={!!groupPreview || !!placing || (state.present.cableRuns ?? []).length >= 250} onClick={() => {
-        cancelPlacing();
-        setDimensioning(null);
-        setSelectedCableRunId(undefined);
-        setCablesOpen(true);
-        setCableDrawing(current => current ? null : { points: [] });
-        setSnapStatus(cableDrawing ? undefined : 'Kabel-Polylinie: Punkte im Grundriss setzen · Enter oder Doppelklick beendet · Escape bricht ab.');
-      }} title="Tatsächlichen Kabelweg als Polylinie zeichnen" aria-label="Kabel zeichnen"><ToolIcon name="expand" /><span>Kabel</span></button>
-      </>}
-    </div>
-    {cablesOpen && !venueOpen && <CableRunsPanel runs={state.present.cableRuns ?? []} selectedId={selectedCableRunId}
-      onSelect={setSelectedCableRunId} onClose={() => setCablesOpen(false)}
-      onChange={cableRuns => commit({ ...current.current.present, cableRuns })} />}
-    {assetError && <p className="error" role="alert">{assetError}</p>}
-    <span className="sr-only" data-testid="inventory-panel-count">{inventoryPanels.length}</span>
-    {venueOpen && !readOnly && !venueLease.holding && <p className="lease-banner" role="status">{venueLease.message || 'Bearbeitung wird angefordert …'} <button type="button" className="quiet" onClick={() => void venueLease.acquire()}>Bearbeitung erneut anfordern</button></p>}
-    {venueOpen && <VenuePanel onClose={() => { setVenueOpen(false); setOpenVenueSheet(false); }} closeDisabled={venueDirty} closeLabel="Spielstätte schließen" workspaceId={workspaceId} sceneId={initial.id} venue={venue} venueId={initial.venueId} venueName={venueName}
-      venueUpdateAvailable={updateAvailable} readOnly={readOnly || !venueLease.holding} onDirty={setVenueDirty} onSaved={adoptVenue}
-      onVenueRenamed={({ name }) => setVenueName(name)} sceneLayout={state.present} openSheetEditor={openVenueSheet} />}
-    {exportsOpen && localCapabilities.pdf && <RecipientDocumentWorkspace workspaceId={workspaceId} productionId={initial.productionId}
-      seedSceneId={initial.id} seedVenueId={initial.venueId} defaultScope="scene"
-      liveScene={{ ...initial, name: sceneName, venueName, venue, layout: state.present }}
-      freezeDisabled={dirty || saveState.status !== 'saved'} onClose={() => setExportsOpen(false)} />}
-    {['failed', 'conflict'].includes(saveState.status) && <div className="error" role="alert">
-      <p>{saveState.status === 'conflict'
-        ? (saveState.conflictKind === 'lease'
-          ? 'Die Bearbeitungsberechtigung ist abgelaufen. Ihre Änderungen bleiben hier erhalten und werden nicht überschrieben.'
-          : 'Eine neuere Fassung ist gespeichert. Ihre Änderungen bleiben hier erhalten und werden nicht darübergeschrieben.')
-        : 'Ihre Änderungen sind noch nicht gespeichert. Prüfen Sie die Verbindung; bei abgelaufener Anmeldung sichern Sie zunächst den lokalen Entwurf.'}</p>
-      {saveState.status === 'failed' && <button onClick={() => saver.retry()}>Speichern erneut versuchen</button>}{' '}
-      <button onClick={downloadDraft}>Lokalen Entwurf herunterladen</button>{' '}
-      <button disabled={recovering} onClick={() => void recoverDraft()}>Entwurf als Bühnenbildvorlage sichern</button>
-      {recoveryMessage && <p role="status">{recoveryMessage}</p>}
-      <button className="quiet" onClick={() => {
-        void askConfirm({
-          title: 'Gespeicherte Fassung laden?',
-          message: 'Lokale Änderungen verwerfen und die gespeicherte Fassung laden?',
-          confirmLabel: 'Gespeicherte Fassung laden',
-          cancelLabel: 'Abbrechen',
-          danger: true,
-        }).then(ok => {
-          if (!ok) return;
-          saver.dispose(); onDirty(false); onClose();
-        });
-      }}>Gespeicherte Fassung laden</button>
-    </div>}
-    {permissionReadOnly && onRequestEditing && <p role="status">Eine Bearbeitung ist möglich, sobald die bisherige Freigabe endet (spätestens 45 Sekunden nach dem letzten Lebenszeichen). <button onClick={onRequestEditing}>Bearbeitung erneut anfordern</button></p>}
-    {!venueOpen && !exportsOpen && <div className="editor-grid dock-grid" data-dock-open={!!dock.active} data-narrow={narrowEditor}><div className="editor-views" data-mode={activeView} style={activeView === 'split' ? { gridTemplateColumns: `minmax(0, ${viewShare}fr) minmax(0, ${100 - viewShare}fr)` } : { gridTemplateColumns: 'minmax(0, 1fr)' }}><div className="plan-canvas" hidden={activeView === 'stage'}>
+  const viewCommands = (['plan', 'stage', 'split'] as const).map(mode => ({
+    mode,
+    command: {
+      id: `view-${mode}`, label: t(`View · ${ENGLISH_VIEWS[mode]}`, `Ansicht · ${VIEW_LABELS[mode]}`),
+      unavailable: () => mode === 'split' && narrowEditor ? t("Not enough room for two views", "Nicht genug Platz für zwei Ansichten") : undefined,
+      run: () => {
+        if (mode === 'stage') cancelInsertion();
+        setView(mode);
+      },
+    } satisfies WorkbenchCommand,
+  }));
+  function resetWorkbench() {
+    changeTask('Bühnenbild');
+    presentation.reset();
+    setObjectListOpen(false);
+    setLibraryBesideViewport(false);
+    split.reset();
+    setViewZoom(1);
+    setViewPan({ x: 0, y: 0 });
+  }
+  const showViewportToggle = workbench && viewMode === 'split' && (!narrowEditor || !!split.maximized);
+  const viewportToggleDisabled = busyGesture() || !!(insertion.current || dimensioning || cableDrawing || requisite);
+  const plan = <div className="plan-workspace" hidden={workbench && view === 'stage'}>
+    <div className="plan-canvas">
       <div className="plan-viewbar"><h3>Grundriss <span>2D</span></h3>
-      <div className="plan-zoom">
-      <button type="button" className="quiet" onClick={() => setViewZoom(z => Math.min(8, z * 1.25))} title="Grundriss vergrößern" aria-label="Vergrößern"><ToolIcon name="plus" /></button>
-      <button type="button" className="quiet" onClick={() => setViewZoom(z => Math.max(0.4, z / 1.25))} title="Grundriss verkleinern" aria-label="Verkleinern"><ToolIcon name="minus" /></button>
-      <button type="button" className="quiet" onClick={() => { setViewZoom(1); setViewPan({ x: 0, y: 0 }); }}>Passend</button>
-      <span className="muted">{Math.round(viewZoom * 100)} %</span></div></div>
-      <svg ref={svg} role="img" aria-label="Grundriss der Spielstätte" viewBox={viewBox} tabIndex={-1}
-        className={placing || objectPlacement.current ? 'placing-cursor' : undefined}
-        onPointerDownCapture={event => {
-          if (cableDrawing !== null && event.button === 0 && !readOnly) {
-            const at = point(event);
-            const last = cableDrawing.points.at(-1);
-            if (last && last.x === at.x && last.y === at.y) {
-              event.preventDefault();
-              event.stopPropagation();
+        <div className="plan-zoom">
+          <button type="button" className="quiet" onClick={() => setViewZoom(zoom => Math.min(8, zoom * 1.25))} title={t("Zoom in on the plan", "Grundriss vergrößern")} aria-label={t("Zoom in", "Vergrößern")}><ToolIcon name="plus" /></button>
+          <button type="button" className="quiet" onClick={() => setViewZoom(zoom => Math.max(0.4, zoom / 1.25))} title={t("Zoom out on the plan", "Grundriss verkleinern")} aria-label={t("Zoom out", "Verkleinern")}><ToolIcon name="minus" /></button>
+          <button type="button" className="quiet" title="Ganze Bühne zeigen" onClick={() => { setViewZoom(1); setViewPan({ x: 0, y: 0 }); }}>Passend</button>
+          <span className="muted">{Math.round(viewZoom * 100)} %</span>
+          {showViewportToggle && <SpatialViewportToggle split={split} viewport="plan" disabled={viewportToggleDisabled} />}
+        </div>
+      </div>
+      <svg ref={svg} tabIndex={-1} data-testid="plan-canvas" role="img" aria-label={t("Venue floor plan", "Grundriss der Spielstätte")}
+      className={insertChoice || requisite || placingGhost || dimensioning || cableDrawing ? 'placing-cursor' : undefined}
+      viewBox={`${viewCx - viewWidth / 2} ${-(viewCy + viewHeight / 2)} ${viewWidth} ${viewHeight}`}
+      {...planGestures} onPointerDownCapture={event => {
+        planGestures.onPointerDownCapture(event);
+        if (!event.isPropagationStopped()) capturePlanPointer(event);
+      }} onDoubleClick={finishCableOnDoubleClick}
+      onContextMenu={workbench ? contextInPlan : undefined}
+      onDragOver={workbench ? catalogueDragOver : undefined} onDrop={workbench ? catalogueDrop : undefined}
+      onDragLeave={workbench ? event => {
+        if (catalogueDrag.current && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+          clearGestureFeedback();
+        }
+      } : undefined}
+      onPointerDown={backgroundPointer} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={event => {
+        if (insertion.current) cancelInsertion();
+        endDrag(event);
+      }}>
+      <defs><pattern id="metre-grid" width="1000" height="1000" patternUnits="userSpaceOnUse">
+        <path d="M 1000 0 L 0 0 0 1000" fill="none" stroke="#d8dfd2" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </pattern></defs>
+      <PlanVenue venue={venue} shown={shown} readOnly={readOnly} planDisplay={planDisplay}
+        fixtureSelection={fixtureSelection} pickVenueFixture={pickVenueFixture} />
+      <PlatformLayer venuePlatforms={venue.platforms ?? []} layoutPlatforms={[]}
+        venueStairs={venue.stairs ?? []} layoutStairs={[]} readOnly display={planDisplay}
+        onSelect={() => {}} />
+      <PlanObjects objects={objects} selectedIds={selectedSet} overlapIds={overlapIds} readOnly={readOnly}
+        planDisplay={planDisplay} previewId={insertion.current?.id} start={beginObjectDrag} />
+      <PlanJoints joints={shown.joints} objects={objects} selectedIds={selectedSet} planDisplay={planDisplay} />
+      <PlaceholderLayer placeholders={shown.placeholders ?? []} selectedId={selectedIds[0]} readOnly={readOnly}
+        groupedIds={new Set()} display={planDisplay}
+        onPointerDown={(event, item) => {
+          if (event.button !== 0 || busyGesture()) return;
+          event.stopPropagation();
+          setSelectedIds([item.id]);
+          setFixtureSelection(undefined);
+          setSelectedDimension(undefined);
+          setSelectedCableRunId(undefined);
+        }} />
+      <InfrastructureMarks pins={venue.connectionPoints ?? []} corridors={venue.cableRoutingCorridors ?? []} display={planDisplay} />
+      <CableRunMarks runs={shown.cableRuns ?? []} selectedId={selectedCableRunId} selectedVertexIndex={selectedCableVertex}
+        draftPath={cableDraftPath} readOnly={readOnly || !!cableDrawing}
+        onPathPointerDown={readOnly || cableDrawing ? undefined : (event, runId) => {
+          if (busyGesture()) return;
+          const at = planPoint(event);
+          if (selectedCableRunId === runId) {
+            const run = state.present.cableRuns?.find(item => item.id === runId);
+            const insert = run && run.path.length < 500 ? nearestCableRunInsert(run, at, Number.POSITIVE_INFINITY) : undefined;
+            if (run && insert) {
+              commit({
+                ...state.present,
+                cableRuns: (state.present.cableRuns ?? []).map(item => item.id === runId
+                  ? insertCableRunVertex(item, insert.afterIndex, insert.point) : item),
+              });
+              setSelectedCableVertex(insert.afterIndex + 1);
+              setCablesOpen(true);
+              focusPlan();
               return;
             }
-            const points = [...cableDrawing.points, at];
-            setCableDrawing({ points, cursor: at });
-            setSnapStatus(points.length < 2
-              ? 'Nächsten Punkt setzen · Escape bricht ab.'
-              : `${points.length} Punkte · Enter oder Doppelklick beendet · Escape bricht ab.`);
-            event.preventDefault();
-            event.stopPropagation();
-            return;
           }
-          if ((!placingRef.current && !objectPlacement.current) || event.button !== 0 || readOnly) return;
-          updatePlacingAt(point(event), event.altKey || !snapEnabled);
-          commitPlacing();
-          event.preventDefault();
+          setSelectedIds([]);
+          setSelectedDimension(undefined);
+          setFixtureSelection(undefined);
+          setSelectedCableRunId(runId);
+          setSelectedCableVertex(undefined);
+          setCablesOpen(true);
+          focusPlan();
+        }}
+        onVertexPointerDown={readOnly || cableDrawing ? undefined : (event, runId, index) => {
+          if (event.button !== 0 || busyGesture()) return;
           event.stopPropagation();
-        }}
-        onDoubleClick={event => {
-          if (cableDrawing === null || readOnly) return;
           event.preventDefault();
-          const at = point(event);
-          const last = cableDrawing.points.at(-1);
-          const path = last && last.x === at.x && last.y === at.y
-            ? cableDrawing.points
-            : [...cableDrawing.points, at];
-          finishCableDrawing(path);
-        }}
-        onPointerDown={startPan}
-        onPointerMove={move} onPointerUp={() => finish()} onPointerCancel={() => finish(true)} onLostPointerCapture={() => finish(true)}
-        onAuxClick={event => event.preventDefault()}>
-        <defs>
-          <pattern id="half-metre-grid" width="500" height="500" patternUnits="userSpaceOnUse">
-            <path d="M 500 0 L 0 0 0 500" fill="none" stroke="#ebefe6" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          </pattern>
-          <pattern id="metre-grid" width="1000" height="1000" patternUnits="userSpaceOnUse">
-            <rect width="1000" height="1000" fill="url(#half-metre-grid)" />
-            <path d="M 1000 0 L 0 0 0 1000" fill="none" stroke="#cfd6c6" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />
-          </pattern>
-        </defs>
-        <rect data-testid="marquee-target"
-          x={viewCx - viewW / 2} y={-(viewCy + viewH / 2)} width={viewW} height={viewH}
-          fill="white" fillOpacity={0} pointerEvents="all" onPointerDown={startMarquee} />
-        <PlanVenue venue={venue} shown={shown} readOnly={readOnly} planDisplay={planDisplay} fixtureSelection={fixtureSelection} pickVenueFixture={pickVenueFixture} startMarquee={startMarquee} />
-        <PlatformLayer venuePlatforms={venue.platforms ?? []} layoutPlatforms={shown.platforms ?? []}
-          venueStairs={venue.stairs ?? []} layoutStairs={shown.stairs ?? []}
-          selectedId={selectedPlatform ?? selectedStair}
-          selectedPlatformIds={pickedPlatforms}
-          selectedMemberIds={groupedIds}
-          overlappingIds={overlapIds}
-          readOnly={readOnly} display={planDisplay}
-          onPlatformPointerDown={startPlatform}
-          onStairPointerDown={startStair}
-          onSelect={(kind, id, additive) => pick({ kind, id }, !!additive)} />
-        <PlanWalls shown={shown} wallTypes={wallTypes} selected={selected} groupedIds={groupedIds} overlapIds={overlapIds} readOnly={readOnly} planDisplay={planDisplay} panelLabels={panelLabels} start={start} />
-        {objectPlacement.current && <g data-testid="placing-object" pointerEvents="none" />}
-        {placing && (() => {
-          const types = placing.pendingType ? [...wallTypes, placing.pendingType] : wallTypes;
-          const resolved = resolveWall(placing.wall, types);
-          const colliding = placementOverlaps(current.current.present, wallFootprint(resolved));
-          return <g data-testid="placing-wall" className={['placing-wall', colliding ? 'plan-overlap' : ''].filter(Boolean).join(' ')} pointerEvents="none"
-            transform={`translate(${placing.wall.x} ${-placing.wall.y}) rotate(${-placing.wall.rotation})`}>
-            <rect x={-resolved.width / 2} y={-resolved.thickness / 2} width={resolved.width} height={resolved.thickness}
-              fill="#315d49" stroke="#986122" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-            {resolved.openings.map(opening => <rect key={opening.id}
-              x={-resolved.width / 2 + opening.left} y={-resolved.thickness / 2} width={opening.width} height={resolved.thickness}
-              fill="#f8faf5" stroke="#986122" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
-            {planDisplay.showObjectNames && <text y={-resolved.thickness / 2 - 160} textAnchor="middle" fontSize="150">{placing.wall.label}</text>}
-          </g>;
-        })()}
-        <BraceLayer braces={shown.braces} selectedId={selectedBrace} groupedIds={groupedIds} overlappingIds={overlapIds}
-          readOnly={readOnly} display={planDisplay} onPointerDown={startBrace} />
-        <PlaceholderLayer placeholders={shown.placeholders ?? []} selectedId={selectedPlaceholder}
-          overlappingIds={overlapIds}
-          readOnly={readOnly} groupedIds={groupedIds} display={planDisplay} onPointerDown={startPlaceholder} />
-        <InfrastructureMarks pins={venue.connectionPoints ?? []} corridors={venue.cableRoutingCorridors ?? []} display={planDisplay} />
-        <CableRunMarks runs={shown.cableRuns ?? []} selectedId={selectedCableRunId}
-          selectedVertexIndex={selectedCableVertex} readOnly={readOnly}
-          draftPath={cableDraftPath}
-          onPathPointerDown={(event, runId) => {
-            if (readOnly || busyGesture()) return;
-            const at = point(event);
-            if (selectedCableRunId === runId) {
-              const run = current.current.present.cableRuns?.find(item => item.id === runId);
-              const insert = run && run.path.length < 500 ? nearestCableRunInsert(run, at, Number.POSITIVE_INFINITY) : undefined;
-              if (run && insert) {
-                commit({
-                  ...current.current.present,
-                  cableRuns: (current.current.present.cableRuns ?? []).map(item => item.id === runId
-                    ? insertCableRunVertex(item, insert.afterIndex, insert.point) : item),
-                });
-                setSelectedCableVertex(insert.afterIndex + 1);
-                setCablesOpen(true);
-                if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-                svg.current?.focus({ preventScroll: true });
-                return;
-              }
-            }
-            clearSelection(true);
-            setSelectedDimension(undefined);
-            setSelectedCableRunId(runId);
-            setSelectedCableVertex(undefined);
-            setCablesOpen(true);
-            // Keep keyboard shortcuts (Entf) on the plan, not on panel inputs.
-            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-            svg.current?.focus({ preventScroll: true });
-          }}
-          onVertexPointerDown={(event, runId, index) => {
-            if (event.button !== 0 || readOnly || busyGesture()) return;
-            event.stopPropagation();
-            event.preventDefault();
-            clearSelection(true);
-            setSelectedDimension(undefined);
-            setSelectedCableRunId(runId);
-            setSelectedCableVertex(index);
-            setCablesOpen(true);
-            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-            svg.current?.focus({ preventScroll: true });
-            cableVertexDrag.current = { runId, index, start: current.current.present };
-            setGroupPreview(current.current.present);
-            svg.current?.setPointerCapture(event.pointerId);
-          }} />
-        <OverheadMarks boxes={venue.overheadBoxes ?? []} display={planDisplay} />
-        <TrussMarks trusses={venue.trusses ?? []} display={planDisplay} hangPlan={venue.hangPlan} />
-        <CurtainMarks curtains={sceneCurtains}
-          selectedIds={fixtureSelection?.kind === 'curtain' ? [fixtureSelection.id] : []}
-          display={planDisplay}
-          onPointerDown={readOnly ? undefined : (event, id) => {
-            event.stopPropagation();
-            if (event.button !== 0 || busyGesture()) return;
-            pickVenueFixture({ kind: 'curtain', id });
-          }} />
-        <KeepClearMarks zones={venue.keepClearZones ?? []} display={planDisplay} />
-        <CentrelineMark centreline={venue.stageCentreline} showLabel={planDisplay.showTexts} />
-        <AlignmentGuides guides={guides} />
-        {marqueeBox && <rect data-testid="selection-marquee" className="selection-marquee"
-          x={marqueeBox.minX} y={-marqueeBox.maxY} width={marqueeBox.maxX - marqueeBox.minX} height={marqueeBox.maxY - marqueeBox.minY}
-          pointerEvents="none" />}
-        {selectionCentre && selectionBundle && !readOnly && (
-          <RotationHandle centre={selectionCentre} rotation={selectionBundle.rotation} width={selectionHandleWidth}
-            testId="rotate-selection" label="Auswahl drehen"
-            onPointerDown={event => {
-              if (event.button !== 0) return;
-              event.stopPropagation();
-              if (busyGesture()) return;
-              startObject(event, selectionBundle.members[0]!, 'rotate');
-            }} />
-        )}
-        {selectedWall && !readOnly && !selectionBundle && (() => {
-          const wall = shown.walls.find(item => item.id === selectedWall.id) ?? selectedWall;
-          const resolved = resolveWall(wall, wallTypes);
-          return <RotationHandle centre={wall} rotation={wall.rotation} width={resolved.width}
-            testId={`rotate-${wall.id}`} label="Wand drehen" onPointerDown={event => startRotate(event, wall)} />;
-        })()}
-        {selectedBraceItem && !readOnly && !selectionBundle && (() => {
-          const brace = shown.braces.find(item => item.id === selectedBraceItem.id) ?? selectedBraceItem;
-          return <RotationHandle centre={brace} rotation={brace.rotation} width={brace.footprintWidth}
-            testId={`rotate-brace-${brace.id}`} label="Stütze drehen" onPointerDown={event => startRotateBrace(event, brace)} />;
-        })()}
-        {selectedPlatformItem && !readOnly && !selectionBundle && (() => {
-          const platform = (shown.platforms ?? []).find(item => item.id === selectedPlatformItem.id) ?? selectedPlatformItem;
-          const centre = platformCentroid(platform.outline);
-          const box = platform.outline.reduce((acc, point) => ({
-            minX: Math.min(acc.minX, point.x), maxX: Math.max(acc.maxX, point.x),
-            minY: Math.min(acc.minY, point.y), maxY: Math.max(acc.maxY, point.y),
-          }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
-          return <RotationHandle centre={centre} rotation={0} width={Math.max(box.maxX - box.minX, 1)}
-            testId={`rotate-platform-${platform.id}`} label="Podest drehen" onPointerDown={event => startPlatformRotate(event, platform)} />;
-        })()}
-        {selectedStairItem && !readOnly && !selectionBundle && (() => {
-          const stair = (shown.stairs ?? []).find(item => item.id === selectedStairItem.id) ?? selectedStairItem;
-          return <RotationHandle centre={stair} rotation={stair.rotation} width={stair.width}
-            testId={`rotate-stair-${stair.id}`} label="Treppe drehen" onPointerDown={event => startRotateStair(event, stair)} />;
-        })()}
-        <MeasureLayer lines={state.present.measureLines ?? []} />
-        {dimensioning && <rect data-testid="dimension-target" x={viewCx - viewW / 2} y={-(viewCy + viewH / 2)} width={viewW} height={viewH}
-          fill="white" fillOpacity={0} pointerEvents="all" onPointerDown={pickDimension} onPointerMove={hoverDimension} />}
-        <DimensionLayer dimensions={resolvedDimensions} preview={dimensionPreview} selectedId={selectedDimension}
-          passPointer={dimensioning !== null} snapRadius={dimensionReach(16)}
-          snaps={dimensioning ? [dimensioning.a?.point, dimensioning.b?.point, dimensioning.hover?.point].flatMap(item => item ? [item] : []) : []}
-          onSelect={selectDimension} />
-        {selectedPlaceholderItem && !readOnly && !selectionBundle && (() => {
-          const item = (shown.placeholders ?? []).find(entry => entry.id === selectedPlaceholderItem.id) ?? selectedPlaceholderItem;
-          return <RotationHandle centre={item} rotation={item.rotation} width={item.width}
-            testId={`rotate-placeholder-${item.id}`} label="Platzhalter drehen" onPointerDown={event => startRotatePlaceholder(event, item)} />;
-        })()}
-      </svg>
-
-      <div className="plan-status" aria-live="polite">
-        {diagnostics.map(item => <p key={`${item.kind}-${item.objectId}`} className="warning" role="status">{item.message}</p>)}
-        {overheadWarnings.map(item => <p key={`${item.kind}-${item.objectId}-${item.obstructionId ?? ''}`}
-          className="warning" role="status" data-testid="overhead-warning">{item.message}</p>)}
-        {overlapWarnings.map(item => <p key={`${item.zoneId}-${item.objectId}`} className="warning" role="status">{item.message}</p>)}
-        {objectOverlaps.length === 1 && <p className="warning" role="status" data-testid="object-overlap">{objectOverlaps[0]!.message}</p>}
-        {objectOverlaps.length > 1 && <p className="warning" role="status" data-testid="object-overlap">
-          {objectOverlaps.length} Überschneidungen — betroffene Objekte sind rot markiert.
-        </p>}
-      </div>
-    </div>
-    {activeView !== 'plan' && !exportsOpen && <StageView onFeedbackCaptureReady={setFeedbackCapture} layout={placing ? {
-      ...shown,
-      wallTypes: placing.pendingType ? [...typesOf(shown), placing.pendingType] : shown.wallTypes,
-      walls: [...shown.walls, placing.wall],
-    } : shown} venue={venue} assets={assets} workspaceId={workspaceId}
-      selectedIds={selection().map(item => item.id)} pivot={selectionPivot(state.present, selection())} snapEnabled={snapEnabled}
-      onLightingChange={readOnly ? undefined : lighting => { if (!busyGesture()) commit({ ...current.current.present, lighting }); }}
-      onLightLooksChange={readOnly ? undefined : patch => { if (!busyGesture()) commit({ ...current.current.present, ...patch }); }}
-      onHangPlanChange={readOnly ? undefined : plan => {
-        if (busyGesture()) return;
-        setVenue(currentVenue => ({ ...currentVenue, hangPlan: plan }));
-        setVenueDirty(true);
-      }}
-      planDisplay={planDisplay}
-      onSelect={stageSelect} onClearSelection={() => { if (!busyGesture() && !stageGesture.current) { clearSelection(); } }}
-      onTransform={readOnly ? undefined : stageTransform} onPushPull={readOnly ? undefined : stageResize}
-      resizeScope="scene" resizeDocument={sceneResizeDocument(shown, venue)} />}
-    </div><EditorDock dock={dock} stageVisible={activeView !== 'plan' && !exportsOpen} onShowStage={() => setViewMode('stage')}
-      library={<><SurfaceRegistryPanel readOnly={readOnly} /><AssetLibrary key={inspectorEpoch} workspaceId={workspaceId} assets={assets} layout={state.present}
-      readOnly={readOnly || busyGesture()} selected={selectedWall ?? selectedBraceItem}
-      wallTypes={wallTypes} selectedTypeId={selectedType}
-      onCreated={asset => setAssets(items => [...items, asset])}
-      onArchive={id => setAssets(items => items.map(asset => asset.id === id ? { ...asset, archived: true } : asset))}
-      onRenamed={updated => setAssets(items => items.map(asset => asset.id === updated.id ? updated : asset).sort((a, b) => a.name.localeCompare(b.name, 'de')))}
-      onPlace={placeAsset}
-      onWallTypeSelect={setSelectedType} onWallTypeCreate={applyType} onWallTypeApply={applyType}
-      onWallTypePlace={type => {
-        dock.closeAfterPlacement();
-        setExportsOpen(false);
-        placeType(type);
-      }}
-      onWallTypeRemove={removeType} onPendingChange={reportInspectorPending}
-      onPanels={adoptPanels} /></>}
-      display={<PlanDisplayToggles value={planDisplay} onChange={setPlanDisplay} />}
-      properties={<aside key={inspectorEpoch} className="wall-inspector" inert={busyGesture()}>
-      <div className="selection-properties">
-      <h3>{selectedCableRunId ? 'Kabelweg' : selectedDimension ? 'Maß' : selectedCurtain ? 'Molton-Vorhang' : selectedVenueDoor ? 'Spielstättentür' : selectedPlaceholderItem ? 'Platzhalter' : selectedPlatformItem ? 'Podest' : selectedStairItem ? 'Treppe' : selectedBraceItem ? 'Gewichtete Stütze' : selectedWall ? (selectedWallCount > 1 ? `${selectedWallCount} Wandelemente` : 'Wandelement') : 'Keine Auswahl'}</h3>
-      <label htmlFor="wall-selection">Auswahl</label>
-      <select id="wall-selection" value={selectedCurtain ? `curtain:${selectedCurtain.id}` : selectedVenueDoor ? `door:${selectedVenueDoor.id}` : selectedWall ? `wall:${selectedWall.id}` : selectedBraceItem ? `brace:${selectedBraceItem.id}` : selectedPlatformItem ? `platform:${selectedPlatformItem.id}` : selectedStairItem ? `stair:${selectedStairItem.id}` : selectedPlaceholderItem ? `placeholder:${selectedPlaceholderItem.id}` : ''} onChange={event => {
-        const value = event.target.value;
-        if (value.startsWith('curtain:')) pickVenueFixture({ kind: 'curtain', id: value.slice(8) });
-        else if (value.startsWith('door:')) pickVenueFixture({ kind: 'door', id: value.slice(5) });
-        else if (value.startsWith('brace:')) pick({ kind: 'brace', id: value.slice(6) }, false);
-        else if (value.startsWith('platform:')) pick({ kind: 'platform', id: value.slice(9) }, false);
-        else if (value.startsWith('stair:')) pick({ kind: 'stair', id: value.slice(6) }, false);
-        else if (value.startsWith('placeholder:')) pick({ kind: 'placeholder', id: value.slice(12) }, false);
-        else if (value) pick({ kind: 'wall', id: value.replace(/^wall:/, '') }, false);
-        else { clearSelection(); }
-      }}>
-        <option value="">Objekt auswählen</option>
-        {sceneCurtains.map((curtain, index) => <option key={curtain.id} value={`curtain:${curtain.id}`}>V{index + 1}. {curtain.label}</option>)}
-        {venueDooredWalls(venue).map((wall, index) => <option key={wall.id} value={`door:${wall.id}`}>Tür{index + 1}. {wall.label}</option>)}
-        {state.present.walls.map((wall, index) => <option key={wall.id} value={`wall:${wall.id}`}>{index + 1}. {wall.label}</option>)}
-        {state.present.braces.map((brace, index) => <option key={brace.id} value={`brace:${brace.id}`}>{state.present.walls.length + index + 1}. {brace.label}</option>)}
-        {(state.present.platforms ?? []).map((platform, index) => <option key={platform.id} value={`platform:${platform.id}`}>P{index + 1}. {platform.label}</option>)}
-        {(state.present.stairs ?? []).map((stair, index) => <option key={stair.id} value={`stair:${stair.id}`}>T{index + 1}. {stair.label}</option>)}
-        {(state.present.placeholders ?? []).map((item, index) => <option key={item.id} value={`placeholder:${item.id}`}>M{index + 1}. {item.label}</option>)}
-      </select>
-      {selectedCurtain ? <VenueCurtainOpenForm key={selectedCurtain.id} openPercent={selectedCurtain.openPercent} readOnly={readOnly}
-          onPendingChange={reportInspectorPending}
-          onApply={openPercent => { if (!busyGesture()) commit(setCurtainOpenPercent(current.current.present, selectedCurtain.id, openPercent)); }} />
-        : selectedVenueDoor ? <VenueDoorOpenForm key={selectedVenueDoor.id}
-            openPercent={effectiveVenueDoorOpen(selectedVenueDoor, shown)} readOnly={readOnly}
-            onPendingChange={reportInspectorPending}
-            onApply={doorOpenPercent => { if (!busyGesture()) commit(setVenueDoorOpenPercent(current.current.present, selectedVenueDoor.id, doorOpenPercent)); }} />
-          : selectedWall ? <WallForm key={JSON.stringify(selectedWall)} wall={selectedWall}
-              openings={resolveWall(selectedWall, wallTypes).openings} typed={!!selectedWall.typeId} surfaces={surfaces}
-              readOnly={readOnly} bulkWallCount={selectedWallCount}
-              onPendingChange={reportInspectorPending} onApply={applyWall} onRemove={remove} />
-        : selectedBraceItem ? <BraceInspector key={JSON.stringify(selectedBraceItem)} brace={selectedBraceItem} surfaces={surfaces} readOnly={readOnly}
-            onPendingChange={reportInspectorPending} onApply={replaceBrace} onRemove={remove}
-            onAlign={() => {
-              const walls = planningWalls(current.current.present, venue);
-              const aligned = alignBraceToNearestWall(selectedBraceItem, walls, { force: true });
-              if (aligned) replaceBrace(aligned);
-            }} />
-          : selectedPlatformItem ? <PlatformInspector key={JSON.stringify(selectedPlatformItem)} platform={selectedPlatformItem}
-              readOnly={readOnly} bulkCount={pickedPlatforms.length}
-              finishMixed={mixedPropertyValue(pickedPlatforms.map(id => JSON.stringify(state.present.platforms?.find(item => item.id === id)?.surfaces ?? null))) === MIXED_PROPERTY}
-              onPendingChange={reportInspectorPending} onApply={replacePlatform} onRemove={remove} />
-            : selectedStairItem ? <StairInspector key={JSON.stringify(selectedStairItem)} stair={selectedStairItem} surfaces={surfaces} readOnly={readOnly}
-                onPendingChange={reportInspectorPending} onApply={replaceStair} onRemove={remove} />
-              : selectedPlaceholderItem ? <PlaceholderInspector key={JSON.stringify(selectedPlaceholderItem)} item={selectedPlaceholderItem} surfaces={surfaces} readOnly={readOnly}
-                  onPendingChange={reportInspectorPending} onApply={replacePlaceholder} onRemove={remove} />
-                : selectedCableRunId ? <p className="muted">Kabelweg orange. Nochmal auf die Linie klicken fügt einen Zwischenpunkt ein · Zwischenpunkt + Entf entfernt ihn · Entf ohne Punktwahl löscht den Weg · Endpunkte nur verschieben.</p>
-                : selectedDimension ? <p className="muted">Ausgewähltes Maß ist orange hervorgehoben. Entf löscht es · Escape hebt die Auswahl auf.</p>
-                  : <p className="muted">Objekt im Grundriss wählen oder links über die Werkzeugleiste und die Bibliothek hinzufügen.</p>}
-      {selectedWall && <InventoryAssignment layout={state.present} selectedWall={selectedWall}
-        panels={inventoryPanels} readOnly={readOnly}
-        onAssign={panelId => replace({ ...selectedWall, panelId, finishAssignment: { id: crypto.randomUUID(), surfaces: structuredClone(selectedWall.surfaces ?? {}) } })}
-        onUnassign={() => replace((({ panelId: _removed, finishAssignment: _finish, ...rest }) => rest)(selectedWall))} />}
-      </div>
-      {selectedWall && <details className="inspector-section"><summary>Aufbau & Verbindungen</summary><div className="inspector-section-body">
-      <AssemblyPanel layout={state.present} selectedWall={selectedWall} readOnly={readOnly} onChange={commit} />
-      </div></details>}
-      {activeGroup && <details className="inspector-section" open><summary>Gruppe</summary><div className="inspector-section-body">
-      <GroupInspector layout={state.present} picked={groupPicked} readOnly={readOnly}
-        onPendingChange={reportInspectorPending} onChange={commit} />
-      </div></details>}
-    </aside>} /></div>}
-    <div className="workspace-statusbar"><span><span className="status-dot" />{venueOpen ? 'Spielstättenentwurf' : 'Bühnenbild'} · {state.present.walls.length} Wände</span><span className="selection-count" hidden={venueOpen || (selection().length === 0 && !selectedDimension && !selectedCableRunId)} data-testid="selection-count">{selectedCableRunId && selectedCableVertex !== undefined && selectedCableVertex > 0 ? '1 Zwischenpunkt ausgewählt' : selectedCableRunId ? '1 Kabelweg ausgewählt' : selectedDimension ? '1 Maß ausgewählt' : `${selection().length} ausgewählt`}</span><span className="status-hint" role="status" title={snapStatus}>{snapStatus ?? 'Klicken zum Auswählen · Ziehen zum Verschieben · Strg+Z rückgängig'}</span><button className="quiet" aria-expanded={helpOpen} onClick={() => setHelpOpen(open => !open)}><ToolIcon name="help" /> Bedienung</button><span>Maße in mm</span></div>
-    {helpOpen && <div className="workspace-help"><h3>Arbeiten im Grundriss</h3>
-      <p className="muted viewport-hint">Raster: 1 m / 50 cm · Zwei-Finger-Scroll oder Mittelklick verschieben · Pinch / Strg+Scroll zoomen · Auf dem Boden ziehen: Mehrfachauswahl (nur vollständig umschlossene Objekte) · Orange ↻ dreht · Stützen an Wänden · {SNAP_NOTICE}</p>
-      <p>Strg/Cmd+C kopiert die Auswahl, Strg/Cmd+V hängt die Kopie an den Zeiger — Klick setzt, Escape bricht ab. Entf löscht ausgewählte Objekte. Escape bricht Platzieren und Bewegungen ab oder hebt die Auswahl auf (auch in der Raumsicht · Klick in freien Raum). Überschneidungen erscheinen rot auf dem Grundriss.</p>
-      <p><a href="#/hilfe">Zur vollständigen Hilfe</a> — Werkzeuge, Tastatur und Wandoberflächen.</p>
+          setSelectedIds([]);
+          setSelectedDimension(undefined);
+          setFixtureSelection(undefined);
+          setSelectedCableRunId(runId);
+          setSelectedCableVertex(index);
+          setCablesOpen(true);
+          focusPlan();
+          const start = state.present;
+          cableVertexDrag.current = { runId, index, start, latest: start };
+          setPreview(start);
+          svg.current?.setPointerCapture(event.pointerId);
+        }} />
+      <OverheadMarks boxes={venue.overheadBoxes ?? []} display={planDisplay} />
+      <TrussMarks trusses={venue.trusses ?? []} display={planDisplay} hangPlan={venue.hangPlan} />
+      <CurtainMarks curtains={sceneCurtains} selectedIds={fixtureSelection?.kind === 'curtain' ? [fixtureSelection.id] : []}
+        display={planDisplay}
+        onPointerDown={readOnly ? undefined : (event, id) => {
+          event.stopPropagation();
+          if (event.button !== 0 || busyGesture()) return;
+          pickVenueFixture({ kind: 'curtain', id });
+        }} />
+      <KeepClearMarks zones={venue.keepClearZones ?? []} display={planDisplay} />
+      <CentrelineMark centreline={venue.stageCentreline} showLabel={planDisplay.showTexts} />
+      <MeasureLayer lines={shown.measureLines ?? []} />
+      <AlignmentGuides guides={guides} />
+      {rotationHandle}
+      {marqueePreview && (() => {
+        const box = normalizeBounds(marqueePreview.start, marqueePreview.current);
+        return <rect data-testid="selection-marquee" className="selection-marquee"
+          x={box.minX} y={-box.maxY} width={box.maxX - box.minX} height={box.maxY - box.minY}
+          pointerEvents="none" vectorEffect="non-scaling-stroke" />;
+      })()}
+      {dimensioning && <rect data-testid="dimension-target" x={viewCx - viewWidth / 2} y={-(viewCy + viewHeight / 2)} width={viewWidth} height={viewHeight}
+        fill="white" fillOpacity={0} pointerEvents="all" onPointerDown={pickDimension} onPointerMove={hoverDimension} />}
+      <DimensionLayer dimensions={resolvedDimensions} preview={dimensionPreview} selectedId={selectedDimension}
+        passPointer={dimensioning !== null} snapRadius={dimensionReach(16)}
+        snaps={dimensioning ? [dimensioning.a?.point, dimensioning.b?.point, dimensioning.hover?.point].flatMap(item => item ? [item] : []) : []}
+        onSelect={selectDimension} />
+    </svg></div>
+    {!touch && (insertChoice || requisite || placingGhost) && <p className="plan-placement-hint" role="status">{requisite
+      ? `„${requisite.name}“: Position im Grundriss anklicken · Escape bricht ab.`
+      : insertChoice
+      ? `„${insertChoice.label}“: Position im Grundriss anklicken · Escape bricht ab.`
+      : 'Klicken zum Platzieren · Escape bricht ab.'}</p>}
+    {!workbench && <div className="plan-status" aria-live="polite">
+      {warnings.map(issue => <p key={issue.key} className="warning" data-testid={issue.category === 'overlap' ? 'object-overlap' : undefined}>{issue.message}</p>)}
     </div>}
-  </section></EditorDockContext></SurfaceRegistryProvider>;
+  </div>;
+
+  const stage = <StageView viewportScope={workbench ? venueVersionId : undefined} layout={shown} venue={venue} assets={workspaceAssets.assets} workspaceId={workspaceId} selectedIds={selectedIds}
+    viewportAction={showViewportToggle && <SpatialViewportToggle split={split} viewport="stage" disabled={viewportToggleDisabled} />}
+    pivot={selectionPivot(state.present, selectedMembers)} frameSelectionRequest={stageFrame} snapEnabled={snapEnabled} planDisplay={planDisplay}
+    onFeedbackCaptureReady={setFeedbackCapture}
+    onSelect={(id, additive) => { if (!busyGesture()) setSelectedIds(current => additive ? [...new Set([...current, id])] : [id]); }}
+    onClearSelection={() => { if (!busyGesture()) setSelectedIds([]); }}
+    onTransform={readOnly ? undefined : stageTransform}
+    onPushPull={readOnly ? undefined : stageResize}
+    onPaintFace={readOnly ? undefined : (objectId, face, finish, options) => {
+      if (!busyGesture()) commit(paintObjectFace(state.present, objectId, face, finish, options));
+    }}
+    resizeScope="scene" resizeDocument={resizeDocument}
+    onLightingChange={readOnly ? undefined : lighting => { if (!busyGesture()) commit({ ...state.present, lighting }); }}
+    onLightLooksChange={readOnly ? undefined : patch => { if (!busyGesture()) commit({ ...state.present, ...patch }); }}
+    onHangPlanChange={readOnly ? undefined : hangPlan => {
+      if (busyGesture()) return;
+      setVenue(current => ({ ...current, hangPlan }));
+      setVenueDirty(true);
+    }} />;
+
+  return <>{auxiliaryWorkspace}<SurfaceRegistryProvider workspaceId={workspaceId} productionId={initial.productionId}>
+    <EditorDockContext value={dock}>
+      <section ref={root} className="editor editor-shell scene-editor" data-v3={workbench || undefined} {...presentation.attributes}
+        hidden={auxiliaryOpen} data-focus={focused && !auxiliaryOpen || undefined}
+        aria-label={t("Edit stage layout", "Bühnenbild bearbeiten")}>
+        {!auxiliaryOpen && <EditorMenuBar>
+          <EditorMenu label={t("File", "Datei")}>
+            {workbench && <CommandButton command={saveCommand} />}
+            <button type="button" onClick={() => { if (workbench) cancelInsertion(); setExportsOpen(true); }}>Ausgabe erstellen</button>
+            <button type="button" data-testid="export-gltf" disabled={exchangeBlocked} title={exchangeBlocked ? 'Erst speichern, dann exportieren.' : 'Bühnenbild und Spielstätte als glTF-Datei (.glb) für Visualisierungen'}
+              onClick={() => void exportExchange('gltf')}>Export als glTF (.glb)</button>
+            <button type="button" data-testid="export-mvr" disabled={exchangeBlocked} title={exchangeBlocked ? 'Erst speichern, dann exportieren.' : 'Bühnenbild als MVR-Datei (DIN SPEC 15801) für Lichtpulte und Visualisierer'}
+              onClick={() => void exportExchange('mvr')}>Export als MVR</button>
+            <button type="button" onClick={onClose}>Bühnenbild schließen</button>
+          </EditorMenu>
+          <EditorMenu label={t("Edit", "Bearbeiten")}>
+            {workbench ? <>
+              <CommandButton command={editCommands.undo} />
+              <CommandButton command={editCommands.redo} />
+              {selectionCommands.map(command => <CommandButton command={command} key={command.id} />)}
+              <CommandButton command={editCommands.renameScene} />
+            </> : <>
+              <button type="button" disabled={!selectedIds.length} onClick={copy}>Kopieren</button>
+              <button type="button" disabled={readOnly || !selectedIds.length} onClick={cut}>Ausschneiden</button>
+              <button type="button" disabled={readOnly || !clipboard} onClick={paste}>{t("Insert", "Einfügen")}</button>
+              <button type="button" disabled={readOnly || !selectedIds.length} onClick={removeSelected}>Löschen</button>
+              <button type="button" disabled={readOnly || !canFormGroup(state.present, selectedMembers)}
+                title="Gruppieren (G oder Strg+G)" aria-keyshortcuts="G Control+G"
+                onClick={() => commit(formGroup(state.present, selectedMembers, crypto.randomUUID()))}>Gruppieren</button>
+              <button type="button" disabled={readOnly || !selectedGroup}
+                title="Gruppe auflösen (G oder Strg+G)" aria-keyshortcuts="G Control+G"
+                onClick={() => selectedGroup && commit(ungroup(state.present, selectedGroup.id))}>Gruppe auflösen</button>
+            </>}
+          </EditorMenu>
+          <EditorMenu label={t("View", "Ansicht")}>
+            {workbench && <SpatialViewOptions presentation={presentation} onReset={resetWorkbench} showWidth={!!dock.active} canMoveDock disabled={busyGesture()} />}
+            {workbench && wideEditor && <label className="split-control">
+              <input type="checkbox" checked={libraryBesideViewport} onChange={event => {
+                if (event.target.checked && dock.active === 'library') dock.setActive('properties');
+                setLibraryBesideViewport(event.target.checked);
+              }} /> Bibliothek links anzeigen
+            </label>}
+            <button type="button" onClick={() => dock.setOpen('properties', open => !open)}>{dock.active === 'properties' ? 'Eigenschaften ausblenden' : 'Eigenschaften einblenden'}</button>
+            <button type="button" onClick={() => dock.setActive('display')}>Anzeige einstellen</button>
+            <button type="button" onClick={() => dock.setActive('lighting')}>Licht einstellen</button>
+            <SpatialSplitOptions split={split} visible={viewMode === 'split' && !narrowEditor} canStack={workbench} />
+            <button type="button" onClick={toggleFullscreen}>Vollbild umschalten</button>
+            <button type="button" onClick={() => { if (workbench) cancelInsertion(); setVenueOpen(true); }}>Spielstätte bearbeiten</button>
+          </EditorMenu>
+          <EditorMenu label={t("Insert", "Einfügen")}>
+            <button type="button" onClick={() => { if (!sideLibraryOpen) dock.setActive('library'); }}>{t("Open library", "Bibliothek öffnen")}</button>
+          </EditorMenu>
+          <EditorMenu label={t("Help", "Hilfe")}>
+            {!localCapabilities.local && <FeedbackButton />}
+            <button type="button" onClick={() => setHelpOpen(open => !open)}>{helpOpen ? 'Bedienung ausblenden' : 'Bedienung anzeigen'}</button>
+            <a href="#/hilfe">Zur vollständigen Hilfe</a>
+          </EditorMenu>
+          {workbench && <CommandPalette canOpen={() => !busyGesture() && !insertion.current && !dimensioning && !cableDrawing}
+            commands={[...Object.values(editCommands),
+              { id: 'catalogue', label: 'Bauteilbibliothek im Bühnenbild öffnen', run: () => { if (!sideLibraryOpen) dock.setActive('library'); } },
+              propertiesCommand, presentation.focusCommand, ...taskCommands, ...viewCommands.map(entry => entry.command),
+              { id: 'stock-batch', label: t("Assign stock", "Bestand zuordnen"), keywords: 'Bestandsstücke Materialbedarf', unavailable: stockBatchBlocked, run: () => {
+                if (task !== 'Bestand') changeTask('Bestand');
+                dock.setActive('properties');
+              } },
+            ]} />}
+        </EditorMenuBar>}
+        <header className="editor-toolbar editor-heading compact-editor-heading">
+          <button type="button" className="quiet back-button" onClick={onClose} title={t("Back to overview", "Zur Übersicht")} aria-label={t("Back to overview", "Zur Übersicht")}><ToolIcon name="back" /></button>
+          <div className="scene-title"><h2 title={sceneName}>{sceneName}</h2><span className="scene-context"
+            title={workbench ? `${initial.productionName} · ${venueName} · Spielstättenfassung ${venueVersionId}` : undefined}>{initial.productionName} · {venueName}</span></div>
+          {!readOnly && <HistoryButtons
+            canUndo={workbench ? !editCommands.undo.unavailable() : !preview && state.past.length > 0}
+            canRedo={workbench ? !editCommands.redo.unavailable() : !preview && state.future.length > 0}
+            onUndo={() => workbench ? dispatchCommand(editCommands.undo) : runStageCommand('undo')}
+            onRedo={() => workbench ? dispatchCommand(editCommands.redo) : runStageCommand('redo')} />}
+          {workbench && <label className="workbench-task"><span>{t("Task", "Arbeitsplatz")}</span>
+            <select aria-label={t("Task", "Arbeitsplatz")} value={task} onChange={event => {
+              const index = event.target.selectedIndex;
+              const command = taskCommands[index];
+              if (command) dispatchCommand(command);
+            }}>
+              {SCENE_TASKS.map(name => <option key={name} value={name}>{t(ENGLISH_TASKS[name], name)}</option>)}
+            </select>
+          </label>}
+          {workbench && <SpatialFocusRestore presentation={presentation} />}
+          {workbench && focused && !touch && (insertion.current || busyGesture() || dimensioning || cableDrawing || requisite) &&
+            <button type="button" className="quiet focus-restore" onClick={cancelTool}>{t("Cancel tool", "Werkzeug abbrechen")}</button>}
+          {canRename && !readOnly && <button type="button" className="quiet"
+            disabled={workbench && !!editCommands.renameScene.unavailable()} title={workbench ? 'Bühnenbild umbenennen (F2)' : undefined}
+            onClick={() => workbench ? dispatchCommand(editCommands.renameScene) : void renameScene()}>{t("Rename", "Umbenennen")}</button>}
+          {!readOnly && <SnapToggle enabled={snapEnabled} onChange={setSnapEnabled} />}
+          <span className={`save-state save-status save-${saveState.status}`} role="status">
+            {pendingForms > 0
+              ? t("Unapplied input", "Nicht übernommene Eingaben")
+              : saveState.status === 'conflict' && saveState.conflictKind === 'lease'
+                ? t("Editing lease expired", "Bearbeitung abgelaufen")
+                : workbench && permissionReadOnly ? t("Read only", "Nur Ansicht") : t(saveLabels[saveState.status][0], saveLabels[saveState.status][1])}
+          </span>
+          {saveState.status === 'failed' && <button type="button" onClick={() => saver.retry()}>{t("Retry save", "Erneut speichern")}</button>}
+          {permissionReadOnly && onRequestEditing && <button type="button" onClick={onRequestEditing}>{t("Request editing", "Bearbeitung anfordern")}</button>}
+          <div className="workspace-viewbar" role="toolbar" aria-label={t("Views", "Ansichten")}>
+            <div className="view-modes">{viewCommands.filter(entry => !entry.command.unavailable()).map(({ mode, command }) =>
+              <button key={mode} type="button" className="quiet" aria-pressed={(narrowEditor ? view : viewMode) === mode}
+                onClick={() => dispatchCommand(command)}>{t(ENGLISH_VIEWS[mode], VIEW_LABELS[mode])}</button>)}</div>
+            <button type="button" className="quiet" onClick={toggleFullscreen} title={t("Full screen", "Vollbild")} aria-label={t("Full screen", "Vollbild")}><ToolIcon name="expand" /></button>
+          </div>
+        </header>
+        {['failed', 'conflict'].includes(saveState.status) && <div className="error" role="alert">
+          <p>{saveState.status === 'conflict'
+            ? saveState.conflictKind === 'lease'
+              ? 'Die Bearbeitungsberechtigung ist abgelaufen. Ihre Änderungen bleiben hier erhalten und werden nicht überschrieben.'
+              : 'Eine neuere Fassung ist gespeichert. Ihre Änderungen bleiben hier erhalten und werden nicht darübergeschrieben.'
+            : 'Ihre Änderungen sind noch nicht gespeichert. Prüfen Sie die Verbindung.'}</p>
+          <button type="button" onClick={downloadDraft}>Lokalen Entwurf herunterladen</button>
+          <button type="button" disabled={recovering} onClick={() => void recoverDraft()}>Entwurf als Bühnenbildvorlage sichern</button>
+          {recoveryMessage && <p role="status">{recoveryMessage}</p>}
+        </div>}
+        {catalogMessage && <p role="alert" className="error">{catalogMessage}</p>}
+        <div className="tool-rail" role="toolbar" aria-label={t("Tools", "Werkzeuge")}>
+          <button type="button" aria-pressed={!insertChoice && !dimensioning && !cableDrawing && !placingGhost} className={insertChoice || dimensioning || cableDrawing || placingGhost ? '' : 'active'}
+            onClick={() => {
+              cancelInsertion(); setToolMenu(undefined); setDimensioning(null); setCableDrawing(null);
+              setSelectedDimension(undefined); setSelectedCableRunId(undefined); setSelectedCableVertex(undefined);
+              cancelPlacement(); setSnapStatus(undefined);
+            }} title={t("Select, move, rotate (Esc)", "Auswählen, verschieben, drehen (Esc)")} aria-label={t("Select", "Auswahl")}>
+            <ToolIcon name="select" /><span>{t("Select", "Auswahl")}</span>
+          </button>
+          <button type="button" aria-pressed={dimensioning !== null} disabled={readOnly || !!preview || (state.present.dimensions ?? []).length >= 200}
+            onClick={() => {
+              cancelPlacement(); cancelInsertion(); setToolMenu(undefined); setCableDrawing(null); setSelectedDimension(undefined);
+              if (dimensioning) { setDimensioning(null); setSnapStatus(undefined); }
+              else {
+                setDimensioning({});
+                setSnapStatus('Ersten Punkt wählen. Der rote Punkt zeigt Ecke oder Kantenmitte. Escape bricht ab.');
+              }
+            }} title={t("Measure between two points, then drag the dimension line", "Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen")} aria-label={t("Measure between two points", "Maß hinzufügen")}>
+            <ToolIcon name="measure" /><span>{t("Measure", "Maß")}</span>
+          </button>
+          <button type="button" aria-pressed={cableDrawing !== null} disabled={readOnly || !!preview || (state.present.cableRuns ?? []).length >= 250}
+            onClick={() => {
+              cancelPlacement(); cancelInsertion(); setToolMenu(undefined); setDimensioning(null);
+              setSelectedCableRunId(undefined); setSelectedCableVertex(undefined); setCablesOpen(true);
+              if (cableDrawing) { setCableDrawing(null); setSnapStatus(undefined); }
+              else {
+                if (touch && narrowEditor) dock.setActive(null);
+                setCableDrawing({ points: [] });
+                setSnapStatus('Kabel-Polylinie: Punkte im Grundriss setzen · Enter oder Doppelklick beendet · Escape bricht ab.');
+              }
+            }} title={t("Draw actual cable route as a polyline", "Tatsächlichen Kabelweg als Polylinie zeichnen")} aria-label={t("Draw cable", "Kabel zeichnen")}>
+            <ToolIcon name="line" /><span>{t("Cable", "Kabel")}</span>
+          </button>
+          {toolGroups.map(group => {
+            const primary = group.choices.find(choice => choiceKey(choice) === lastUsed[group.category]) ?? group.choices[0]!;
+            const placing = !!insertChoice && group.choices.some(choice => choiceKey(choice) === choiceKey(insertChoice));
+            return <div key={group.category} className="wall-tool">
+              <button type="button" className={`wall-tool-primary${placing ? ' active' : ''}`} aria-pressed={placing}
+                disabled={readOnly || catalog.loading} onClick={() => chooseInsert(primary, group.category)}
+                title={t(`Insert ${primary.label}`, `${primary.label} einsetzen`)} aria-label={t(`${group.category} · Insert ${primary.label}`, `${group.category} · ${primary.label} einsetzen`)}>
+                <ToolIcon name={CATEGORY_ICONS[group.category] ?? 'plus'} /><span>{group.category}</span>
+              </button>
+              {group.choices.length > 1 && <button type="button" className="wall-tool-menu" disabled={readOnly || catalog.loading}
+                aria-haspopup="dialog" aria-expanded={toolMenu?.category === group.category}
+                title={`${group.category}: alle Bauteile und Größen`} aria-label={t(`${group.category}: more parts`, `${group.category}: weitere Bauteile`)}
+                onClick={event => {
+                  const box = event.currentTarget.getBoundingClientRect();
+                  setToolMenu(open => open?.category === group.category ? undefined
+                    : { category: group.category, left: box.right + 6, top: Math.max(8, Math.min(box.top, window.innerHeight - 360)) });
+                }}><span aria-hidden="true">▸</span></button>}
+            </div>;
+          })}
+          {workbench && <button type="button" className="quiet" ref={objectListToggle} aria-expanded={objectListOpen}
+            aria-controls={objectListOpen ? 'workbench-object-list' : undefined} onClick={() => setObjectListOpen(value => !value)}>
+            <ToolIcon name="tray" /><span>{t("Objects", "Objekte")}</span>
+          </button>}
+          <button type="button" onClick={() => { setToolMenu(undefined); if (!sideLibraryOpen) dock.setActive('library'); }} title={t("All parts in the library", "Alle Bauteile in der Bibliothek")} aria-label={t("More… Open library", "Mehr … Bibliothek öffnen")}>
+            <ToolIcon name="library" /><span>{t("More…", "Mehr …")}</span>
+          </button>
+        </div>
+        {!touch && cablesOpen && cablePanel}
+        {openGroup && toolMenu && <>
+          <div className="tool-menu-backdrop" onPointerDown={() => setToolMenu(undefined)} />
+          <div className="wall-type-dialog tool-menu" role="dialog" aria-label={openGroup.category} style={{ left: toolMenu.left, top: toolMenu.top }}>
+            <header><strong>{openGroup.category} einsetzen</strong>
+              <button type="button" className="quiet" aria-label={t("Close", "Schließen")} onClick={() => setToolMenu(undefined)}>×</button></header>
+            <div className="wall-type-choices">{openGroup.choices.map(choice => {
+              const [name, size] = choice.label.split(' · ');
+              return <button key={choiceKey(choice)} type="button" aria-label={choice.label} onClick={() => chooseInsert(choice, openGroup.category)}>
+                <strong>{name}</strong>{size && <span>{size}</span>}
+              </button>;
+            })}</div>
+          </div>
+        </>}
+        <div className="workspace-main editor-grid dock-grid" data-dock-open={!!dock.active && !(sideLibraryOpen && dock.active === 'library')}
+          data-object-list={objectListOpen || undefined} data-side-library={sideLibraryOpen && !focused || undefined}>
+          {workbench && objectListOpen && !focused && <ObjectList objects={state.present.objects} groups={state.present.groups ?? []}
+            batchSelection={task === 'Bestand'} selected={selectedSet} onSelect={(ids, keepOpen) => {
+              if (pendingForms > 0) { dock.setActive('properties'); return; }
+              cancelGesture();
+              cancelInsertion();
+              clearPlanSelection();
+              setSelectedIds(ids);
+              dock.setActive('properties');
+              if (narrowEditor && !keepOpen) { setObjectListOpen(false); objectListToggle.current?.focus(); }
+            }} onClose={() => {
+              setObjectListOpen(false);
+              objectListToggle.current?.focus();
+            }} />}
+          <div className={`editor-canvas editor-views editor-view-${view}`} data-mode={view}
+            style={view === 'split' ? split.style : undefined}>
+            {(workbench || view !== 'stage') && plan}
+            {workbench
+              ? (stageVisited || view !== 'plan') && <div className="workbench-stage-host" hidden={view === 'plan'}
+                {...menu.canvasHandlers}>{stage}</div>
+              : view !== 'plan' && stage}
+          </div>
+          <EditorDock dock={dock} stageVisible={view !== 'plan'} onShowStage={() => setView('stage')}
+            sideLibrary={sideLibraryOpen ? { close: () => {
+              if (dock.active === 'library') dock.setActive(null);
+              setLibraryBesideViewport(false);
+            } } : undefined}
+            display={<PlanDisplayToggles value={planDisplay} onChange={setPlanDisplay} />}
+            library={<div className="part-library"><h3>Bauteile</h3>
+              {workbench ? <InsertionCatalogue parts={catalog.summaries} index={catalog.index} objects={state.present.objects}
+                stock={stockItems} stockStatus={stockStatus} counts={stockCounts} loading={catalog.loading}
+                readOnly={readOnly} onInsert={chooseInsert}
+                onDrag={view !== 'stage' ? { start: startCatalogueDrag, end: endCatalogueDrag } : undefined} /> : <>
+                <p className="muted">Die gängigen Bauteile stehen links in der Werkzeugleiste, nach Art sortiert.</p>
+                {allParts.map(part => <div key={part.id} className="library-row"><div><strong>{part.name}</strong><br /><span className="muted">{part.category}</span></div>
+                  <button type="button" disabled={readOnly} onClick={() => chooseInsert({ partId: part.id, revision: part.latestRevision, label: part.name })}>Einsetzen</button></div>)}
+              </>}
+              <SurfaceRegistryPanel readOnly={readOnly} />
+              <RequisitenPanel workspaceId={workspaceId} readOnly={readOnly} assets={workspaceAssets.assets}
+                onChanged={() => void workspaceAssets.reload()}
+                onPlace={asset => { cancelInsertion(); setRequisite(asset); dock.closeAfterPlacement(); }} />
+            </div>}
+            properties={<>
+              {workbench && task === 'Bestand' && <StockBatchPanel layout={state.present}
+                resolved={committedObjects} selected={selectedSet} stock={stockItems} stockStatus={stockStatus} demand={stockReview?.rows}
+                reason={stockBatchBlocked()} onCommit={layout => { if (!stockBatchBlocked()) commit(layout); }} />}
+              {selectedCurtain
+              ? <aside className="wall-inspector"><h3>Molton-Vorhang</h3>
+                <FixtureChoices curtains={sceneCurtains} doors={venueDoors} selected={fixtureSelection} onPick={pickVenueFixture} />
+                <VenueCurtainOpenForm key={selectedCurtain.id} openPercent={selectedCurtain.openPercent} readOnly={readOnly}
+                  onPendingChange={pending => setPendingForms(count => adjustPendingCount(count, pending))}
+                  onApply={openPercent => { if (!busyGesture()) commit(setCurtainOpenPercent(state.present, selectedCurtain.id, openPercent)); }} />
+              </aside>
+              : selectedVenueDoor
+              ? <aside className="wall-inspector"><h3>Spielstättentür</h3>
+                <FixtureChoices curtains={sceneCurtains} doors={venueDoors} selected={fixtureSelection} onPick={pickVenueFixture} />
+                <VenueDoorOpenForm key={selectedVenueDoor.id} openPercent={effectiveVenueDoorOpen(selectedVenueDoor, shown)} readOnly={readOnly}
+                  onPendingChange={pending => setPendingForms(count => adjustPendingCount(count, pending))}
+                  onApply={doorOpenPercent => { if (!busyGesture()) commit(setVenueDoorOpenPercent(state.present, selectedVenueDoor.id, doorOpenPercent)); }} />
+              </aside>
+              : selectedDimension
+              ? <aside className="wall-inspector"><h3>Maß</h3><p className="muted">{touch ? t('Use Actions to delete the selected dimension.', 'Ausgewähltes Maß über „Aktionen“ löschen.') : 'Ausgewähltes Maß ist orange hervorgehoben. Entf löscht es · Escape hebt die Auswahl auf.'}</p></aside>
+              : selectedCableRunId
+              ? touch && !readOnly ? cablePanel : <aside className="wall-inspector"><h3>Kabelweg</h3>
+                {!readOnly && <p className="muted">Kabelweg orange. Nochmal auf die Linie klicken fügt einen Zwischenpunkt ein · Zwischenpunkt + Entf entfernt ihn · Entf ohne Punktwahl löscht den Weg · Endpunkte nur verschieben.</p>}
+              </aside>
+              : selectedGroup
+              ? <GroupInspector layout={state.present} picked={selectedMembers} readOnly={readOnly}
+                onPendingChange={pending => setPendingForms(count => adjustPendingCount(count, pending))}
+                onChange={commit} />
+              : selected
+              ? <PartInspector item={selected} summary={summaryById.get(selected.object.part.id)}
+                latestRevision={latestById.get(selected.object.part.id)} stockItems={stockItems}
+                assignedElsewhere={stockAssignments(shown.objects, selected.object.id)}
+                supports={supportOptions} readOnly={readOnly}
+                joints={shown.joints}
+                otherObjects={shown.objects
+                  .filter(other => other.id !== selected.object.id)
+                  .map(other => {
+                    const resolvedOther = objects.find(item => item.object.id === other.id);
+                    return {
+                      id: other.id,
+                      label: other.label || other.id.slice(0, 8),
+                      hingeConnectable: resolvedOther ? isHingeConnectable(resolvedOther.definition) : false,
+                    };
+                  })}
+                onConnect={(targetId, variant, count) => {
+                  const targetResolved = objects.find(o => o.object.id === targetId);
+                  let { aConn, bConn } = targetResolved
+                    ? findBestHingeEndpoints(selected, targetResolved)
+                    : { aConn: 'kulissenscharnier', bConn: 'kulissenscharnier' };
+                  const samePair = (j: Joint) =>
+                    (j.a.object === selected.object.id && j.a.connector === aConn && j.b.object === targetId && j.b.connector === bConn)
+                    || (j.b.object === selected.object.id && j.b.connector === aConn && j.a.object === targetId && j.a.connector === bConn);
+                  if (state.present.joints.some(samePair)) {
+                    let n = 2;
+                    while (state.present.joints.some(j =>
+                      (j.a.object === selected.object.id && j.a.connector === `kulissenscharnier-${n}`)
+                      || (j.b.object === selected.object.id && j.b.connector === `kulissenscharnier-${n}`),
+                    )) n++;
+                    aConn = `kulissenscharnier-${n}`;
+                    bConn = `kulissenscharnier-${n}`;
+                  }
+                  commit({
+                    ...state.present,
+                    joints: [
+                      ...state.present.joints,
+                      {
+                        id: crypto.randomUUID(),
+                        a: { object: selected.object.id, connector: aConn },
+                        b: { object: targetId, connector: bConn },
+                        hardware: DEFAULT_JOINT_HARDWARE,
+                        variant,
+                        count,
+                      },
+                    ],
+                  });
+                }}
+                onUpdateJoint={(targetJoint, patch) => {
+                  commit({
+                    ...state.present,
+                    joints: state.present.joints.map(joint =>
+                      (joint.id && targetJoint.id ? joint.id === targetJoint.id : joint === targetJoint)
+                        ? { ...joint, hardware: joint.hardware ?? DEFAULT_JOINT_HARDWARE, ...patch }
+                        : joint,
+                    ),
+                  });
+                }}
+                onDisconnect={targetJoint => {
+                  commit({
+                    ...state.present,
+                    joints: state.present.joints.filter(joint =>
+                      joint.id && targetJoint.id ? joint.id !== targetJoint.id : joint !== targetJoint,
+                    ),
+                  });
+                }}
+                onApply={commitObject} onRemove={() => removeInspectedObject.current(selected.object.id)}
+                onPendingChange={pending => setPendingForms(count => adjustPendingCount(count, pending))}
+                onUpdateRevision={() => {
+                  const revision = latestById.get(selected.object.part.id);
+                  if (revision) commitObject({ ...selected.object, part: { ...selected.object.part, revision } });
+                }} />
+              : <aside className="wall-inspector"><h3>Keine Auswahl</h3><p className="muted">Bauteil im Grundriss oder in der Raumsicht wählen.</p>
+                <FixtureChoices curtains={sceneCurtains} doors={venueDoors} onPick={pickVenueFixture} />
+                <p>{shown.objects.length} Bauteile · {shown.joints.length} Verbindungen</p>
+                {uniqueRefs(shown).length > 0 && <p className="muted">{uniqueRefs(shown).length} verwendete Bauteilrevisionen</p>}</aside>}
+            </>} />
+        </div>
+        {workbench && issuesOpen && !focused && <section className="workbench-issues" id="workbench-issues" aria-label={t("Review issues", "Prüfhinweise")}>
+          {stockCheckFailed && <button type="button" onClick={() => setStockAttempt(value => value + 1)}>Bestandsprüfung wiederholen</button>}
+          <SceneIssueList issues={warnings} empty={stockStatus === 'loading' || catalog.loading ? 'Prüfhinweise werden geladen …' : 'Keine Prüfhinweise.'}
+            locate={{ available: new Set(state.present.objects.map(object => object.id)), run: locateIssue }} />
+        </section>}
+        {menu.anchor && <CommandContextMenu id={menu.id} label="Bühnenbild-Aktionen" anchor={menu.anchor}
+          commands={[propertiesCommand, editCommands.paste,
+            ...(selectedIds.length || selectedCableRunId || selectedDimension
+              ? selectionCommands.filter(command => command !== editCommands.paste)
+              : [editCommands.renameScene, editCommands.undo, editCommands.redo])]}
+          onClose={menu.close} />}
+        <div className="workspace-statusbar">
+          {workbench && <button type="button" className="quiet" {...menu.trigger}>{t("Actions", "Aktionen")}</button>}
+          {workbench && <button type="button" className="quiet workbench-issue-toggle" aria-expanded={issuesOpen && !focused}
+            aria-controls={issuesOpen && !focused ? 'workbench-issues' : undefined}
+            onClick={() => setIssuesOpen(open => !open)}>Prüfhinweise ({warnings.length})</button>}
+          <span><span className="status-dot" />Bühnenbild · {shown.objects.length} Bauteile</span>
+          <span className="selection-count" hidden={!selectedIds.length && !selectedDimension && !selectedCableRunId} data-testid="selection-count">{selectedCableRunId && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < ((shown.cableRuns ?? []).find(run => run.id === selectedCableRunId)?.path.length ?? 0) - 1 ? '1 Zwischenpunkt ausgewählt' : selectedCableRunId ? '1 Kabelweg ausgewählt' : selectedDimension ? '1 Maß ausgewählt' : `${selectedIds.length} ausgewählt`}</span>
+          {touch && (placing || dimensioning || cableDrawing) && <TouchToolActions onCancel={cancelTool}
+            onRotate={insertion.current ? () => runStageCommand('rotate-placement') : undefined}
+            onFinish={cableDrawing && cableDrawing.points.length >= 2 ? () => finishCableDrawing(cableDrawing.points) : undefined} />}
+          <span className="status-hint" role="status" title={touch ? undefined : snapStatus}
+            data-placement={placing || undefined}>{touch ? touchHint : snapStatus
+            ?? (requisite ? `„${requisite.name}“ platzieren · Escape bricht ab`
+              : insertChoice ? `„${insertChoice.label}“ platzieren · Pfeiltasten, R, Enter · Escape bricht ab`
+              : placingGhost ? 'Klicken zum Platzieren · Escape bricht ab'
+              : selectedIds.length ? 'Ziehen verschiebt · Oranger Griff ↻ dreht · Alt hält das Einrasten an · Entf löscht'
+                : 'Klicken wählt aus · Ziehen auf freier Fläche wählt mehrere · Strg+Z macht rückgängig')}</span>
+          {sceneLease.message && !permissionReadOnly && <span className="lease-status">{sceneLease.message}</span>}
+          <button type="button" className="quiet" aria-expanded={helpOpen} onClick={() => setHelpOpen(open => !open)}><ToolIcon name="help" /> Bedienung</button>
+          <span>Maße in mm</span>
+        </div>
+        {helpOpen && <div className="workspace-help"><h3>Arbeiten im Grundriss</h3>
+          {touch ? <TouchPlanHelp /> : <>
+            <p className="muted viewport-hint">Raster: 1 m · Zwei-Finger-Scroll oder Mittelklick verschiebt den Ausschnitt · Pinch oder Strg+Scroll zoomt · „Passend“ zeigt wieder die ganze Bühne.</p>
+            <p>Bauteil links wählen und im Grundriss anklicken. Ziehen verschiebt, der orange Griff ↻ dreht in 15°-Schritten. Ziehen auf freier Fläche wählt alle vollständig umschlossenen Bauteile.</p>
+            <p>In der Raumsicht: Leertaste auswählen, M verschieben, Q drehen, P Größe ziehen an Wänden und Podesten. Ein Bühnenelement bleibt ein Umriss, rastet auf 0,5&nbsp;m, und die Fugen zeigen die Lagerstücke (2×1, 2×0,5, 1×1, 1×0,5&nbsp;m).</p>
+            <p>Einrasten: {SNAP_NOTICE} Der Schalter „Einrasten“ oben stellt es ab, die Alt-Taste setzt es für eine Bewegung aus.</p>
+            <p>Strg+C kopiert, Strg+V hängt die Kopie an den Zeiger — Klick setzt sie, Escape bricht ab. G oder Strg+G gruppiert. Maß misst zwischen zwei Punkten, Kabel zeichnet einen Weg (Enter oder Doppelklick beendet). Entf löscht, Esc bricht Einsetzen und Bewegungen ab. Überschneidungen erscheinen rot.</p>
+          </>}
+          <p><a href="#/hilfe">Zur vollständigen Hilfe</a></p>
+        </div>}
+      </section>
+    </EditorDockContext>
+  </SurfaceRegistryProvider></>;
 }
 
-function WallForm({ wall, openings, typed, surfaces, readOnly, bulkWallCount = 1, onPendingChange, onApply, onRemove }: {
-  wall: Wall; openings: Opening[]; typed: boolean; surfaces: ReturnType<typeof supportingSurfaces>; readOnly: boolean;
-  bulkWallCount?: number;
-  onPendingChange?: (pending: boolean) => void; onApply: (wall: Wall) => void; onRemove: () => void;
+function FixtureChoices({ curtains, doors, selected, onPick }: {
+  curtains: readonly { id: string; label: string }[];
+  doors: readonly { id: string; label: string }[];
+  selected?: VenueFixtureSelection;
+  onPick: (fixture: VenueFixtureSelection) => void;
 }) {
-  const [error, setError] = useState('');
-  const [wallSurfaces, setWallSurfaces] = useState(wall.surfaces);
-  const { pending, resetKey, markPending, clearPending, discard, formProps } = usePendingApplyForm(onPendingChange);
-  const doors = openings.filter(isDoorOpening);
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const keys = typed ? ['x', 'y', 'rotation'] : ['x', 'y', 'rotation', 'width', 'height', 'thickness'];
-    const doorRaw = data.get('doorOpenPercent');
-    const assemblyRaw = data.get('assemblyNumber');
-    const result = wallSchema.safeParse({
-      ...wall,
-      surfaces: wallSurfaces,
-      label: data.get('label'),
-      assemblyNumber: assemblyRaw === '' || assemblyRaw == null ? undefined : Number(assemblyRaw),
-      ...Object.fromEntries(keys.map(key => [key, Number(data.get(key))])),
-      doorOpenPercent: doors.length && doorRaw !== null && doorRaw !== '' ? Number(doorRaw) : undefined,
-    });
-    if (!result.success) { setError('Bitte prüfen Sie die Maße und die Bezeichnung.'); return; }
-    setError(''); clearPending(); onApply(result.data);
-  }
-  return <form key={resetKey} onSubmit={submit} {...formProps}><fieldset disabled={readOnly}>
-    {bulkWallCount > 1 && <p className="muted bulk-selection-hint">{bulkWallCount} Wände ausgewählt. Oberflächen gelten für alle; übrige Felder nur für die hervorgehobene Wand.</p>}
-    <label htmlFor="wall-label">Bezeichnung</label><input id="wall-label" name="label" defaultValue={wall.label} maxLength={120} required />
-    <label htmlFor="wall-assembly">Position (Montagenummer)</label>
-    <input id="wall-assembly" name="assemblyNumber" type="number" min={1} max={250} step={1} defaultValue={wall.assemblyNumber ?? ''} placeholder="z. B. 3" />
-    <SurfaceField id="wall-surface" value={wall.supportingSurfaceId} surfaces={surfaces} />
-    <div className="numeric-fields">{(typed ? [
-      ['x', 'X (mm)', -100000, 100000], ['y', 'Y (mm)', -100000, 100000], ['rotation', 'Drehung (°)', -360, 360],
-    ] as const : [
-      ['width', 'Breite (mm)', 1, 100000], ['height', 'Höhe (mm)', 1, 100000], ['thickness', 'Dicke (mm)', 1, 100000],
-      ['x', 'X (mm)', -100000, 100000], ['y', 'Y (mm)', -100000, 100000], ['rotation', 'Drehung (°)', -360, 360],
-    ] as const).map(([key, label, min, max]) => <div key={key}><label htmlFor={`wall-${key}`}>{label}</label><input id={`wall-${key}`} name={key} type="number" step="any" min={min} max={max} defaultValue={wall[key]} required /></div>)}</div>
-    {doors.length > 0 && <>
-      <label htmlFor="wall-door-open">Türöffnung (%)</label>
-      <input id="wall-door-open" name="doorOpenPercent" type="number" min={0} max={100} step={1} defaultValue={wall.doorOpenPercent ?? 0} />
-      <p className="muted">Scharnier {doors.map(door => door.hinge === 'left' ? 'links' : 'rechts').join(', ')} · Blatt weiß · Zarge weiß. 0 % geschlossen, 100 % = 90° offen.</p>
-    </>}
-    <WallSurfaceEditor key={wall.id} surfaces={wallSurfaces} panelHeight={wall.height} readOnly={readOnly}
-      onChange={next => { setWallSurfaces(next); markPending(); }} />
-    <p className="muted">{typed ? 'Außenmaße und Öffnungen kommen vom Wandtyp.' : 'X/Y beziehen sich auf die Wandmitte. Ursprung: vordere linke Ecke der Spielstätte.'}</p>
-    {error && <p role="alert" className="error">{error}</p>}
-    {!readOnly && <div className="form-actions">
-      <button type="submit">Übernehmen</button>
-      {pending && <button className="quiet" type="button" onClick={() => { setWallSurfaces(wall.surfaces); discard(); }}>Verwerfen</button>}
-      <button className="quiet" type="button" onClick={onRemove}>Wand löschen</button>
-    </div>}
-  </fieldset></form>;
+  if (!curtains.length && !doors.length) return null;
+  const value = selected ? `${selected.kind}:${selected.id}` : '';
+  return <>
+    <label htmlFor="fixture-selection">Vorhang oder Tür</label>
+    <select id="fixture-selection" value={value} onChange={event => {
+      const [kind, id] = event.target.value.split(':');
+      if ((kind === 'curtain' || kind === 'door') && id) onPick({ kind, id });
+    }}>
+      <option value="">Im Plan wählen</option>
+      {curtains.map((curtain, index) => <option key={curtain.id} value={`curtain:${curtain.id}`}>V{index + 1}. {curtain.label}</option>)}
+      {doors.map((door, index) => <option key={door.id} value={`door:${door.id}`}>Tür{index + 1}. {door.label}</option>)}
+    </select>
+  </>;
 }
 
 function VenueCurtainOpenForm({ openPercent, readOnly, onPendingChange, onApply }: {
@@ -1548,11 +2207,4 @@ function VenueDoorOpenForm({ openPercent, readOnly, onPendingChange, onApply }: 
       {pending && <button className="quiet" type="button" onClick={discard}>Verwerfen</button>}
     </div>}
   </fieldset></form>;
-}
-
-function readEditorPreference(key: string): string | null {
-  try { return localStorage.getItem(`stage-planner.editor.${key}`); } catch { return null; }
-}
-function writeEditorPreference(key: string, value: string) {
-  try { localStorage.setItem(`stage-planner.editor.${key}`, value); } catch { /* Storage may be unavailable. */ }
 }

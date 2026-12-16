@@ -1,0 +1,248 @@
+{
+  "environment": {
+    "platform": "Linux x86_64",
+    "browser": "Playwright 1.64.1 bundled Chromium headless",
+    "window": [
+      1440,
+      900
+    ],
+    "deployment": "/preview/",
+    "fixture": "Browser-local seed"
+  },
+  "editors": {
+    "buehnenbild": [
+      {
+        "zoom": 1,
+        "clientCssPx": [
+          1440,
+          813
+        ],
+        "viewportCssPx": [
+          1090,
+          716
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Gespeichert",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 1.25,
+        "clientCssPx": [
+          1152,
+          650
+        ],
+        "viewportCssPx": [
+          802,
+          554
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Gespeichert",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 1.5,
+        "clientCssPx": [
+          960,
+          542
+        ],
+        "viewportCssPx": [
+          867,
+          446
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Gespeichert",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 2,
+        "clientCssPx": [
+          720,
+          406
+        ],
+        "viewportCssPx": [
+          672,
+          213
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Gespeichert",
+        "focusRoundTrip": true
+      }
+    ],
+    "spielstaette": [
+      {
+        "zoom": 1,
+        "clientCssPx": [
+          1440,
+          813
+        ],
+        "viewportCssPx": [
+          1090,
+          716
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Spielstättenfassung gespeichert",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 1.25,
+        "clientCssPx": [
+          1152,
+          650
+        ],
+        "viewportCssPx": [
+          802,
+          554
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Spielstättenfassung gespeichert",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 1.5,
+        "clientCssPx": [
+          960,
+          542
+        ],
+        "viewportCssPx": [
+          867,
+          443
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Spielstättenfassung gespeichert",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 2,
+        "clientCssPx": [
+          720,
+          406
+        ],
+        "viewportCssPx": [
+          672,
+          230
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Spielstättenfassung gespeichert",
+        "focusRoundTrip": true
+      }
+    ],
+    "bauteil": [
+      {
+        "zoom": 1,
+        "clientCssPx": [
+          1440,
+          813
+        ],
+        "viewportCssPx": [
+          935,
+          693
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Revision 1",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 1.25,
+        "clientCssPx": [
+          1152,
+          650
+        ],
+        "viewportCssPx": [
+          647,
+          531
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Revision 1",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 1.5,
+        "clientCssPx": [
+          960,
+          542
+        ],
+        "viewportCssPx": [
+          907,
+          423
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Revision 1",
+        "focusRoundTrip": true
+      },
+      {
+        "zoom": 2,
+        "clientCssPx": [
+          720,
+          406
+        ],
+        "viewportCssPx": [
+          667,
+          248
+        ],
+        "rootScrollCssPx": [
+          0,
+          0
+        ],
+        "controlsOutsideClient": [],
+        "obstructedControls": [],
+        "saveStatus": "Revision 1",
+        "focusRoundTrip": true
+      }
+    ]
+  }
+}

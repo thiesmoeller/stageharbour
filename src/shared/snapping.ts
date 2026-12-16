@@ -1,6 +1,8 @@
 import { groupOf, groupPivot, membersPivot, transformGroup, transformMembers, type Group, type GroupPose } from './groups.js';
 import { polygonsInteriorOverlap } from './overlap.js';
 import { type StageCentreline } from './centreline.js';
+import { connectorsMate, isHingeConnectable } from './parts/definition.js';
+import type { ResolvedLayoutObject } from './layoutObjects.js';
 
 export { stageCentrelineSchema, centrelineSchema, defaultCentreline, type StageCentreline } from './centreline.js';
 
@@ -24,15 +26,20 @@ type BracePose = {
 };
 
 export type SnapGuide = {
-  kind: 'wall-edge' | 'centreline' | 'wall-anchor';
+  kind: 'wall-edge' | 'centreline' | 'wall-anchor' | 'connector';
   a: { x: number; y: number }; b: { x: number; y: number };
 };
 export type SnapOptions = { bypass?: boolean; snapAngles?: boolean; fixedWalls?: SnapWall[] };
-export type SnapWall = { id: string; x: number; y: number; rotation: number; width: number; thickness: number };
+export type SnapWall = {
+  id: string; x: number; y: number; rotation: number; width: number; thickness: number;
+  /**
+   * Scenery panels (hinge-connectable walls): edge/anchor snaps to another panel only mate
+   * front↔front. Stops a wall face-stacking onto another wall's thin birch front.
+   */
+  panel?: boolean;
+};
 type SnapLayout = {
-  walls: SnapWall[];
-  braces?: { id: string; x: number; y: number; rotation: number }[];
-  stairs?: { id: string; x: number; y: number; rotation: number }[];
+  objects: SnapWall[];
   groups?: Group[];
 };
 type PlanPoint = { x: number; y: number };
@@ -128,6 +135,7 @@ export function snapStatusText(input: {
   const kinds = new Set((input.guides ?? []).map(guide => guide.kind));
   if (kinds.has('wall-edge')) parts.push('Wandkante');
   if (kinds.has('wall-anchor')) parts.push('Teilung ⅓·½·⅔');
+  if (kinds.has('connector')) parts.push('Verbinder');
   if (kinds.has('centreline')) parts.push('Mittellinie');
   if (!parts.length) return undefined;
   return `Eingerastet · ${parts.join(' · ')}`;
@@ -250,16 +258,16 @@ export function snapGroupPose(layout: SnapLayout, groupId: string, pose: GroupPo
 }
 
 export function snapMembersPose(
-  layout: SnapLayout, members: { kind: 'wall' | 'brace' | 'stair' | 'placeholder'; id: string }[],
+  layout: SnapLayout, members: { kind: 'object'; id: string }[],
   pose: GroupPose, baseRotation: number, centreline: StageCentreline | undefined, options?: SnapOptions,
 ) {
   if (options?.bypass || members.length === 0) return { pose, guides: [] as SnapGuide[] };
   const rotation = options?.snapAngles ? snapRotation(pose.rotation) : pose.rotation;
   const proposed = { ...pose, rotation };
   const moved = transformMembers(layout, members, proposed, baseRotation);
-  const memberIds = new Set(members.filter(member => member.kind === 'wall').map(member => member.id));
-  const moving = moved.walls.filter(wall => memberIds.has(wall.id));
-  const others = [...layout.walls.filter(wall => !memberIds.has(wall.id)), ...options?.fixedWalls ?? []];
+  const memberIds = new Set(members.map(member => member.id));
+  const moving = moved.objects.filter(object => memberIds.has(object.id));
+  const others = [...layout.objects.filter(object => !memberIds.has(object.id)), ...options?.fixedWalls ?? []];
   const { dx, dy, guides } = translationFor(moving, others, centreline, membersPivot(moved, members));
   return { pose: { x: clean(proposed.x + dx), y: clean(proposed.y + dy), rotation }, guides };
 }
@@ -267,7 +275,9 @@ export function snapMembersPose(
 function clean(value: number) {
   if (Math.abs(value) < 1e-9) return 0;
   const rounded = Math.round(value);
-  return Math.abs(value - rounded) < 1e-9 ? rounded : value;
+  // Pointer coordinates pass through the browser's SVG matrix and routinely pick up
+  // sub-micron noise. Do not persist that noise after a connector/edge snap.
+  return Math.abs(value - rounded) < 1e-3 ? rounded : value;
 }
 
 function wrapDelta(value: number) {
@@ -285,9 +295,32 @@ function corners(wall: SnapWall) {
   });
 }
 
-function edges(wall: SnapWall) {
+type EdgeFace = 'front' | 'back' | 'end';
+type TaggedEdge = Edge & { face: EdgeFace };
+type TaggedAnchor = { point: PlanPoint; face: 'front' | 'end' };
+
+function edges(wall: SnapWall): Edge[] {
+  return taggedEdges(wall);
+}
+
+/** Corner order: front → right end → back → left end. */
+function taggedEdges(wall: SnapWall): TaggedEdge[] {
   const points = corners(wall);
-  return points.map((start, index) => ({ a: start, b: points[(index + 1) % points.length]! }));
+  const faces: EdgeFace[] = ['front', 'end', 'back', 'end'];
+  return points.map((start, index) => ({
+    a: start, b: points[(index + 1) % points.length]!, face: faces[index]!,
+  }));
+}
+
+/**
+ * Panel↔panel: only front↔front (coplanar painted-face alignment). End/back mating between
+ * panels is hinge-edge connectors' job — otherwise corner anchors dual-tagged as end+front
+ * still face-stack a wall onto the 4 mm birch front.
+ * Furniture↔wall keeps free mating.
+ */
+function panelsAllowFaceMate(moving: SnapWall, target: SnapWall, movingFace: EdgeFace | 'front' | 'end', targetFace: EdgeFace | 'front' | 'end') {
+  if (!moving.panel || !target.panel) return true;
+  return movingFace === 'front' && targetFace === 'front';
 }
 
 function unit(a: PlanPoint, b: PlanPoint) {
@@ -336,13 +369,17 @@ function lerp(a: PlanPoint, b: PlanPoint, t: number): PlanPoint {
  * Back (R) is omitted so walls do not snap onto the reverse face.
  */
 export function wallFaceAnchors(wall: SnapWall): PlanPoint[] {
+  return taggedAnchors(wall).map(item => item.point);
+}
+
+function taggedAnchors(wall: SnapWall): TaggedAnchor[] {
   const [c0, c1, c2, c3] = corners(wall);
   if (!c0 || !c1 || !c2 || !c3) return [];
-  const points: PlanPoint[] = [];
-  for (const t of SNAP_EDGE_FRACTIONS) points.push(lerp(c0, c1, t)); // front
+  const points: TaggedAnchor[] = [];
+  for (const t of SNAP_EDGE_FRACTIONS) points.push({ point: lerp(c0, c1, t), face: 'front' });
   for (const t of [0, 1] as const) {
-    points.push(lerp(c1, c2, t)); // right short edge
-    points.push(lerp(c3, c0, t)); // left short edge
+    points.push({ point: lerp(c1, c2, t), face: 'end' }); // right short edge
+    points.push({ point: lerp(c3, c0, t), face: 'end' }); // left short edge
   }
   return points;
 }
@@ -427,26 +464,28 @@ function alignmentGuides(moving: SnapWall[], others: SnapWall[], centreline: Sta
 function bestCandidate(moving: SnapWall[], others: SnapWall[], centreline: StageCentreline | undefined, extraPoint?: PlanPoint, ignore?: Candidate): Candidate | undefined {
   const candidates: Candidate[] = [];
   for (const wall of moving) {
-    for (const movingPoint of wallFaceAnchors(wall)) {
+    for (const movingAnchor of taggedAnchors(wall)) {
       for (const other of others) {
-        for (const target of wallFaceAnchors(other)) {
-          const dx = target.x - movingPoint.x, dy = target.y - movingPoint.y;
+        for (const target of taggedAnchors(other)) {
+          if (!panelsAllowFaceMate(wall, other, movingAnchor.face, target.face)) continue;
+          const dx = target.point.x - movingAnchor.point.x, dy = target.point.y - movingAnchor.point.y;
           const distance = Math.hypot(dx, dy);
           if (distance > SNAP_DISTANCE_MM || distance < 1e-9) continue;
           const normal = distance > 0 ? { x: dx / distance, y: dy / distance } : { x: 1, y: 0 };
           candidates.push({
             dx, dy, distance, normal, full: true,
-            guide: anchorGuide(target),
-            movingEdge: { a: movingPoint, b: movingPoint },
+            guide: anchorGuide(target.point),
+            movingEdge: { a: movingAnchor.point, b: movingAnchor.point },
           });
         }
       }
     }
-    for (const edge of edges(wall)) {
+    for (const edge of taggedEdges(wall)) {
       const dir = unit(edge.a, edge.b);
       if (!dir) continue;
       for (const other of others) {
-        for (const target of edges(other)) {
+        for (const target of taggedEdges(other)) {
+          if (!panelsAllowFaceMate(wall, other, edge.face, target.face)) continue;
           const targetDir = unit(target.a, target.b);
           if (!targetDir || !parallel(dir, targetDir)) continue;
           const snap = offsetToLine(edge.a, target.a, targetDir);
@@ -525,4 +564,75 @@ function poseOverlapsOthers(moving: SnapWall[], others: SnapWall[], dx: number, 
     }
   }
   return false;
+}
+
+function connectorOutwardXZ(object: { x: number; y: number }, pos: { x: number; z: number }): { x: number; z: number } | undefined {
+  const vx = pos.x - object.x;
+  const vz = pos.z - object.y;
+  const len = Math.hypot(vx, vz);
+  return len > 1e-3 ? { x: vx / len, z: vz / len } : undefined;
+}
+
+/**
+ * Snap a v2 object by mating the nearest compatible connector. Connector geometry comes from the
+ * resolved part, so group-defined connector kinds participate without editor-specific code.
+ */
+export function snapObjectConnectors(
+  moving: ResolvedLayoutObject,
+  others: readonly ResolvedLayoutObject[],
+  options?: { bypass?: boolean; maxDistance?: number },
+) {
+  if (options?.bypass) return { x: moving.object.x, y: moving.object.y, guides: [] as SnapGuide[] };
+  const maxDistance = options?.maxDistance ?? SNAP_DISTANCE_MM;
+  let best: {
+    dx: number; dy: number; distance: number;
+    moving: ResolvedLayoutObject['connectors'][number];
+    target: ResolvedLayoutObject['connectors'][number];
+  } | undefined;
+  const movingHingeConnectable = isHingeConnectable(moving.definition);
+  for (const connector of moving.connectors) {
+    // Sub-element connectors (e.g. a door leaf's internal hinge inside a wall) must not hijack outer object snapping.
+    if (connector.path.length > 0) continue;
+    if (connector.kind === 'hinge-edge' && !movingHingeConnectable) continue;
+    const outMoving = connectorOutwardXZ(moving.object, connector.position);
+    const movingAxisXZ = Math.hypot(connector.axis.x, connector.axis.z);
+    for (const other of others) {
+      if (other.object.id === moving.object.id) continue;
+      const otherHingeConnectable = isHingeConnectable(other.definition);
+      for (const target of other.connectors) {
+        if (target.path.length > 0) continue;
+        if (target.kind === 'hinge-edge' && !otherHingeConnectable) continue;
+        if (!connectorsMate(connector, target)) continue;
+        // Directional horizontal connectors (such as brace-mount on a wall back vs brace front) must face each other.
+        const targetAxisXZ = Math.hypot(target.axis.x, target.axis.z);
+        if (movingAxisXZ > 0.5 && targetAxisXZ > 0.5) {
+          const axisDot = (connector.axis.x * target.axis.x + connector.axis.z * target.axis.z) / (movingAxisXZ * targetAxisXZ);
+          if (axisDot > -0.2) continue;
+        }
+        // Prevent same-side overlapping snaps (e.g. Wall A left edge snapping onto Wall B left edge on top of each other).
+        const outTarget = connectorOutwardXZ(other.object, target.position);
+        if (outMoving && outTarget && (outMoving.x * outTarget.x + outMoving.z * outTarget.z) > 0.7) continue;
+        const dx = target.position.x - connector.position.x;
+        const dy = target.position.z - connector.position.z;
+        const distance = Math.hypot(dx, dy);
+        if (distance > maxDistance || best && best.distance <= distance) continue;
+        best = { dx, dy, distance, moving: connector, target };
+      }
+    }
+  }
+  if (!best) return { x: moving.object.x, y: moving.object.y, guides: [] as SnapGuide[] };
+  return {
+    x: clean(moving.object.x + best.dx),
+    y: clean(moving.object.y + best.dy),
+    guides: [{
+      kind: 'connector' as const,
+      a: { x: best.moving.position.x, y: best.moving.position.z },
+      b: { x: best.target.position.x, y: best.target.position.z },
+    }],
+    connection: {
+      moving: best.moving.id,
+      targetObject: others.find(object => object.connectors.includes(best!.target))?.object.id,
+      target: best.target.id,
+    },
+  };
 }

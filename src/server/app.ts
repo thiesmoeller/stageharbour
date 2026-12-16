@@ -1,3 +1,4 @@
+import { hardenHttp, privateRequestOptions } from './httpSecurity.js';
 import { registerFeedbackRoutes } from './feedback/routes.js';
 import Fastify, { type FastifyError } from 'fastify';
 import swagger from '@fastify/swagger';
@@ -20,9 +21,14 @@ import { createFakeMailTransport, createMailTransport, type MailTransport } from
 import { LeaseError, createLeases } from './productions/leases.js';
 import { registerProductionRoutes } from './productions/routes.js';
 import { InventoryError, registerInventoryRoutes } from './inventory/routes.js';
+import { PartsError } from './parts/errors.js';
+import { registerPartRoutes } from './parts/routes.js';
+import { registerStockRoutes } from './parts/stockRoutes.js';
+import { ensureStarterLibrary } from './parts/starter.js';
 import { registerDocumentRoutes } from './exports/documentRoutes.js';
 import { registerExportRoutes } from './exports/routes.js';
 import { registerPackageRoutes } from './exports/packageRoutes.js';
+import { registerExchangeRoutes } from './exchange/routes.js';
 import { registerVenueRoutes, VenueError } from './venues/routes.js';
 import { renderOffThread } from './exports/render.js';
 import { renderPackage } from './exports/packagePdf.js';
@@ -30,7 +36,11 @@ import { localFilesystem, type FileStorage } from './exports/storage.js';
 import type { ConstructionSnapshot } from '../shared/export.js';
 import { registerAssetRoutes } from './assets/routes.js';
 import { registerBrandingRoutes } from './branding/routes.js';
+import { registerScheduleRoutes } from './schedule/routes.js';
+import { registerManagementRoutes } from './management/routes.js';
+import { ManagementError } from '../shared/managementRules.js';
 import { registerSurfaceRoutes } from './surfaces/routes.js';
+import type { ModelCatalogClient } from './assets/polyHavenModels.js';
 import type { SurfaceCatalogClient } from './surfaces/polyHaven.js';
 
 export async function createApp(db: Database, config: Config, options: {
@@ -38,8 +48,10 @@ export async function createApp(db: Database, config: Config, options: {
   staticRoot?: string; logger?: boolean; clock?: () => Date; mail?: MailTransport;
   storage?: FileStorage; renderPdf?: (snapshot: ConstructionSnapshot) => Promise<Buffer>;
   surfaceCatalog?: SurfaceCatalogClient;
+  modelCatalog?: ModelCatalogClient;
 } = {}) {
-  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 16 * 1024 });
+  const app = Fastify({ ...privateRequestOptions(), logger: options.logger ?? false, bodyLimit: 16 * 1024 });
+  hardenHttp(app, config.APP_ORIGIN, config.NODE_ENV === 'production');
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   await app.register(swagger, {
@@ -47,26 +59,34 @@ export async function createApp(db: Database, config: Config, options: {
     transform: jsonSchemaTransform,
   });
   const api = app.withTypeProvider<ZodTypeProvider>();
-  const auth = options.auth ?? createAuth(db, config);
+  const mail = options.mail ?? (config.NODE_ENV === 'test' ? createFakeMailTransport() : createMailTransport(config));
+  const auth = options.auth ?? createAuth(db, config, { mail });
   await auth.$context;
   const access = createAccess(db, auth);
-  const mail = options.mail ?? (config.NODE_ENV === 'test' ? createFakeMailTransport() : createMailTransport(config));
   const storage = options.storage ?? localFilesystem(config.STORAGE_DIR);
   const leases = createLeases(db, options.clock);
   registerFeedbackRoutes(app, access, config, mail, options.clock ?? (() => new Date()));
-  registerIdentityRoutes(app, access, createMembership(db, mail, config.APP_ORIGIN), config.APP_ORIGIN);
+  registerIdentityRoutes(app, access, createMembership(db, mail, config.APP_ORIGIN), config.APP_ORIGIN, auth);
   registerProductionRoutes(app, db, access, config.APP_ORIGIN, leases);
   registerInventoryRoutes(app, db, access, config.APP_ORIGIN, leases);
+  const clock = options.clock ?? (() => new Date());
+  registerPartRoutes(app, db, access, config.APP_ORIGIN, clock);
+  registerStockRoutes(app, db, access, config.APP_ORIGIN, clock);
+  await ensureStarterLibrary(db, config.WORKSPACE_ID, clock());
   registerVenueRoutes(app, db, access, config.APP_ORIGIN, storage, leases);
   registerExportRoutes(app, db, access, config.APP_ORIGIN, storage, options.renderPdf ?? renderOffThread);
   registerDocumentRoutes(app, db, access, config.APP_ORIGIN, storage);
+  registerExchangeRoutes(app, db, access, config.APP_VERSION);
   // Packages render in-process: the worker path was marking revisions failed without a useful client error.
   registerPackageRoutes(app, db, access, config.APP_ORIGIN, storage, snapshot => renderPackage(snapshot));
-  registerAssetRoutes(app, db, access, config.APP_ORIGIN, storage, leases);
+  registerAssetRoutes(app, db, access, config.APP_ORIGIN, storage, leases, options.modelCatalog);
   registerSurfaceRoutes(app, db, access, config.APP_ORIGIN, storage, options.surfaceCatalog);
   registerBrandingRoutes(app, db, access, config.APP_ORIGIN, config.WORKSPACE_ID, storage);
+  registerScheduleRoutes(app, db, access, config.APP_ORIGIN);
+  registerManagementRoutes(app, db, access, config.APP_ORIGIN, leases, clock);
   app.addHook('onResponse', async (request, reply) => {
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) || reply.statusCode >= 400) return;
+    if (request.routeOptions.config?.audit === false) return;
     const route = request.routeOptions.url ?? '';
     if (!route.startsWith('/api/workspaces/') || route.includes('/lease') || route.endsWith('/feedback')) return;
     const params = request.params as { workspaceId: string };
@@ -79,12 +99,15 @@ export async function createApp(db: Database, config: Config, options: {
       .from(auditEvent).leftJoin(user, eq(user.id, auditEvent.actorId)).where(eq(auditEvent.workspaceId, request.params.workspaceId))
       .orderBy(desc(auditEvent.createdAt), desc(auditEvent.id)).limit(100);
   });
-  app.addHook('onSend', async (request, reply) => {
-    reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Referrer-Policy', 'same-origin');
-    if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
-  });
   app.setErrorHandler<FastifyError>((error, request, reply) => {
+    if (error instanceof ManagementError) return reply.code(error.statusCode).send({ message: error.message });
+    const cause = error.cause as { code?: string; constraint?: string } | undefined;
+    if (cause?.code === '23503' && cause.constraint?.startsWith('management_')) {
+      return reply.code(409).send({ message: 'Die Verknüpfungen der Produktionsplanung lassen diese Änderung nicht zu.' });
+    }
+    if (error instanceof PartsError) {
+      return reply.code(error.statusCode).send({ message: error.message, ...(error.issues ? { issues: error.issues } : {}) });
+    }
     if (error instanceof AccessError || error instanceof LeaseError || error instanceof VenueError || error instanceof InventoryError) return reply.code(error.statusCode).send({ message: error.message });
     if (error.validation) return reply.code(400).send({ message: 'Ungültige Anfrage.' });
     if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
@@ -100,12 +123,25 @@ export async function createApp(db: Database, config: Config, options: {
     method: ['GET', 'POST'], url: '/api/auth/*', schema: { hide: true },
     handler: async (request, reply) => {
       const url = new URL(request.raw.url ?? '/', config.APP_ORIGIN);
-      const allowed = (request.method === 'POST' && ['/api/auth/sign-in/email', '/api/auth/sign-out'].includes(url.pathname))
-        || (request.method === 'GET' && url.pathname === '/api/auth/get-session')
+      const allowed = (request.method === 'POST' && [
+        '/api/auth/sign-in/email', '/api/auth/sign-out', '/api/auth/sign-in/magic-link',
+        '/api/auth/passkey/verify-registration', '/api/auth/passkey/verify-authentication',
+        '/api/auth/passkey/delete-passkey', '/api/auth/passkey/update-passkey',
+      ].includes(url.pathname))
+        || (request.method === 'GET' && [
+          '/api/auth/get-session', '/api/auth/magic-link/verify',
+          '/api/auth/passkey/list-user-passkeys',
+          '/api/auth/passkey/generate-register-options',
+          '/api/auth/passkey/generate-authenticate-options',
+        ].includes(url.pathname))
         || (oidc && request.method === 'POST' && ['/api/auth/sign-in/social', '/api/auth/link-social', '/api/auth/unlink-account'].includes(url.pathname))
         || (oidc && request.method === 'GET' && [ `/api/auth/callback/${pocketIdProvider}`, '/api/auth/list-accounts'].includes(url.pathname));
       if (!allowed) return reply.code(404).send({ message: 'Diese Anmeldung ist nicht verfügbar.' });
-      if (request.method === 'POST' && ['/api/auth/sign-in/social', '/api/auth/link-social'].includes(url.pathname)
+      if (request.method === 'POST' && [
+        '/api/auth/sign-in/social', '/api/auth/link-social', '/api/auth/sign-in/magic-link',
+        '/api/auth/passkey/verify-registration', '/api/auth/passkey/verify-authentication',
+        '/api/auth/passkey/delete-passkey', '/api/auth/passkey/update-passkey',
+      ].includes(url.pathname)
         && request.headers.origin !== config.APP_ORIGIN) {
         return reply.code(403).send({ message: 'Diese Anmeldung ist nicht verfügbar.' });
       }

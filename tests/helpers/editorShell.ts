@@ -5,12 +5,16 @@ export type EditorKind = 'stage' | 'venue';
 export const dockPanels = ['Eigenschaften', 'Bibliothek', 'Licht', 'Anzeige'] as const;
 export type DockPanel = typeof dockPanels[number];
 
+export function dockButtonName(panel: DockPanel) {
+  return panel === 'Eigenschaften' ? 'Details · Eigenschaften' : panel;
+}
+
 export function editorMenu(page: Page, name: string) {
   return page.getByRole('navigation', { name: 'Editor-Menüs' }).locator('summary').filter({ hasText: new RegExp(`^${name}$`) });
 }
 
 export async function enterVenue(page: Page) {
-  await editorMenu(page, 'Datei').click();
+  await editorMenu(page, 'Ansicht').click();
   await page.getByRole('button', { name: 'Spielstätte bearbeiten', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Umriss der Spielstätte', exact: true })).toBeVisible();
 }
@@ -26,16 +30,19 @@ export async function openEditorShell(page: Page, kind: EditorKind, name: string
 /** Assert both the accessible controls and the visible pane, including inactive panes. */
 export async function expectActiveDock(page: Page, active: DockPanel | null) {
   const rail = page.getByRole('navigation', { name: 'Seitenleisten' });
+  const grid = page.locator('.dock-grid').filter({ has: rail });
   for (const name of dockPanels) {
-    const button = rail.getByRole('button', { name, exact: true });
+    const button = rail.getByRole('button', { name: dockButtonName(name), exact: true });
     await expect(button).toHaveAttribute('aria-expanded', String(name === active));
-    const pane = page.getByRole('region', { name, exact: true, includeHidden: true });
+    const pane = grid.getByRole('region', { name, exact: true, includeHidden: true });
     await expect(pane).toHaveAttribute('id', (await button.getAttribute('aria-controls'))!);
     if (name === active) await expect(pane).toBeVisible();
     else await expect(pane).toBeHidden();
   }
-  await expect(page.locator('.dock-pane:visible')).toHaveCount(active ? 1 : 0);
-  await expect(page.getByRole('button', { name: 'Seitenleiste schließen' })).toHaveCount(active ? 1 : 0);
+  await expect(grid.locator('.dock-pane:visible')).toHaveCount(active ? 1 : 0);
+  const close = grid.getByRole('button', { name: 'Seitenleiste schließen', includeHidden: true });
+  if (active) await expect(close).toBeVisible();
+  else await expect(close).toBeHidden();
 }
 
 export async function bounds(locator: Locator) {

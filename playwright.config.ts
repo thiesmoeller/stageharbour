@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
+const baseURL = `http://127.0.0.1:${Number(process.env.PLAYWRIGHT_PORT ?? 4173)}`;
+
 export default defineConfig({
   testDir: './tests/browser',
   fullyParallel: false,
@@ -10,10 +12,10 @@ export default defineConfig({
   // Hosted runners render WebGL in software; multi-gesture journeys need more
   // total time. Keep individual assertion deadlines and local limits unchanged.
   timeout: process.env.CI ? 120_000 : 30_000,
-  use: { baseURL: 'http://127.0.0.1:4173', trace: 'retain-on-failure' },
-  webServer: {
+  use: { baseURL, locale: 'de-DE', trace: 'retain-on-failure' },
+  webServer: process.env.WORKBENCH_LOCAL_BUILD ? undefined : {
     command: 'node --import tsx tests/helpers/browser-server.ts',
-    url: 'http://127.0.0.1:4173/api/health',
+    url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     timeout: 30000,
   },

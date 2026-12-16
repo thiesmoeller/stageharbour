@@ -8,6 +8,24 @@ Scenery planning for touring theatre — keep the set, the stock, and each venue
   <img src="assets/branding/stageharbour/hamburg-daylight-stage-hero.png" alt="StageHarbour — scenic flats framing a harbour skyline" width="100%" />
 </p>
 
+See [security boundaries and deployment requirements](SECURITY.md) before upgrading. The finance prototype accepts synthetic test data only.
+
+### Theaterkasse demo
+
+Run `npm run dev:local` and open **Theaterkasse** in the sidebar. The 2027 example uses five fictional members paying €15 per month. Choose **Leer starten** to test a different membership period. Select a monthly cell to enter a contribution. Under **Auslagen**, switch the simulated reviewer to try independent approval and reimbursement.
+
+Changes stay in memory while this page is open. They are excluded from workspace files and disappear on reload or navigation. Use synthetic data only. The demo has no connection to the private journal.
+
+### Production planning
+
+In the local demo, open a production and choose **Produktionsplanung**. The February and June example includes artistic and construction tasks, booking dates, venue conditions, shares of ticket revenue and expenses. To set up the private planning workspace, see the [finance service guide](finance/README.md#optional-private-production-planning).
+
+### Team schedule
+
+Open **Schedule → Public & school holidays** to import regional holiday calendars from .ics files. Choose public or school holidays and review the count before adding or replacing a calendar. Each file can be up to 2 MB. The workspace holds up to 20 calendars with 2,000 entries in total. Use named, non-recurring all-day events. Hamburg is an optional example. Holiday reminders and absences stay out of the default team .ics export.
+
+In the browser demo, appointments, absences, notes and imported calendars persist in IndexedDB and workspace backups. Check for personal details before sharing a file. Production planning changes and projected bookings last until the tab reloads or closes. Theaterkasse resets on navigation.
+
 ## Try it in the browser
 
 No account. No Docker. No install. Both sites are browser-local demos (IndexedDB) with a seeded Beispiel-Theatergruppe workspace.
@@ -27,7 +45,7 @@ Self-hosted CapRover with login, PDF, and multi-user workspaces still ships from
 | Walk a Spielstätte, Bestand, and Hilfe | Use the workspace navigation |
 | Keep your edits | **Arbeitsbereich speichern…** writes a file on your device |
 
-The UI is German. Clearing site data loses the browser copy unless you saved a file. These demos skip PDF export, uploads, and cloud sync — those belong to a self-hosted group install.
+The UI supports German and English. Clearing site data loses the browser copy unless you saved a file. The demo supports local PDF downloads. Issued documents and shared editing require a self-hosted group install.
 
 Prefer running locally without Postgres? `npm run dev:local` builds the same browser-local mode.
 
@@ -35,7 +53,7 @@ Prefer running locally without Postgres? `npm run dev:local` builds the same bro
 
 ## Why StageHarbour
 
-Touring theatre groups rebuild the same production in different rooms. Spreadsheets, SketchUp files, and WhatsApp threads do not survive that journey well.
+Touring theatre groups rebuild the same production in different rooms. Spreadsheets, loose 3D model files, and WhatsApp threads do not survive that journey well.
 
 StageHarbour is the harbour for that work:
 

@@ -1,4 +1,6 @@
-import { pgTable, text, timestamp, boolean, uuid, pgEnum, primaryKey, index, uniqueIndex, integer, jsonb, foreignKey } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { pgTable, text, timestamp, boolean, uuid, pgEnum, primaryKey, index, uniqueIndex, integer, jsonb, foreignKey, check } from 'drizzle-orm/pg-core';
+import type { ManagementRecord } from '../../shared/management.js';
 import type { ConstructionSnapshot } from '../../shared/export.js';
 import type { ConstructionPackage } from '../../shared/package.js';
 import type { Layout, VenueGeometry } from '../../shared/layout.js';
@@ -9,6 +11,8 @@ import type { WallElementType } from '../../shared/wall-types.js';
 import type { AssetDefinition } from '../../shared/assets.js';
 import type { SurfaceDefinition } from '../../shared/surfaceRegistry.js';
 import type { DocumentDraft } from '../../shared/exportDocument.js';
+import type { PartDefinition, PartMaterial } from '../../shared/parts/definition.js';
+import type { HolidayCalendar, ScheduleEvent, ScheduleMember } from '../../shared/schedule.js';
 
 const dates = () => ({
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -54,6 +58,22 @@ export const verification = pgTable('auth_verification', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   ...dates(),
 }, table => [index('verification_identifier_idx').on(table.identifier)]);
+export const passkey = pgTable('auth_passkey', {
+  id: text('id').primaryKey(),
+  name: text('name'),
+  publicKey: text('public_key').notNull(),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  credentialID: text('credential_id').notNull(),
+  counter: integer('counter').notNull(),
+  deviceType: text('device_type').notNull(),
+  backedUp: boolean('backed_up').notNull(),
+  transports: text('transports'),
+  createdAt: timestamp('created_at', { withTimezone: true }),
+  aaguid: text('aaguid'),
+}, table => [
+  index('passkey_user_idx').on(table.userId),
+  index('passkey_credential_idx').on(table.credentialID),
+]);
 
 export const workspace = pgTable('workspace', {
   id: uuid('id').primaryKey(),
@@ -271,3 +291,147 @@ export const inventoryBallast = pgTable('inventory_ballast', {
   slabs: integer('slabs').notNull().default(0),
   straps: integer('straps').notNull().default(0),
 });
+
+/**
+ * Part catalog. A part id is only unique inside its workspace: every workspace holds the starter
+ * library under the same fixed ids, and library files carry ids from other installations.
+ */
+export const partDefinition = pgTable('part_definition', {
+  id: uuid('id').notNull(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  name: text('name').notNull(),
+  category: text('category').notNull(),
+  latestRevision: integer('latest_revision').notNull(),
+  favourite: boolean('favourite').notNull().default(false),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+  ...dates(),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.id] }),
+  index('part_definition_workspace_idx').on(t.workspaceId, t.archivedAt),
+  check('part_definition_latest_revision_positive', sql`${t.latestRevision} > 0`),
+]);
+/** Immutable: a trigger rejects every UPDATE. Saving a part inserts the next revision. */
+export const partRevision = pgTable('part_revision', {
+  workspaceId: uuid('workspace_id').notNull(),
+  partId: uuid('part_id').notNull(),
+  revision: integer('revision').notNull(),
+  definition: jsonb('definition').notNull().$type<PartDefinition>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.partId, t.revision] }),
+  foreignKey({ columns: [t.workspaceId, t.partId], foreignColumns: [partDefinition.workspaceId, partDefinition.id], name: 'part_revision_part_fk' }).onDelete('cascade'),
+  check('part_revision_revision_positive', sql`${t.revision} > 0`),
+]);
+export const material = pgTable('material', {
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  key: text('key').notNull(),
+  definition: jsonb('definition').notNull().$type<PartMaterial>(),
+  ...dates(),
+}, t => [primaryKey({ columns: [t.workspaceId, t.key] })]);
+/** One labelled piece of one part variant. `variant_key` is '' for a part without variants. */
+export const stockItem = pgTable('stock_item', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  label: text('label').notNull(),
+  partId: uuid('part_id').notNull(),
+  variantKey: text('variant_key').notNull().default(''),
+  values: jsonb('values').notNull().default({}).$type<Record<string, number>>(),
+  usable: boolean('usable').notNull().default(true),
+  notes: text('notes'),
+  cutouts: jsonb('cutouts').notNull().default([]).$type<Opening[]>(),
+  finish: jsonb('finish').$type<PhysicalFinish>(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+  ...dates(),
+}, t => [
+  uniqueIndex('stock_item_workspace_id').on(t.workspaceId, t.id),
+  uniqueIndex('stock_item_workspace_label').on(t.workspaceId, t.label).where(sql`${t.archivedAt} is null`),
+  index('stock_item_part_idx').on(t.workspaceId, t.partId),
+  foreignKey({ columns: [t.workspaceId, t.partId], foreignColumns: [partDefinition.workspaceId, partDefinition.id], name: 'stock_item_part_fk' }),
+]);
+/** Counted stock of either a hardware material or a count-stocked part variant. */
+export const stockCount = pgTable('stock_count', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  materialKey: text('material_key'),
+  partId: uuid('part_id'),
+  variantKey: text('variant_key').notNull().default(''),
+  quantity: integer('quantity').notNull().default(0),
+  ...dates(),
+}, t => [
+  uniqueIndex('stock_count_workspace_id').on(t.workspaceId, t.id),
+  uniqueIndex('stock_count_material').on(t.workspaceId, t.materialKey).where(sql`${t.materialKey} is not null`),
+  uniqueIndex('stock_count_part_variant').on(t.workspaceId, t.partId, t.variantKey).where(sql`${t.partId} is not null`),
+  foreignKey({ columns: [t.workspaceId, t.materialKey], foreignColumns: [material.workspaceId, material.key], name: 'stock_count_material_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [t.workspaceId, t.partId], foreignColumns: [partDefinition.workspaceId, partDefinition.id], name: 'stock_count_part_fk' }),
+  check('stock_count_one_target', sql`(${t.materialKey} is not null) <> (${t.partId} is not null)`),
+  check('stock_count_quantity_range', sql`${t.quantity} >= 0`),
+]);
+
+/** Workspace-wide theatre team schedule & member availability (optimistic concurrency via `version`). */
+export const workspaceSchedule = pgTable('workspace_schedule', {
+  workspaceId: uuid('workspace_id').primaryKey().references(() => workspace.id, { onDelete: 'cascade' }),
+  version: integer('version').notNull().default(0),
+  members: jsonb('members').notNull().default([]).$type<ScheduleMember[]>(),
+  events: jsonb('events').notNull().default([]).$type<ScheduleEvent[]>(),
+  holidayCalendars: jsonb('holiday_calendars').notNull().default([]).$type<HolidayCalendar[]>(),
+  updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+  ...dates(),
+}, t => [
+  check('workspace_schedule_version_nonnegative', sql`${t.version} >= 0`),
+]);
+
+/** Revocable bearer tokens for read-only iCal/ICS calendar subscriptions (only SHA-256 hash is stored). */
+export const scheduleFeedToken = pgTable('schedule_feed_token', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  label: text('label').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  includeUnavailable: boolean('include_unavailable').notNull().default(false),
+  createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('schedule_feed_token_hash_idx').on(t.tokenHash),
+  index('schedule_feed_token_workspace_idx').on(t.workspaceId, t.revokedAt),
+]);
+
+/** Typed record payloads with relational keys derived from the same data. */
+export const managementRecord = pgTable('management_record', {
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  record: jsonb('record').notNull().$type<ManagementRecord>(),
+  id: uuid('id').generatedAlwaysAs(sql`(record->>'id')::uuid`).notNull(),
+  revision: integer('revision').generatedAlwaysAs(sql`(record->>'revision')::integer`).notNull(),
+  userId: text('user_id').generatedAlwaysAs(sql`record->>'userId'`),
+  productionId: uuid('production_id').generatedAlwaysAs(sql`(record->>'productionId')::uuid`),
+  venueId: uuid('venue_id').generatedAlwaysAs(sql`(record->>'venueId')::uuid`),
+  sceneId: uuid('scene_id').generatedAlwaysAs(sql`(record->>'sceneId')::uuid`),
+  exportId: uuid('export_id').generatedAlwaysAs(sql`(record->>'exportId')::uuid`),
+  partId: uuid('part_id').generatedAlwaysAs(sql`(record->>'partId')::uuid`),
+  stockId: uuid('stock_id').generatedAlwaysAs(sql`(record->>'stockId')::uuid`),
+  countId: uuid('count_id').generatedAlwaysAs(sql`(record->>'countId')::uuid`),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.id] }),
+  check('management_revision', sql`${t.revision} > 0`),
+  foreignKey({ name: 'management_user', columns: [t.workspaceId, t.userId], foreignColumns: [membership.workspaceId, membership.userId] }).onDelete('cascade'),
+  foreignKey({ name: 'management_production', columns: [t.workspaceId, t.productionId], foreignColumns: [production.workspaceId, production.id] }),
+  foreignKey({ name: 'management_venue', columns: [t.workspaceId, t.venueId], foreignColumns: [venue.workspaceId, venue.id] }),
+  foreignKey({ name: 'management_scene', columns: [t.workspaceId, t.sceneId], foreignColumns: [scene.workspaceId, scene.id] }),
+  foreignKey({ name: 'management_export', columns: [t.workspaceId, t.exportId], foreignColumns: [constructionPlanRevision.workspaceId, constructionPlanRevision.id] }),
+  foreignKey({ name: 'management_part', columns: [t.workspaceId, t.partId], foreignColumns: [partDefinition.workspaceId, partDefinition.id] }),
+  foreignKey({ name: 'management_stock', columns: [t.workspaceId, t.stockId], foreignColumns: [stockItem.workspaceId, stockItem.id] }),
+  foreignKey({ name: 'management_count', columns: [t.workspaceId, t.countId], foreignColumns: [stockCount.workspaceId, stockCount.id] }),
+]);
+
+export const managementLink = pgTable('management_link', {
+  workspaceId: uuid('workspace_id').notNull(),
+  sourceId: uuid('source_id').notNull(),
+  targetId: uuid('target_id').notNull(),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.sourceId, t.targetId] }),
+  foreignKey({ name: 'management_source', columns: [t.workspaceId, t.sourceId], foreignColumns: [managementRecord.workspaceId, managementRecord.id] }).onDelete('cascade'),
+  foreignKey({ name: 'management_target', columns: [t.workspaceId, t.targetId], foreignColumns: [managementRecord.workspaceId, managementRecord.id] }),
+  index('management_target_idx').on(t.workspaceId, t.targetId),
+]);

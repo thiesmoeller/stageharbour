@@ -22,7 +22,7 @@ test('Traversen hang points, Scheinwerfer assign, and display toggles', async ({
   if (!box) throw new Error('venue plan missing');
   await venueSvg.click({ position: { x: box.width * 0.25, y: box.height * 0.45 } });
   await venueSvg.click({ position: { x: box.width * 0.75, y: box.height * 0.45 } });
-  await expect(page.locator('[data-testid^="truss-"]').first()).toBeVisible();
+  await expect(venueSvg.locator('[data-testid^="truss-"]').first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Scheinwerfer Gerätetyp wählen' }).click();
   await page.getByRole('menuitem', { name: /Fresnel/ }).click();
@@ -44,14 +44,14 @@ test('Traversen hang points, Scheinwerfer assign, and display toggles', async ({
   await page.getByRole('button', { name: 'Anzeige', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Traversen' })).toBeChecked();
   await page.getByRole('checkbox', { name: 'Traversen' }).uncheck();
-  await expect(page.locator('[data-testid^="truss-"]')).toHaveCount(0);
+  await expect(venueSvg.locator('[data-testid^="truss-"]')).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Traversen' }).check();
-  await expect(page.locator('[data-testid^="truss-"]').first()).toBeVisible();
+  await expect(venueSvg.locator('[data-testid^="truss-"]').first()).toBeVisible();
 
   await page.getByRole('checkbox', { name: 'Scheinwerfer' }).uncheck();
-  await expect(page.locator('[data-testid^="lighting-fixture-mark-"]')).toHaveCount(0);
+  await expect(venueSvg.locator('[data-testid^="lighting-fixture-mark-"]')).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Scheinwerfer' }).check();
-  await expect(page.locator('[data-testid^="lighting-fixture-mark-"]').first()).toBeVisible();
+  await expect(venueSvg.locator('[data-testid^="lighting-fixture-mark-"]').first()).toBeVisible();
 
   const glErrors: string[] = [];
   page.on('console', msg => {
@@ -59,7 +59,7 @@ test('Traversen hang points, Scheinwerfer assign, and display toggles', async ({
   });
   await page.getByRole('button', { name: 'Raumansicht', exact: true }).click();
   await expect(page.getByTestId('stage-view')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('[data-renderer="pascal"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-renderer="stage"]')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Licht', exact: true }).click();
   const theatre = page.getByLabel('Bühnenlicht aktivieren');
   const grund = page.locator('details.lighting-panel').first();
@@ -76,6 +76,10 @@ test('Traversen hang points, Scheinwerfer assign, and display toggles', async ({
   await page.locator('.light-board-on').first().click();
   await expect(page.getByTestId('fixture-desk')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Licht', exact: true }).getByTestId('fixture-desk')).toBeVisible();
+  const topFlap = page.getByRole('slider', { name: 'F1 Flügelblende Oben' });
+  await expect(topFlap).toHaveValue('0');
+  await topFlap.fill('70');
+  await expect(topFlap).toHaveValue('70');
   const typeSelect = page.getByLabel('F1 Gerätetyp');
   await expect(typeSelect).toBeVisible();
   await typeSelect.selectOption('flood');

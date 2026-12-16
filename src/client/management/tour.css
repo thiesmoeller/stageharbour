@@ -1,0 +1,131 @@
+.management-tour {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.management-tour-heading,
+.management-tour-actions,
+.management-tour-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.management-tour-heading {
+  justify-content: space-between;
+}
+
+.management-tour-heading h2,
+.management-tour-heading h3,
+.management-tour-heading h4 {
+  margin: 0;
+}
+
+.management-tour-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.management-tour-form > label,
+.management-tour-form > div > label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.management-tour-form :is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.management-tour-form label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.management-tour-form input[type="checkbox"] {
+  width: auto;
+}
+
+.management-tour-wide {
+  grid-column: 1 / -1;
+}
+
+.management-tour-form textarea {
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
+.management-tour-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.management-tour-list > li + li {
+  border-top: 1px solid var(--border, #d6dae0);
+}
+
+.management-tour-list > li {
+  padding: 0.7rem 0;
+}
+
+.management-tour-list p {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.management-tour-note {
+  white-space: pre-wrap;
+}
+
+.management-tour-details > summary {
+  cursor: pointer;
+  padding: 0.6rem 0;
+}
+
+.management-tour-details[open] > summary {
+  margin-bottom: 0.5rem;
+}
+
+.management-tour-data {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.6rem 1rem;
+  margin: 0.75rem 0 0;
+}
+
+.management-tour-data dt {
+  font-size: 0.85em;
+}
+
+.management-tour-data dd {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.management-tour-branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.management-tour-branches > * {
+  min-width: 0;
+}
+
+.management-tour-changes {
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.management-tour-changes > :first-child { margin-block-start: 0; }
+.management-tour-changes > :last-child { margin-block-end: 0; }
