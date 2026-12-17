@@ -12,6 +12,7 @@ import {
   workspace,
 } from '../db/schema.js';
 import type { createAuth } from '../identity/auth.js';
+import { contentSecurityPolicyForOAuthConsent } from '../httpSecurity.js';
 import {
   hashApiToken,
   OAUTH_ACCESS_TOKEN_PREFIX,
@@ -116,6 +117,11 @@ function appendQuery(baseUri: string, params: Record<string, string | undefined>
     if (v !== undefined && v !== '') url.searchParams.set(k, v);
   }
   return url.toString();
+}
+
+/** Allow Chrome to follow the consent form's 302 to a registered (possibly loopback) redirect_uri. */
+function allowConsentFormRedirect(reply: { header(name: string, value: string): unknown }, redirectUri: string): void {
+  reply.header('Content-Security-Policy', contentSecurityPolicyForOAuthConsent(redirectUri));
 }
 
 function renderHtmlPage(title: string, body: string): string {
@@ -367,6 +373,7 @@ export function registerMcpOAuthRoutes(
        </form>`,
     );
 
+    allowConsentFormRedirect(reply, redirectUri);
     reply.type('text/html; charset=utf-8');
     return reply.code(200).send(html);
   });
@@ -394,10 +401,12 @@ export function registerMcpOAuthRoutes(
     }
 
     if (decision !== 'allow') {
+      allowConsentFormRedirect(reply, redirectUri);
       return reply.redirect(appendQuery(redirectUri, { error: 'access_denied', state }));
     }
 
     if (!codeChallenge || codeChallenge.length < 43 || codeChallenge.length > 128 || codeChallengeMethod !== 'S256') {
+      allowConsentFormRedirect(reply, redirectUri);
       return reply.redirect(appendQuery(redirectUri, { error: 'invalid_request', state }));
     }
 
@@ -412,6 +421,7 @@ export function registerMcpOAuthRoutes(
       ));
 
     if (!member) {
+      allowConsentFormRedirect(reply, redirectUri);
       return reply.redirect(appendQuery(redirectUri, { error: 'access_denied', state }));
     }
 
@@ -433,6 +443,7 @@ export function registerMcpOAuthRoutes(
       createdAt: now,
     });
 
+    allowConsentFormRedirect(reply, redirectUri);
     return reply.redirect(appendQuery(redirectUri, { code: rawCode, state }));
   });
 

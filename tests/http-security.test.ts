@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
-import { hardenHttp, privateRequestOptions } from '../src/server/httpSecurity.js';
+import {
+  contentSecurityPolicyForOAuthConsent,
+  hardenHttp,
+  privateRequestOptions,
+} from '../src/server/httpSecurity.js';
 
 test('hosted pages block framing and unrelated scripts, keep secrets out of referrers and caches', async t => {
   const app = Fastify();
@@ -15,6 +19,33 @@ test('hosted pages block framing and unrelated scripts, keep secrets out of refe
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
   assert.match(String(page.headers['strict-transport-security']), /max-age=31536000/);
   assert.equal((await app.inject('/api/me')).headers['cache-control'], 'no-store');
+});
+
+test('OAuth consent CSP extends form-action for registered loopback and custom-scheme redirects', () => {
+  const loopback = contentSecurityPolicyForOAuthConsent('http://localhost:8787/callback');
+  assert.match(loopback, /form-action 'self' http:\/\/localhost:8787/);
+  assert.doesNotMatch(loopback, /sh_code_|callback\?/);
+
+  const loopbackIp = contentSecurityPolicyForOAuthConsent('http://127.0.0.1:43210/callback');
+  assert.match(loopbackIp, /form-action 'self' http:\/\/127\.0\.0\.1:43210/);
+
+  const cursor = contentSecurityPolicyForOAuthConsent('cursor://anysphere.cursor-mcp/oauth/callback');
+  assert.match(cursor, /form-action 'self' cursor:/);
+
+  const httpsClient = contentSecurityPolicyForOAuthConsent('https://app.example/oauth/callback');
+  assert.match(httpsClient, /form-action 'self' https:\/\/app\.example/);
+});
+
+test('hardenHttp preserves a route-set Content-Security-Policy (OAuth consent form-action)', async t => {
+  const app = Fastify();
+  t.after(() => app.close());
+  hardenHttp(app, 'https://stage.example', true);
+  app.get('/oauth/authorize', async (_request, reply) => {
+    reply.header('Content-Security-Policy', contentSecurityPolicyForOAuthConsent('http://localhost:8787/callback'));
+    return 'consent';
+  });
+  const res = await app.inject('/oauth/authorize');
+  assert.match(String(res.headers['content-security-policy']), /form-action 'self' http:\/\/localhost:8787/);
 });
 
 test('production rejects cross-site and missing-origin writes before the handler, allows OIDC callbacks', async t => {
@@ -31,7 +62,7 @@ test('production rejects cross-site and missing-origin writes before the handler
   assert.equal((await app.inject('/api/auth/callback/pocket-id')).statusCode, 200);
 });
 
-test('production OAuth consent POST allows missing Origin but rejects cross-site and wrong Origin', async t => {
+test('production OAuth consent POST is exempt from Origin CSRF (Cursor sends Sec-Fetch-Site: cross-site)', async t => {
   const app = Fastify();
   t.after(() => app.close());
   const origin = 'https://stage.example';
@@ -41,10 +72,10 @@ test('production OAuth consent POST allows missing Origin but rejects cross-site
   assert.equal((await app.inject({ method: 'POST', url: '/oauth/authorize', headers: { origin } })).statusCode, 200);
   assert.equal((await app.inject({
     method: 'POST', url: '/oauth/authorize', headers: { origin, 'sec-fetch-site': 'cross-site' },
-  })).statusCode, 403);
+  })).statusCode, 200);
   assert.equal((await app.inject({
     method: 'POST', url: '/oauth/authorize', headers: { origin: 'https://evil.example' },
-  })).statusCode, 403);
+  })).statusCode, 200);
 });
 
 test('request logs and missing routes never reflect secret paths or query strings', async t => {

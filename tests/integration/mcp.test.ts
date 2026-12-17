@@ -607,6 +607,43 @@ test('Stateless /mcp returns 405 Method Not Allowed immediately for GET SSE and 
   assert.equal(deleteRes.headers.allow, 'POST');
 });
 
+test('MCP CORS preflight and responses allow cross-origin Cursor URL transport', async () => {
+  const preflight = await app.inject({
+    method: 'OPTIONS',
+    url: '/mcp',
+    headers: {
+      origin: 'https://www.cursor.com',
+      'access-control-request-method': 'POST',
+      'access-control-request-headers': 'authorization,content-type,mcp-protocol-version,accept',
+    },
+  });
+  assert.equal(preflight.statusCode, 204, preflight.body);
+  assert.equal(preflight.headers['access-control-allow-origin'], '*');
+  assert.match(String(preflight.headers['access-control-allow-headers']), /authorization/i);
+  assert.match(String(preflight.headers['access-control-allow-methods']), /POST/);
+  assert.equal(preflight.headers['cross-origin-resource-policy'], 'cross-origin');
+
+  const unauth = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: {
+      origin: 'https://www.cursor.com',
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+  });
+  assert.equal(unauth.statusCode, 401);
+  assert.equal(unauth.headers['access-control-allow-origin'], '*');
+  assert.match(String(unauth.headers['access-control-expose-headers']), /WWW-Authenticate/i);
+  assert.equal(unauth.headers['cross-origin-resource-policy'], 'cross-origin');
+
+  const meta = await app.inject({ method: 'GET', url: '/.well-known/oauth-authorization-server' });
+  assert.equal(meta.statusCode, 200);
+  assert.equal(meta.headers['access-control-allow-origin'], '*');
+  assert.equal(meta.headers['cross-origin-resource-policy'], 'cross-origin');
+});
+
 test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async () => {
   // 1. Unauthenticated /mcp advertises RFC 9728 resource_metadata
   const unauth = await app.inject({
@@ -670,7 +707,7 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
   assert.equal(noSessionAuth.statusCode, 302);
   assert.ok(String(noSessionAuth.headers.location).startsWith('/?returnTo=%2Foauth%2Fauthorize%3F'));
 
-  // With session -> renders consent screen
+  // With session -> renders consent screen; CSP must allow the registered redirect for Chrome form-action
   const consentRes = await app.inject({
     method: 'GET',
     url: `/oauth/authorize?${authQuery}`,
@@ -678,6 +715,7 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
   });
   assert.equal(consentRes.statusCode, 200);
   assert.match(consentRes.body, /Authorize Cursor Desktop/);
+  assert.match(String(consentRes.headers['content-security-policy']), /form-action 'self' cursor:/);
 
   // 5. Submit consent -> redirects back with authorization code
   const approveBody = new URLSearchParams({
@@ -703,6 +741,7 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
     payload: approveBody,
   });
   assert.equal(approveRes.statusCode, 302, approveRes.body);
+  assert.match(String(approveRes.headers['content-security-policy']), /form-action 'self' cursor:/);
   const callbackUrl = new URL(String(approveRes.headers.location));
   assert.equal(callbackUrl.searchParams.get('state'), 'xyz-state-123');
   const authCode = callbackUrl.searchParams.get('code');
@@ -783,8 +822,7 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
   const afterRevoke = await mcpRpc(refreshed.access_token, 'tools/list');
   assert.equal(afterRevoke.statusCode, 401);
 
-  // 10. Production CSRF: OAuth register works without Origin; authorize consent allows missing Origin
-  // (Cursor's embedded browser) but still rejects cross-site / wrong-origin posts.
+  // 10. Production CSRF: OAuth register/authorize work without Origin; Cursor-like cross-site consent POST succeeds.
   const prodApp = await createApp(fixture.db, { ...fixture.config, NODE_ENV: 'production' });
   try {
     const prodReg = await prodApp.inject({
@@ -793,15 +831,6 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
       payload: { client_name: 'Prod Client', redirect_uris: [redirectUri] },
     });
     assert.equal(prodReg.statusCode, 201, prodReg.body);
-
-    const prodAuthNoOrigin = await prodApp.inject({
-      method: 'POST',
-      url: '/oauth/authorize',
-      headers: { cookie: adminHeaders.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: approveBody,
-    });
-    assert.equal(prodAuthNoOrigin.statusCode, 302, prodAuthNoOrigin.body);
-    assert.match(String(prodAuthNoOrigin.headers.location), /[?&]code=/);
 
     const prodAuthCrossSite = await prodApp.inject({
       method: 'POST',
@@ -814,19 +843,8 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
       },
       payload: approveBody,
     });
-    assert.equal(prodAuthCrossSite.statusCode, 403);
-
-    const prodAuthWrongOrigin = await prodApp.inject({
-      method: 'POST',
-      url: '/oauth/authorize',
-      headers: {
-        cookie: adminHeaders.cookie,
-        origin: 'https://evil.example',
-        'content-type': 'application/x-www-form-urlencoded',
-      },
-      payload: approveBody,
-    });
-    assert.equal(prodAuthWrongOrigin.statusCode, 403);
+    assert.equal(prodAuthCrossSite.statusCode, 302, prodAuthCrossSite.body);
+    assert.match(String(prodAuthCrossSite.headers.location), /[?&]code=/);
   } finally {
     await prodApp.close();
   }

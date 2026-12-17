@@ -39,6 +39,7 @@ import { registerBrandingRoutes } from './branding/routes.js';
 import { registerScheduleRoutes } from './schedule/routes.js';
 import { createExternalCalendarSync } from './schedule/externalCalendarService.js';
 import { registerManagementRoutes } from './management/routes.js';
+import { registerMcpCors } from './mcp/cors.js';
 import { registerApiTokenRoutes } from './mcp/tokenRoutes.js';
 import { registerMcpOAuthRoutes } from './mcp/oauthRoutes.js';
 import { registerMcpRoutes } from './mcp/routes.js';
@@ -57,6 +58,7 @@ export async function createApp(db: Database, config: Config, options: {
 } = {}) {
   const app = Fastify({ ...privateRequestOptions(), logger: options.logger ?? false, bodyLimit: 16 * 1024 });
   hardenHttp(app, config.APP_ORIGIN, config.NODE_ENV === 'production');
+  registerMcpCors(app);
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   await app.register(swagger, {
