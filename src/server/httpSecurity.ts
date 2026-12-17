@@ -3,12 +3,34 @@ import { LogController, type FastifyInstance } from 'fastify';
 
 // Hosted viewer needs WebAssembly for Solidcore, object URLs for models and inline layout styles.
 const catalogue = [MATERIAL_ASSET_BASE_URL, MODEL_ASSET_BASE_URL + '/'].join(' ');
-const policy = [
+export const BASE_CONTENT_SECURITY_POLICY = [
   "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
   "form-action 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:", `img-src 'self' data: blob: https://cdn.polyhaven.com ${catalogue}`, "worker-src 'self' blob:",
   `connect-src 'self' blob: data: ${catalogue}`, "manifest-src 'self'",
 ].join('; ');
+
+/**
+ * Chrome enforces form-action across the whole form-submission redirect chain. Consent POSTs
+ * 302 to the client's registered redirect_uri (often http://localhost:PORT/callback); without
+ * that origin in form-action the browser aborts with net::ERR_ABORTED and the page appears stuck.
+ * Only call with a server-validated redirect URI — never user input alone.
+ */
+export function contentSecurityPolicyForOAuthConsent(redirectUri: string): string {
+  let formAction = "form-action 'self'";
+  try {
+    const parsed = new URL(redirectUri);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      formAction = `form-action 'self' ${parsed.origin}`;
+    } else if (/^[a-z][a-z0-9+.-]*:$/i.test(parsed.protocol)) {
+      // Custom desktop schemes (cursor:, vscode:) — scheme-source only, no path/query.
+      formAction = `form-action 'self' ${parsed.protocol}`;
+    }
+  } catch {
+    // Keep baseline form-action 'self'.
+  }
+  return BASE_CONTENT_SECURITY_POLICY.replace("form-action 'self'", formAction);
+}
 
 // Default request logging includes raw invitation, reset and magic-link URLs.
 export function privateRequestOptions() {
@@ -43,7 +65,10 @@ export function hardenHttp(app: FastifyInstance, origin: string, production: boo
     }
   });
   app.addHook('onSend', async (request, reply) => {
-    reply.header('Content-Security-Policy', apiOnly ? "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" : policy);
+    // OAuth consent may already set a CSP that extends form-action for the registered redirect_uri.
+    if (!reply.hasHeader('Content-Security-Policy')) {
+      reply.header('Content-Security-Policy', apiOnly ? "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" : BASE_CONTENT_SECURITY_POLICY);
+    }
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');

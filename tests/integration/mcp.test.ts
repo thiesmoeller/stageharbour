@@ -670,7 +670,7 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
   assert.equal(noSessionAuth.statusCode, 302);
   assert.ok(String(noSessionAuth.headers.location).startsWith('/?returnTo=%2Foauth%2Fauthorize%3F'));
 
-  // With session -> renders consent screen
+  // With session -> renders consent screen; CSP must allow the registered redirect for Chrome form-action
   const consentRes = await app.inject({
     method: 'GET',
     url: `/oauth/authorize?${authQuery}`,
@@ -678,6 +678,7 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
   });
   assert.equal(consentRes.statusCode, 200);
   assert.match(consentRes.body, /Authorize Cursor Desktop/);
+  assert.match(String(consentRes.headers['content-security-policy']), /form-action 'self' cursor:/);
 
   // 5. Submit consent -> redirects back with authorization code
   const approveBody = new URLSearchParams({
@@ -703,6 +704,7 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
     payload: approveBody,
   });
   assert.equal(approveRes.statusCode, 302, approveRes.body);
+  assert.match(String(approveRes.headers['content-security-policy']), /form-action 'self' cursor:/);
   const callbackUrl = new URL(String(approveRes.headers.location));
   assert.equal(callbackUrl.searchParams.get('state'), 'xyz-state-123');
   const authCode = callbackUrl.searchParams.get('code');
