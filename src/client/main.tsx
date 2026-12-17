@@ -165,7 +165,13 @@ function App() {
     setScreen({ kind: 'loading' });
     try {
       if (isLocalMode()) await awaitLocalMode();
-      setScreen({ kind: 'workspace', me: meSchema.parse(await request('/api/me')) });
+      const me = meSchema.parse(await request('/api/me'));
+      const returnTo = new URLSearchParams(window.location.search).get('returnTo');
+      if (returnTo && returnTo.startsWith('/oauth/authorize?') && !returnTo.startsWith('//')) {
+        window.location.replace(returnTo);
+        return;
+      }
+      setScreen({ kind: 'workspace', me });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setScreen({ kind: 'login' });
       else {
@@ -267,8 +273,10 @@ function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
     const data = new FormData(event.currentTarget);
     setPending(true); setError(''); setMagicSent(false);
     try {
+      const returnTo = new URLSearchParams(window.location.search).get('returnTo');
+      const callbackURL = returnTo && returnTo.startsWith('/oauth/authorize?') && !returnTo.startsWith('//') ? returnTo : '/';
       await request('/api/auth/sign-in/magic-link', {
-        email: data.get('email'), callbackURL: '/', errorCallbackURL: '/?error=magic-link',
+        email: data.get('email'), callbackURL, errorCallbackURL: '/?error=magic-link',
       });
       setMagicSent(true);
     } catch (caught) {

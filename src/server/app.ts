@@ -40,6 +40,7 @@ import { registerScheduleRoutes } from './schedule/routes.js';
 import { createExternalCalendarSync } from './schedule/externalCalendarService.js';
 import { registerManagementRoutes } from './management/routes.js';
 import { registerApiTokenRoutes } from './mcp/tokenRoutes.js';
+import { registerMcpOAuthRoutes } from './mcp/oauthRoutes.js';
 import { registerMcpRoutes } from './mcp/routes.js';
 import { ManagementError } from '../shared/managementRules.js';
 import { registerSurfaceRoutes } from './surfaces/routes.js';
@@ -97,6 +98,7 @@ export async function createApp(db: Database, config: Config, options: {
     externalCalendarSync.scheduleSync(workspaceId);
   });
   registerApiTokenRoutes(app, db, access, config.APP_ORIGIN, clock);
+  registerMcpOAuthRoutes(app, db, auth, config.APP_ORIGIN, clock);
   registerMcpRoutes(app, db, config.APP_ORIGIN, config.APP_VERSION, leases, clock, externalCalendarSync);
   const externalCalendarPollTimer = (!externalCalendarSync.featureEnabled || config.NODE_ENV === 'test')
     ? undefined

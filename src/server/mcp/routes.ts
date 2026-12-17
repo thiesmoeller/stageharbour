@@ -24,10 +24,23 @@ export function registerMcpRoutes(
     handler: async (request, reply) => {
       const principal = await authenticateBearerToken(db, request.headers.authorization, clock());
       if (!principal) {
-        reply.header('WWW-Authenticate', 'Bearer realm="StageHarbour MCP"');
+        const resourceMetadataUrl = `${origin.replace(/\/+$/, '')}/.well-known/oauth-protected-resource/mcp`;
+        reply.header(
+          'WWW-Authenticate',
+          `Bearer realm="StageHarbour MCP", resource_metadata="${resourceMetadataUrl}", error="invalid_token"`,
+        );
         return reply.code(401).send({
           jsonrpc: '2.0',
-          error: { code: -32001, message: 'Missing or invalid Personal Access Token.' },
+          error: { code: -32001, message: 'Missing or invalid Bearer token.' },
+          id: null,
+        });
+      }
+
+      if (request.method === 'GET' || request.method === 'DELETE') {
+        reply.header('Allow', 'POST');
+        return reply.code(405).send({
+          jsonrpc: '2.0',
+          error: { code: -32000, message: 'Method not allowed.' },
           id: null,
         });
       }
@@ -53,7 +66,16 @@ export function registerMcpRoutes(
         const url = new URL(request.raw.url ?? '/mcp', origin);
         const headers = new Headers();
         for (const [key, value] of Object.entries(request.headers)) {
-          if (value === undefined || key.toLowerCase() === 'cookie') continue;
+          const lower = key.toLowerCase();
+          if (
+            value === undefined
+            || lower === 'cookie'
+            || lower === 'content-length'
+            || lower === 'connection'
+            || lower === 'transfer-encoding'
+          ) {
+            continue;
+          }
           if (Array.isArray(value)) {
             for (const v of value) headers.append(key, v);
           } else {
@@ -63,11 +85,11 @@ export function registerMcpRoutes(
         const webReq = new Request(url, {
           method: request.method,
           headers,
-          ...(request.method === 'POST' ? { body: JSON.stringify(request.body ?? {}) } : {}),
+          body: JSON.stringify(request.body ?? {}),
         });
 
         const webRes = await transport.handleRequest(webReq, {
-          parsedBody: request.method === 'POST' ? request.body : undefined,
+          parsedBody: request.body,
         });
 
         reply.code(webRes.status);

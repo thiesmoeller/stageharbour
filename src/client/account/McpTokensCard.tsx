@@ -121,6 +121,16 @@ export function McpTokensCard({ me }: { me: Me }) {
     }
   }
 
+  const oauthConfigSnippet = mcpUrl
+    ? JSON.stringify({
+        mcpServers: {
+          stageharbour: {
+            url: mcpUrl,
+          },
+        },
+      }, null, 2)
+    : '';
+
   const clientConfigSnippet = created
     ? JSON.stringify({
         mcpServers: {
@@ -147,17 +157,36 @@ export function McpTokensCard({ me }: { me: Me }) {
         )}
       </p>
       {mcpUrl && (
-        <p>
-          <strong>{t('MCP Endpoint:', 'MCP-Endpunkt:')}</strong>{' '}
-          <code>{mcpUrl}</code>{' '}
-          <button
-            className="quiet"
-            type="button"
-            onClick={() => void copyText(mcpUrl, t('MCP URL copied.', 'MCP-URL kopiert.'))}
-          >
-            {t('Copy URL', 'URL kopieren')}
-          </button>
-        </p>
+        <>
+          <p>
+            <strong>{t('MCP Endpoint:', 'MCP-Endpunkt:')}</strong>{' '}
+            <code>{mcpUrl}</code>{' '}
+            <button
+              className="quiet"
+              type="button"
+              onClick={() => void copyText(mcpUrl, t('MCP URL copied.', 'MCP-URL kopiert.'))}
+            >
+              {t('Copy URL', 'URL kopieren')}
+            </button>
+          </p>
+          <details>
+            <summary>{t('Recommended: Connect via OAuth 2.1 (no token in config file)', 'Empfohlen: Per OAuth 2.1 verbinden (kein Token in der Konfigurationsdatei)')}</summary>
+            <p className="muted">
+              {t(
+                'Cursor, Claude Desktop, and mcp-remote automatically open your browser to sign in and store OAuth tokens securely outside mcp.json.',
+                'Cursor, Claude Desktop und mcp-remote öffnen automatisch den Browser zur Anmeldung und speichern OAuth-Tokens sicher außerhalb von mcp.json.',
+              )}
+            </p>
+            <pre><code>{oauthConfigSnippet}</code></pre>
+            <button
+              className="quiet"
+              type="button"
+              onClick={() => void copyText(oauthConfigSnippet, t('OAuth MCP config copied.', 'OAuth-MCP-Konfiguration kopiert.'))}
+            >
+              {t('Copy OAuth JSON config', 'OAuth-JSON-Konfiguration kopieren')}
+            </button>
+          </details>
+        </>
       )}
 
       {error && <p role="alert">{error}</p>}
