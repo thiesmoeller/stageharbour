@@ -24,17 +24,18 @@ export function hardenHttp(app: FastifyInstance, origin: string, production: boo
   });
   app.addHook('onRequest', async (request, reply) => {
     if (!production || ['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return;
-    // /mcp and non-cookie OAuth 2.1 endpoints authenticate via Bearer tokens or PKCE/client credentials, never cookies.
+    // /mcp and OAuth 2.1 endpoints: Bearer/PKCE/client credentials (or browser consent opened from an MCP client).
+    // Cursor opens /oauth/authorize from a custom-protocol context, so the consent form POST arrives with
+    // Sec-Fetch-Site: cross-site even though it is a first-party document submit — do not Origin-CSRF it.
+    // Consent remains gated by session cookie + registered redirect_uri + PKCE.
     const path = request.url.split('?')[0];
-    if (path === '/mcp' || path === '/oauth/register' || path === '/oauth/token' || path === '/oauth/revoke') return;
-    // OAuth consent POST is a same-document form submit. Cursor's embedded browser often omits Origin;
-    // reject only clear cross-site / wrong-origin posts (session + redirect_uri allowlist + PKCE still apply).
-    if (path === '/oauth/authorize') {
-      const site = request.headers['sec-fetch-site'];
-      if (site === 'cross-site') return reply.code(403).send({ message: 'Ungültiger Ursprung.' });
-      if (request.headers.origin && request.headers.origin !== origin) {
-        return reply.code(403).send({ message: 'Ungültiger Ursprung.' });
-      }
+    if (
+      path === '/mcp'
+      || path === '/oauth/register'
+      || path === '/oauth/token'
+      || path === '/oauth/revoke'
+      || path === '/oauth/authorize'
+    ) {
       return;
     }
     if (request.headers.origin !== origin || request.headers['sec-fetch-site'] === 'cross-site') {

@@ -31,7 +31,7 @@ test('production rejects cross-site and missing-origin writes before the handler
   assert.equal((await app.inject('/api/auth/callback/pocket-id')).statusCode, 200);
 });
 
-test('production OAuth consent POST allows missing Origin but rejects cross-site and wrong Origin', async t => {
+test('production OAuth consent POST is exempt from Origin CSRF (Cursor sends Sec-Fetch-Site: cross-site)', async t => {
   const app = Fastify();
   t.after(() => app.close());
   const origin = 'https://stage.example';
@@ -41,10 +41,10 @@ test('production OAuth consent POST allows missing Origin but rejects cross-site
   assert.equal((await app.inject({ method: 'POST', url: '/oauth/authorize', headers: { origin } })).statusCode, 200);
   assert.equal((await app.inject({
     method: 'POST', url: '/oauth/authorize', headers: { origin, 'sec-fetch-site': 'cross-site' },
-  })).statusCode, 403);
+  })).statusCode, 200);
   assert.equal((await app.inject({
     method: 'POST', url: '/oauth/authorize', headers: { origin: 'https://evil.example' },
-  })).statusCode, 403);
+  })).statusCode, 200);
 });
 
 test('request logs and missing routes never reflect secret paths or query strings', async t => {

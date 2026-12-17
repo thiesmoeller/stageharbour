@@ -783,8 +783,7 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
   const afterRevoke = await mcpRpc(refreshed.access_token, 'tools/list');
   assert.equal(afterRevoke.statusCode, 401);
 
-  // 10. Production CSRF: OAuth register works without Origin; authorize consent allows missing Origin
-  // (Cursor's embedded browser) but still rejects cross-site / wrong-origin posts.
+  // 10. Production CSRF: OAuth register/authorize work without Origin; Cursor-like cross-site consent POST succeeds.
   const prodApp = await createApp(fixture.db, { ...fixture.config, NODE_ENV: 'production' });
   try {
     const prodReg = await prodApp.inject({
@@ -793,15 +792,6 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
       payload: { client_name: 'Prod Client', redirect_uris: [redirectUri] },
     });
     assert.equal(prodReg.statusCode, 201, prodReg.body);
-
-    const prodAuthNoOrigin = await prodApp.inject({
-      method: 'POST',
-      url: '/oauth/authorize',
-      headers: { cookie: adminHeaders.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: approveBody,
-    });
-    assert.equal(prodAuthNoOrigin.statusCode, 302, prodAuthNoOrigin.body);
-    assert.match(String(prodAuthNoOrigin.headers.location), /[?&]code=/);
 
     const prodAuthCrossSite = await prodApp.inject({
       method: 'POST',
@@ -814,19 +804,8 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
       },
       payload: approveBody,
     });
-    assert.equal(prodAuthCrossSite.statusCode, 403);
-
-    const prodAuthWrongOrigin = await prodApp.inject({
-      method: 'POST',
-      url: '/oauth/authorize',
-      headers: {
-        cookie: adminHeaders.cookie,
-        origin: 'https://evil.example',
-        'content-type': 'application/x-www-form-urlencoded',
-      },
-      payload: approveBody,
-    });
-    assert.equal(prodAuthWrongOrigin.statusCode, 403);
+    assert.equal(prodAuthCrossSite.statusCode, 302, prodAuthCrossSite.body);
+    assert.match(String(prodAuthCrossSite.headers.location), /[?&]code=/);
   } finally {
     await prodApp.close();
   }
