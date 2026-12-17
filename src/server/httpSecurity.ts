@@ -1,5 +1,6 @@
 import { MATERIAL_ASSET_BASE_URL, MODEL_ASSET_BASE_URL } from '../shared/assetHosts.js';
 import { LogController, type FastifyInstance } from 'fastify';
+import { isMcpCorsPath } from './mcp/cors.js';
 
 // Hosted viewer needs WebAssembly for Solidcore, object URLs for models and inline layout styles.
 const catalogue = [MATERIAL_ASSET_BASE_URL, MODEL_ASSET_BASE_URL + '/'].join(' ');
@@ -73,9 +74,10 @@ export function hardenHttp(app: FastifyInstance, origin: string, production: boo
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
-    reply.header('Cross-Origin-Resource-Policy', 'same-origin');
-    if (production && origin.startsWith('https://')) reply.header('Strict-Transport-Security', 'max-age=31536000');
     const path = request.url.split('?')[0] ?? '';
+    // /mcp + OAuth discovery must be readable cross-origin (Cursor URL transport / browser MCP clients).
+    reply.header('Cross-Origin-Resource-Policy', isMcpCorsPath(path) ? 'cross-origin' : 'same-origin');
+    if (production && origin.startsWith('https://')) reply.header('Strict-Transport-Security', 'max-age=31536000');
     if (path.startsWith('/api/') || path === '/mcp' || path.startsWith('/oauth/') || reply.statusCode >= 400) reply.header('Cache-Control', 'no-store');
   });
 }

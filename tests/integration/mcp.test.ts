@@ -607,6 +607,43 @@ test('Stateless /mcp returns 405 Method Not Allowed immediately for GET SSE and 
   assert.equal(deleteRes.headers.allow, 'POST');
 });
 
+test('MCP CORS preflight and responses allow cross-origin Cursor URL transport', async () => {
+  const preflight = await app.inject({
+    method: 'OPTIONS',
+    url: '/mcp',
+    headers: {
+      origin: 'https://www.cursor.com',
+      'access-control-request-method': 'POST',
+      'access-control-request-headers': 'authorization,content-type,mcp-protocol-version,accept',
+    },
+  });
+  assert.equal(preflight.statusCode, 204, preflight.body);
+  assert.equal(preflight.headers['access-control-allow-origin'], '*');
+  assert.match(String(preflight.headers['access-control-allow-headers']), /authorization/i);
+  assert.match(String(preflight.headers['access-control-allow-methods']), /POST/);
+  assert.equal(preflight.headers['cross-origin-resource-policy'], 'cross-origin');
+
+  const unauth = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: {
+      origin: 'https://www.cursor.com',
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+  });
+  assert.equal(unauth.statusCode, 401);
+  assert.equal(unauth.headers['access-control-allow-origin'], '*');
+  assert.match(String(unauth.headers['access-control-expose-headers']), /WWW-Authenticate/i);
+  assert.equal(unauth.headers['cross-origin-resource-policy'], 'cross-origin');
+
+  const meta = await app.inject({ method: 'GET', url: '/.well-known/oauth-authorization-server' });
+  assert.equal(meta.statusCode, 200);
+  assert.equal(meta.headers['access-control-allow-origin'], '*');
+  assert.equal(meta.headers['cross-origin-resource-policy'], 'cross-origin');
+});
+
 test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async () => {
   // 1. Unauthenticated /mcp advertises RFC 9728 resource_metadata
   const unauth = await app.inject({
