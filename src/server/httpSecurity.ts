@@ -27,6 +27,16 @@ export function hardenHttp(app: FastifyInstance, origin: string, production: boo
     // /mcp and non-cookie OAuth 2.1 endpoints authenticate via Bearer tokens or PKCE/client credentials, never cookies.
     const path = request.url.split('?')[0];
     if (path === '/mcp' || path === '/oauth/register' || path === '/oauth/token' || path === '/oauth/revoke') return;
+    // OAuth consent POST is a same-document form submit. Cursor's embedded browser often omits Origin;
+    // reject only clear cross-site / wrong-origin posts (session + redirect_uri allowlist + PKCE still apply).
+    if (path === '/oauth/authorize') {
+      const site = request.headers['sec-fetch-site'];
+      if (site === 'cross-site') return reply.code(403).send({ message: 'Ungültiger Ursprung.' });
+      if (request.headers.origin && request.headers.origin !== origin) {
+        return reply.code(403).send({ message: 'Ungültiger Ursprung.' });
+      }
+      return;
+    }
     if (request.headers.origin !== origin || request.headers['sec-fetch-site'] === 'cross-site') {
       return reply.code(403).send({ message: 'Ungültiger Ursprung.' });
     }
