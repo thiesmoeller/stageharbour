@@ -783,7 +783,8 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
   const afterRevoke = await mcpRpc(refreshed.access_token, 'tools/list');
   assert.equal(afterRevoke.statusCode, 401);
 
-  // 10. Production CSRF check allows non-cookie OAuth endpoints without Origin, protects /oauth/authorize POST
+  // 10. Production CSRF: OAuth register works without Origin; authorize consent allows missing Origin
+  // (Cursor's embedded browser) but still rejects cross-site / wrong-origin posts.
   const prodApp = await createApp(fixture.db, { ...fixture.config, NODE_ENV: 'production' });
   try {
     const prodReg = await prodApp.inject({
@@ -799,7 +800,33 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
       headers: { cookie: adminHeaders.cookie, 'content-type': 'application/x-www-form-urlencoded' },
       payload: approveBody,
     });
-    assert.equal(prodAuthNoOrigin.statusCode, 403);
+    assert.equal(prodAuthNoOrigin.statusCode, 302, prodAuthNoOrigin.body);
+    assert.match(String(prodAuthNoOrigin.headers.location), /[?&]code=/);
+
+    const prodAuthCrossSite = await prodApp.inject({
+      method: 'POST',
+      url: '/oauth/authorize',
+      headers: {
+        cookie: adminHeaders.cookie,
+        origin: fixture.config.APP_ORIGIN,
+        'sec-fetch-site': 'cross-site',
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      payload: approveBody,
+    });
+    assert.equal(prodAuthCrossSite.statusCode, 403);
+
+    const prodAuthWrongOrigin = await prodApp.inject({
+      method: 'POST',
+      url: '/oauth/authorize',
+      headers: {
+        cookie: adminHeaders.cookie,
+        origin: 'https://evil.example',
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      payload: approveBody,
+    });
+    assert.equal(prodAuthWrongOrigin.statusCode, 403);
   } finally {
     await prodApp.close();
   }
