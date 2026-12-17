@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { layoutSchema, venueGeometrySchema, type Layout, type LayoutObject } from '../src/shared/layout.js';
 import { createLayoutPartIndex, resolveLayoutObjects } from '../src/shared/layoutObjects.js';
 import { STARTER_BRACE, STARTER_LIBRARY, STARTER_PART_IDS, STARTER_WALL } from '../src/shared/parts/starter/index.js';
+import { resolveJointPlacements } from '../src/shared/jointPlacement.js';
 import { objectSnapShapes, transformLayoutGesture } from '../src/shared/plannerTransforms.js';
 
 const ids = {
@@ -46,6 +47,33 @@ test('dragging a wall next to another wall snaps to its end and reports the mate
   assert.equal(moved.y, 2500);
   assert(result.guides.length > 0, 'a guide shows what the wall snapped to');
   assert.deepEqual(result.connection, { moving: 'links', targetObject: ids.wallA, target: 'rechts' });
+});
+
+test('a 300 mm wall snaps to a flat at the back-corner Innenwinkel, not the centreline', () => {
+  const deep = wall(ids.wallB, 2700, 3120, 90);
+  deep.values = { ...deep.values, D: 300 };
+  const layout = layoutOf(wall(ids.wallA, 2000, 2500), deep);
+  const result = transformLayoutGesture(layout, venue, [member(ids.wallB)], { x: 0, y: 0, rotation: 0 }, 'translate', false, resolve(layout));
+  const moved = objectOf(result.layout, ids.wallB);
+  assert.equal(moved.x, 2750);
+  assert.equal(moved.y, 3116.5);
+  assert.deepEqual(result.connection, { moving: 'links', targetObject: ids.wallA, target: 'rechts' });
+
+  const joined = {
+    ...result.layout,
+    joints: [{
+      id: '20000000-0000-4000-8000-000000000099',
+      a: { object: ids.wallB, connector: 'links' },
+      b: { object: ids.wallA, connector: 'rechts' },
+      hardware: 'kulissenscharnier-din56923' as const,
+      count: 2,
+    }],
+  };
+  const [placement] = resolveJointPlacements(joined.joints, resolve(joined));
+  const hinge = placement!.hinges[0]!;
+  // Shared back corner is (2600, 2516.5). The pin sits a few millimetres out in the angle.
+  assert.ok(Math.abs(hinge.position.x - 2597) < 4, `expected the pin in the corner, x=${hinge.position.x}`);
+  assert.ok(Math.abs(hinge.position.z - 2519.5) < 4, `expected the pin in the corner, z=${hinge.position.z}`);
 });
 
 test('wall edges line up with a neighbouring wall even when no connector is in reach', () => {
