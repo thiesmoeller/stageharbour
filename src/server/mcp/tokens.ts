@@ -4,9 +4,11 @@ import type { ApiTokenScope } from '../../shared/apiTokens.js';
 import type { Role } from '../../shared/contracts.js';
 import { can, type Capability } from '../../shared/permissions.js';
 import type { Database } from '../db/connection.js';
-import { apiToken, membership, user, workspace } from '../db/schema.js';
+import { apiToken, membership, oauthClient, oauthToken, user, workspace } from '../db/schema.js';
 
 export const API_TOKEN_PREFIX = 'sh_pat_';
+export const OAUTH_ACCESS_TOKEN_PREFIX = 'sh_oat_';
+export const OAUTH_REFRESH_TOKEN_PREFIX = 'sh_ort_';
 
 export type McpPrincipal = {
   tokenId: string;
@@ -60,6 +62,51 @@ export async function authenticateBearerToken(
   if (!raw) return null;
 
   const tokenHash = hashApiToken(raw);
+  if (raw.startsWith(OAUTH_ACCESS_TOKEN_PREFIX)) {
+    const [oauthRow] = await db.select({
+      tokenId: oauthToken.id,
+      clientName: oauthClient.clientName,
+      scope: oauthToken.scope,
+      accessExpiresAt: oauthToken.accessExpiresAt,
+      lastUsedAt: oauthToken.lastUsedAt,
+      userId: user.id,
+      userName: user.name,
+      userEmail: user.email,
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      role: membership.role,
+    })
+      .from(oauthToken)
+      .innerJoin(oauthClient, eq(oauthToken.clientId, oauthClient.clientId))
+      .innerJoin(user, eq(oauthToken.userId, user.id))
+      .innerJoin(workspace, eq(oauthToken.workspaceId, workspace.id))
+      .innerJoin(membership, and(
+        eq(membership.workspaceId, oauthToken.workspaceId),
+        eq(membership.userId, oauthToken.userId),
+      ))
+      .where(and(
+        eq(oauthToken.accessTokenHash, tokenHash),
+        isNull(oauthToken.revokedAt),
+      ));
+
+    if (!oauthRow) return null;
+    if (oauthRow.accessExpiresAt.getTime() <= now.getTime()) return null;
+
+    if (!oauthRow.lastUsedAt || now.getTime() - oauthRow.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
+      await db.update(oauthToken)
+        .set({ lastUsedAt: now })
+        .where(eq(oauthToken.id, oauthRow.tokenId));
+    }
+
+    return {
+      tokenId: oauthRow.tokenId,
+      tokenLabel: `OAuth: ${oauthRow.clientName}`,
+      scope: oauthRow.scope,
+      user: { id: oauthRow.userId, name: oauthRow.userName, email: oauthRow.userEmail },
+      workspace: { id: oauthRow.workspaceId, name: oauthRow.workspaceName, role: oauthRow.role },
+    };
+  }
+
   const [row] = await db.select({
     tokenId: apiToken.id,
     tokenLabel: apiToken.label,

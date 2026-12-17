@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
 import { createApp } from '../../src/server/app.js';
 import {
@@ -574,4 +574,235 @@ test('MCP part authoring workflow validates, creates, and revises a parametric p
   assert.equal(roCreate.isError, true);
   assert.match(roCreate.text, /read-only/i);
 });
+
+test('Stateless /mcp returns 405 Method Not Allowed immediately for GET SSE and DELETE', async () => {
+  const createRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: adminHeaders,
+    payload: { label: 'Method Check', scope: 'read' },
+  });
+  assert.equal(createRes.statusCode, 201);
+  const token: string = createRes.json().token;
+
+  const getRes = await app.inject({
+    method: 'GET',
+    url: '/mcp',
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept: 'text/event-stream',
+    },
+  });
+  assert.equal(getRes.statusCode, 405, getRes.body);
+  assert.equal(getRes.headers.allow, 'POST');
+
+  const deleteRes = await app.inject({
+    method: 'DELETE',
+    url: '/mcp',
+    headers: {
+      authorization: `Bearer ${token}`,
+    },
+  });
+  assert.equal(deleteRes.statusCode, 405, deleteRes.body);
+  assert.equal(deleteRes.headers.allow, 'POST');
+});
+
+test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async () => {
+  // 1. Unauthenticated /mcp advertises RFC 9728 resource_metadata
+  const unauth = await app.inject({
+    method: 'POST',
+    url: '/mcp',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+  });
+  assert.equal(unauth.statusCode, 401);
+  assert.match(String(unauth.headers['www-authenticate'] ?? ''), /resource_metadata=".*\/\.well-known\/oauth-protected-resource\/mcp"/);
+
+  // 2. Discovery metadata endpoints
+  const prm = await app.inject({ method: 'GET', url: '/.well-known/oauth-protected-resource/mcp' });
+  assert.equal(prm.statusCode, 200);
+  assert.equal(prm.json().resource, `${fixture.config.APP_ORIGIN}/mcp`);
+  assert.deepEqual(prm.json().authorization_servers, [fixture.config.APP_ORIGIN]);
+
+  const asm = await app.inject({ method: 'GET', url: '/.well-known/oauth-authorization-server' });
+  assert.equal(asm.statusCode, 200);
+  assert.equal(asm.json().authorization_endpoint, `${fixture.config.APP_ORIGIN}/oauth/authorize`);
+  assert.equal(asm.json().token_endpoint, `${fixture.config.APP_ORIGIN}/oauth/token`);
+  assert.equal(asm.json().registration_endpoint, `${fixture.config.APP_ORIGIN}/oauth/register`);
+
+  // 3. Dynamic Client Registration rejects forbidden redirect URIs and accepts Cursor/localhost URIs
+  const badReg = await app.inject({
+    method: 'POST',
+    url: '/oauth/register',
+    payload: { client_name: 'Bad', redirect_uris: ['javascript:alert(1)'] },
+  });
+  assert.equal(badReg.statusCode, 400);
+
+  const redirectUri = 'cursor://anysphere.cursor-mcp/oauth/callback';
+  const regRes = await app.inject({
+    method: 'POST',
+    url: '/oauth/register',
+    payload: {
+      client_name: 'Cursor Desktop',
+      redirect_uris: [redirectUri, 'http://127.0.0.1:43210/callback'],
+      token_endpoint_auth_method: 'none',
+    },
+  });
+  assert.equal(regRes.statusCode, 201, regRes.body);
+  const clientId: string = regRes.json().client_id;
+  assert.ok(clientId.startsWith('sh_cli_'));
+
+  // 4. PKCE S256 challenge & /oauth/authorize
+  const codeVerifier = randomBytes(32).toString('base64url');
+  const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url');
+  const authQuery = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+    state: 'xyz-state-123',
+    scope: 'mcp:write',
+  }).toString();
+
+  // Without session -> redirects to login with returnTo
+  const noSessionAuth = await app.inject({ method: 'GET', url: `/oauth/authorize?${authQuery}` });
+  assert.equal(noSessionAuth.statusCode, 302);
+  assert.ok(String(noSessionAuth.headers.location).startsWith('/?returnTo=%2Foauth%2Fauthorize%3F'));
+
+  // With session -> renders consent screen
+  const consentRes = await app.inject({
+    method: 'GET',
+    url: `/oauth/authorize?${authQuery}`,
+    headers: { cookie: adminHeaders.cookie },
+  });
+  assert.equal(consentRes.statusCode, 200);
+  assert.match(consentRes.body, /Authorize Cursor Desktop/);
+
+  // 5. Submit consent -> redirects back with authorization code
+  const approveBody = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+    state: 'xyz-state-123',
+    workspace_id: fixture.config.WORKSPACE_ID,
+    scope: 'write',
+    decision: 'allow',
+  }).toString();
+
+  const approveRes = await app.inject({
+    method: 'POST',
+    url: '/oauth/authorize',
+    headers: {
+      cookie: adminHeaders.cookie,
+      origin: adminHeaders.origin,
+      'content-type': 'application/x-www-form-urlencoded',
+    },
+    payload: approveBody,
+  });
+  assert.equal(approveRes.statusCode, 302, approveRes.body);
+  const callbackUrl = new URL(String(approveRes.headers.location));
+  assert.equal(callbackUrl.searchParams.get('state'), 'xyz-state-123');
+  const authCode = callbackUrl.searchParams.get('code');
+  assert.ok(authCode && authCode.startsWith('sh_code_'));
+
+  // 6. Exchange authorization code for OAuth access + refresh tokens
+  const tokenRes = await app.inject({
+    method: 'POST',
+    url: '/oauth/token',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code: authCode,
+      redirect_uri: redirectUri,
+      code_verifier: codeVerifier,
+    }).toString(),
+  });
+  assert.equal(tokenRes.statusCode, 200, tokenRes.body);
+  const tokens = tokenRes.json() as { access_token: string; refresh_token: string; token_type: string; scope: string };
+  assert.equal(tokens.token_type, 'Bearer');
+  assert.ok(tokens.access_token.startsWith('sh_oat_'));
+  assert.ok(tokens.refresh_token.startsWith('sh_ort_'));
+  assert.equal(tokens.scope, 'mcp:write mcp:read');
+
+  // Replaying the same authorization code fails
+  const replayRes = await app.inject({
+    method: 'POST',
+    url: '/oauth/token',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code: authCode,
+      redirect_uri: redirectUri,
+      code_verifier: codeVerifier,
+    }).toString(),
+  });
+  assert.equal(replayRes.statusCode, 400);
+
+  // 7. Use OAuth access token directly against /mcp
+  const overview = await callTool(tokens.access_token, 'get_workspace_overview');
+  assert.equal(overview.isError, false, overview.text);
+  assert.equal(overview.json().workspace.id, fixture.config.WORKSPACE_ID);
+
+  // 8. Refresh token rotates access + refresh tokens
+  const refreshRes = await app.inject({
+    method: 'POST',
+    url: '/oauth/token',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      refresh_token: tokens.refresh_token,
+    }).toString(),
+  });
+  assert.equal(refreshRes.statusCode, 200, refreshRes.body);
+  const refreshed = refreshRes.json() as { access_token: string; refresh_token: string };
+  assert.notEqual(refreshed.access_token, tokens.access_token);
+
+  // Old access token is now revoked
+  const oldCall = await mcpRpc(tokens.access_token, 'tools/list');
+  assert.equal(oldCall.statusCode, 401);
+
+  // New access token works
+  const newOverview = await callTool(refreshed.access_token, 'get_workspace_overview');
+  assert.equal(newOverview.isError, false, newOverview.text);
+
+  // 9. Revocation invalidates the refreshed access token
+  const revokeRes = await app.inject({
+    method: 'POST',
+    url: '/oauth/revoke',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({ token: refreshed.access_token }).toString(),
+  });
+  assert.equal(revokeRes.statusCode, 200);
+
+  const afterRevoke = await mcpRpc(refreshed.access_token, 'tools/list');
+  assert.equal(afterRevoke.statusCode, 401);
+
+  // 10. Production CSRF check allows non-cookie OAuth endpoints without Origin, protects /oauth/authorize POST
+  const prodApp = await createApp(fixture.db, { ...fixture.config, NODE_ENV: 'production' });
+  try {
+    const prodReg = await prodApp.inject({
+      method: 'POST',
+      url: '/oauth/register',
+      payload: { client_name: 'Prod Client', redirect_uris: [redirectUri] },
+    });
+    assert.equal(prodReg.statusCode, 201, prodReg.body);
+
+    const prodAuthNoOrigin = await prodApp.inject({
+      method: 'POST',
+      url: '/oauth/authorize',
+      headers: { cookie: adminHeaders.cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      payload: approveBody,
+    });
+    assert.equal(prodAuthNoOrigin.statusCode, 403);
+  } finally {
+    await prodApp.close();
+  }
+});
+
 

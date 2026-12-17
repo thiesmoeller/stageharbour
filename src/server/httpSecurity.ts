@@ -24,9 +24,9 @@ export function hardenHttp(app: FastifyInstance, origin: string, production: boo
   });
   app.addHook('onRequest', async (request, reply) => {
     if (!production || ['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return;
-    // /mcp authenticates strictly via Authorization: Bearer personal access tokens (never cookies).
+    // /mcp and non-cookie OAuth 2.1 endpoints authenticate via Bearer tokens or PKCE/client credentials, never cookies.
     const path = request.url.split('?')[0];
-    if (path === '/mcp') return;
+    if (path === '/mcp' || path === '/oauth/register' || path === '/oauth/token' || path === '/oauth/revoke') return;
     if (request.headers.origin !== origin || request.headers['sec-fetch-site'] === 'cross-site') {
       return reply.code(403).send({ message: 'Ungültiger Ursprung.' });
     }
@@ -40,6 +40,6 @@ export function hardenHttp(app: FastifyInstance, origin: string, production: boo
     reply.header('Cross-Origin-Resource-Policy', 'same-origin');
     if (production && origin.startsWith('https://')) reply.header('Strict-Transport-Security', 'max-age=31536000');
     const path = request.url.split('?')[0] ?? '';
-    if (path.startsWith('/api/') || path === '/mcp' || reply.statusCode >= 400) reply.header('Cache-Control', 'no-store');
+    if (path.startsWith('/api/') || path === '/mcp' || path.startsWith('/oauth/') || reply.statusCode >= 400) reply.header('Cache-Control', 'no-store');
   });
 }

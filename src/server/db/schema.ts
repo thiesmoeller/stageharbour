@@ -470,3 +470,52 @@ export const apiToken = pgTable('api_token', {
   check('api_token_scope_valid', sql`${t.scope} in ('read', 'write')`),
 ]);
 
+/** Dynamically registered OAuth 2.1 clients for MCP (RFC 7591). */
+export const oauthClient = pgTable('oauth_client', {
+  clientId: text('client_id').primaryKey(),
+  clientSecretHash: text('client_secret_hash'),
+  clientName: text('client_name').notNull(),
+  redirectUris: jsonb('redirect_uris').$type<string[]>().notNull(),
+  tokenEndpointAuthMethod: text('token_endpoint_auth_method').notNull().default('none'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Single-use short-lived OAuth 2.1 PKCE authorization codes (SHA-256 hash stored). */
+export const oauthAuthorizationCode = pgTable('oauth_authorization_code', {
+  codeHash: text('code_hash').primaryKey(),
+  clientId: text('client_id').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  redirectUri: text('redirect_uri').notNull(),
+  scope: text('scope').notNull().$type<'read' | 'write'>().default('write'),
+  codeChallenge: text('code_challenge').notNull(),
+  resource: text('resource'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index('oauth_auth_code_expires_idx').on(t.expiresAt),
+  check('oauth_auth_code_scope_valid', sql`${t.scope} in ('read', 'write')`),
+]);
+
+/** OAuth 2.1 access + refresh token pairs issued for MCP clients (only SHA-256 hashes stored). */
+export const oauthToken = pgTable('oauth_token', {
+  id: uuid('id').primaryKey(),
+  clientId: text('client_id').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  scope: text('scope').notNull().$type<'read' | 'write'>().default('write'),
+  accessTokenHash: text('access_token_hash').notNull(),
+  refreshTokenHash: text('refresh_token_hash').notNull(),
+  accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }).notNull(),
+  refreshExpiresAt: timestamp('refresh_expires_at', { withTimezone: true }).notNull(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('oauth_token_access_hash_idx').on(t.accessTokenHash),
+  uniqueIndex('oauth_token_refresh_hash_idx').on(t.refreshTokenHash),
+  index('oauth_token_workspace_user_idx').on(t.workspaceId, t.userId, t.revokedAt),
+  check('oauth_token_scope_valid', sql`${t.scope} in ('read', 'write')`),
+]);
+
