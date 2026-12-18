@@ -95,6 +95,33 @@ test('resolveJointPlacements handles 90-degree corner wall-to-wall joints', () =
   // Leaves should meet at ~90° along the two walls.
   const dot = h.leafADir.x * h.leafBDir.x + h.leafADir.y * h.leafBDir.y;
   assert.ok(Math.abs(dot) < 1e-6, `expected perpendicular leaves, dot=${dot}`);
+  // Pin sits in the Innenwinkel, just proud of both back faces (z = 2516.5 and x = 2583.5).
+  assert.ok(h.position.z > 2516.5 && h.position.z < 2523, `expected z just behind wall back, got ${h.position.z}`);
+  assert.ok(h.position.x < 2583.5 && h.position.x > 2577, `expected x just behind the return, got ${h.position.x}`);
+});
+
+test('resolveJointPlacements keeps a deep wall corner hinge in the back-face crease', () => {
+  const deep = wall(uid(1), 2000, 2500, 0);
+  deep.values = { D: 300 };
+  const thin = wall(uid(2), 2600, 3100, 90);
+  const joints: Joint[] = [{
+    id: uid(13),
+    a: { object: deep.id, connector: 'rechts' },
+    b: { object: thin.id, connector: 'links' },
+    hardware: DEFAULT_JOINT_HARDWARE,
+    variant: DEFAULT_JOINT_HINGE_VARIANT,
+    count: 2,
+  }];
+  const objects = resolveLayoutObjects({ schemaVersion: 2, objects: [deep, thin], joints }, index);
+  const [p] = resolveJointPlacements(joints, objects);
+  assert.ok(p);
+  const h = p.hinges[0]!;
+  // Deep back is z = 2650, thin back is x = 2583.5. The pin clears each by a few millimetres,
+  // instead of being pushed 150 mm along the bisector.
+  assert.ok(Math.abs(h.position.z - 2652.925) < 0.2, `expected z at the deep back, got ${h.position.z}`);
+  assert.ok(Math.abs(h.position.x - 2580.575) < 0.2, `expected x at the thin back, got ${h.position.x}`);
+  const dot = h.leafADir.x * h.leafBDir.x + h.leafADir.y * h.leafBDir.y;
+  assert.ok(Math.abs(dot) < 1e-6, `expected perpendicular leaves, dot=${dot}`);
 });
 
 test('resolveJointPlacements places 90-degree L-hinges on wall-to-Stützdreieck joints, including offset braces', () => {
