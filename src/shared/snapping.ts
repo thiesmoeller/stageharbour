@@ -1,6 +1,7 @@
 import { groupOf, groupPivot, membersPivot, transformGroup, transformMembers, type Group, type GroupPose } from './groups.js';
 import { polygonsInteriorOverlap } from './overlap.js';
 import { type StageCentreline } from './centreline.js';
+import { halfDepthOf, hingeEdgeMatePoint, planBack } from './hingeCorner.js';
 import { connectorsMate, isHingeConnectable } from './parts/definition.js';
 import type { ResolvedLayoutObject } from './layoutObjects.js';
 
@@ -566,6 +567,10 @@ function poseOverlapsOthers(moving: SnapWall[], others: SnapWall[], dx: number, 
   return false;
 }
 
+function hingeMate(item: ResolvedLayoutObject, connector: { x: number; z: number }) {
+  return hingeEdgeMatePoint(connector, planBack(item.transform.rotation), halfDepthOf(item.resolved));
+}
+
 function connectorOutwardXZ(object: { x: number; y: number }, pos: { x: number; z: number }): { x: number; z: number } | undefined {
   const vx = pos.x - object.x;
   const vz = pos.z - object.y;
@@ -588,6 +593,8 @@ export function snapObjectConnectors(
     dx: number; dy: number; distance: number;
     moving: ResolvedLayoutObject['connectors'][number];
     target: ResolvedLayoutObject['connectors'][number];
+    guideA: { x: number; y: number };
+    guideB: { x: number; y: number };
   } | undefined;
   const movingHingeConnectable = isHingeConnectable(moving.definition);
   for (const connector of moving.connectors) {
@@ -612,11 +619,16 @@ export function snapObjectConnectors(
         // Prevent same-side overlapping snaps (e.g. Wall A left edge snapping onto Wall B left edge on top of each other).
         const outTarget = connectorOutwardXZ(other.object, target.position);
         if (outMoving && outTarget && (outMoving.x * outTarget.x + outMoving.z * outTarget.z) > 0.7) continue;
-        const dx = target.position.x - connector.position.x;
-        const dy = target.position.z - connector.position.z;
+        // Hinge edges meet at the back corner of the stile, not on the centreline.
+        // A 300 mm wall and a 33 mm flat then snap in the Innenwinkel; equal flats are unchanged.
+        const mateHinges = connector.kind === 'hinge-edge' && target.kind === 'hinge-edge';
+        const movingPoint = mateHinges ? hingeMate(moving, connector.position) : { x: connector.position.x, y: connector.position.z };
+        const targetPoint = mateHinges ? hingeMate(other, target.position) : { x: target.position.x, y: target.position.z };
+        const dx = targetPoint.x - movingPoint.x;
+        const dy = targetPoint.y - movingPoint.y;
         const distance = Math.hypot(dx, dy);
         if (distance > maxDistance || best && best.distance <= distance) continue;
-        best = { dx, dy, distance, moving: connector, target };
+        best = { dx, dy, distance, moving: connector, target, guideA: movingPoint, guideB: targetPoint };
       }
     }
   }
@@ -626,8 +638,8 @@ export function snapObjectConnectors(
     y: clean(moving.object.y + best.dy),
     guides: [{
       kind: 'connector' as const,
-      a: { x: best.moving.position.x, y: best.moving.position.z },
-      b: { x: best.target.position.x, y: best.target.position.z },
+      a: best.guideA,
+      b: best.guideB,
     }],
     connection: {
       moving: best.moving.id,

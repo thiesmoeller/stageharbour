@@ -1,8 +1,9 @@
+import { halfDepthOf, hingeKnuckleXZ, planBack } from './hingeCorner.js';
 import {
   DEFAULT_HINGES_PER_JOINT, DEFAULT_JOINT_HINGE_VARIANT, type Joint,
 } from './layout.js';
 import type { ResolvedLayoutObject } from './layoutObjects.js';
-import { rotate, type Vec2, type Vec3 } from './parts/math.js';
+import { type Vec2, type Vec3 } from './parts/math.js';
 
 export type HingeDimensions = {
   /** Hinge length A along the vertical pin axis (mm). */
@@ -81,11 +82,8 @@ function norm2(x: number, y: number, fallback: Vec2): Vec2 {
   return len > 1e-6 ? { x: x / len, y: y / len } : fallback;
 }
 
-function halfDepthOf(item: ResolvedLayoutObject): number {
-  const derivedD = item.resolved.derived.D ?? item.resolved.values.D;
-  if (typeof derivedD === 'number' && derivedD > 0) return derivedD / 2;
-  const localSpanZ = item.resolved.bounds.max.z - item.resolved.bounds.min.z;
-  return localSpanZ > 0 ? localSpanZ / 2 : 16.5;
+function depthOf(item: ResolvedLayoutObject) {
+  return halfDepthOf(item.resolved);
 }
 
 function braceHalfWidthOf(item: ResolvedLayoutObject): number {
@@ -189,16 +187,21 @@ export function resolveJointPlacements(
       ? { x: (connA.position.x + connB.position.x) / 2, y: (connA.position.z + connB.position.z) / 2 }
       : { x: (itemA.object.x + itemB.object.x) / 2, y: (itemA.object.y + itemB.object.y) / 2 };
 
-    // Mount on the back (frame) side of the walls so hinges are hidden from the audience and visible behind.
-    const backA = rotate(itemA.transform.rotation, { x: 0, y: 0, z: 1 });
-    const backB = rotate(itemB.transform.rotation, { x: 0, y: 0, z: 1 });
-    const back = norm2(backA.x + backB.x, backA.z + backB.z, norm2(backA.x, backA.z, { x: 0, y: 1 }));
-    const halfDepth = Math.max(halfDepthOf(itemA), halfDepthOf(itemB));
-    const knuckleOffset = halfDepth + knuckleR * 0.65;
-    const knuckleXZ: Vec2 = {
-      x: seamXZ.x + back.x * knuckleOffset,
-      y: seamXZ.y + back.y * knuckleOffset,
-    };
+    // On the frame side, in the Innenwinkel when the flats meet at a corner.
+    // Each back plane is measured from its own stile, so the pin stays in the crease
+    // even when a 300 mm wall meets a 33 mm flat and the centrelines do not coincide.
+    const connPoint = (conn: typeof connA, item: ResolvedLayoutObject): Vec2 => conn
+      ? { x: conn.position.x, y: conn.position.z }
+      : { x: item.object.x, y: item.object.y };
+    const knuckleXZ = hingeKnuckleXZ(
+      connPoint(connA, itemA),
+      connPoint(connB, itemB),
+      planBack(itemA.transform.rotation),
+      planBack(itemB.transform.rotation),
+      depthOf(itemA),
+      depthOf(itemB),
+      knuckleR * 0.65,
+    );
 
     const leafADir = norm2(itemA.object.x - seamXZ.x, itemA.object.y - seamXZ.y, { x: -1, y: 0 });
     const leafBDir = norm2(itemB.object.x - seamXZ.x, itemB.object.y - seamXZ.y, { x: 1, y: 0 });
