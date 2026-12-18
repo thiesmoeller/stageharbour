@@ -62,8 +62,9 @@ quarter-turn grain, model transforms, floor materials, light-pool direction and 
 did not attempt pixel matching of Pascal's node shaders or post-processing. It also did not mirror
 or re-license remote assets.
 
-Material textures and previews still load at runtime from `https://editor.pascal.app`. Catalogue
-models and previews still load from
+Material textures and previews still load at runtime from `https://editor.pascal.app`. Curated
+Poly Haven CC0 finishes (`library:polyhaven-<id>`) load 1K JPEGs from `https://dl.polyhaven.org`
+and thumbnails from `https://cdn.polyhaven.com`. Catalogue models and previews still load from
 `https://byrpxoiotywskoojsrzd.supabase.co/storage/v1/object/public/items`. Their licence review and
 any self-hosting are deferred; the hosts are centralized in `src/shared/assetHosts.ts`.
 

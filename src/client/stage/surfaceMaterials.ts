@@ -13,7 +13,7 @@ import {
 import { ralHex, WALL_PAINT_METALNESS, WALL_PAINT_ROUGHNESS } from '../../shared/ral.js';
 import type { SurfaceFinish } from '../../shared/surfaces.js';
 import { surfaceTextureUrl, type SurfaceDefinition, type SurfaceRecord } from '../../shared/surfaceRegistry.js';
-import { libraryMaterial, libraryTextureUrl, type LibraryMaterial } from './materialLibrary.js';
+import { libraryMaterial, libraryTextureUrl, libraryTileSizeMm, type LibraryMaterial } from './materialLibrary.js';
 import type { TextureCache } from './textureCache.js';
 
 /** `rendered` is physically based; `solid` is plain diffuse shading without texture detail maps. */
@@ -42,24 +42,36 @@ function radians(rotationDeg: number | undefined) {
 }
 
 /**
- * Tiling of a library finish. With a pattern size (`scaleMm`) one tile covers that many
- * millimetres; a quarter turn swaps the texture axes, so the face dimensions swap with it and a
- * tile keeps its size. Without a pattern size the finish repeats as often as the library says
- * across the whole face.
+ * Tiling of a library finish on millimetre geometry. Face sizes are millimetres.
+ *
+ * Native tile size is `tileWidthMm` × `tileHeightMm` when the source documents it, otherwise
+ * `repeat` tiles per metre (`tileMm = 1000 / repeat`). A pattern size (`scaleMm`) sets the tile
+ * width and keeps the native aspect. A quarter turn swaps the texture axes, so the face
+ * dimensions swap with it and a tile keeps its size.
+ *
+ * Example: a 2000 mm face with a 1000 mm tile repeats twice (`2000 / 1000`).
  */
 export function librarySurfaceTiling(
-  material: Pick<LibraryMaterial, 'repeat'>,
+  material: Pick<LibraryMaterial, 'repeat' | 'tileWidthMm' | 'tileHeightMm'>,
   finish: { scaleMm?: number; rotationDeg?: number },
   face: SurfaceFace,
 ): SurfaceTiling {
   const rotation = radians(finish.rotationDeg);
-  if (finish.scaleMm == null) return { repeatX: material.repeat[0], repeatY: material.repeat[1], rotation };
+  const native = libraryTileSizeMm(material);
+  // A user pattern size is a square tile unless the source documents a non-square millimetre size.
+  const documentedTile = material.tileWidthMm != null && material.tileHeightMm != null;
+  const tileWidthMm = finish.scaleMm ?? native.widthMm;
+  const tileHeightMm = finish.scaleMm == null
+    ? native.heightMm
+    : documentedTile
+      ? native.heightMm * (finish.scaleMm / native.widthMm)
+      : finish.scaleMm;
   const quarterTurn = isQuarterTurn(finish.rotationDeg);
   const textureWidthMm = quarterTurn ? face.faceHeightMm : face.faceWidthMm;
   const textureHeightMm = quarterTurn ? face.faceWidthMm : face.faceHeightMm;
   return {
-    repeatX: Math.max(MIN_REPEAT, textureWidthMm / finish.scaleMm),
-    repeatY: Math.max(MIN_REPEAT, textureHeightMm / finish.scaleMm),
+    repeatX: Math.max(MIN_REPEAT, textureWidthMm / tileWidthMm),
+    repeatY: Math.max(MIN_REPEAT, textureHeightMm / tileHeightMm),
     rotation,
   };
 }
@@ -80,11 +92,15 @@ export function registrySurfaceTiling(
   };
 }
 
-/** Tiling for floors: the library's repeat counts are per metre. */
-export function libraryFloorTiling(material: Pick<LibraryMaterial, 'repeat'>, face: SurfaceFace): SurfaceTiling {
+/** Tiling for floors: millimetre face size over the finish's millimetre tile (repeat is per metre). */
+export function libraryFloorTiling(
+  material: Pick<LibraryMaterial, 'repeat' | 'tileWidthMm' | 'tileHeightMm'>,
+  face: SurfaceFace,
+): SurfaceTiling {
+  const tile = libraryTileSizeMm(material);
   return {
-    repeatX: Math.max(MIN_REPEAT, material.repeat[0] * face.faceWidthMm / 1000),
-    repeatY: Math.max(MIN_REPEAT, material.repeat[1] * face.faceHeightMm / 1000),
+    repeatX: Math.max(MIN_REPEAT, face.faceWidthMm / tile.widthMm),
+    repeatY: Math.max(MIN_REPEAT, face.faceHeightMm / tile.heightMm),
     rotation: 0,
   };
 }

@@ -12,7 +12,8 @@ export const DEFAULT_SURFACE_SPLIT_MM = 1200;
 
 /**
  * How much of the face one texture tile covers along the face width (mm).
- * Catalog presets keep their own repeat when scale is omitted.
+ * When scale is omitted, tiling uses the finish's millimetre tile (`tileWidthMm`, or
+ * library `repeat` as tiles per metre on millimetre geometry).
  */
 export const DEFAULT_LIBRARY_SCALE_MM = 1000;
 
@@ -24,7 +25,7 @@ export const paintSurfaceFinishSchema = z.strictObject({
 export const librarySurfaceFinishSchema = z.strictObject({
   kind: z.literal('library'),
   ref: libraryRef,
-  /** Millimetres of pattern along the face width; omit to use catalog repeat. */
+  /** Millimetres of pattern along the face width; omit to use the finish's native millimetre tile. */
   scaleMm: z.number().finite().min(50).max(20000).optional(),
   /** Grain / pattern direction on the face. */
   rotationDeg: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),

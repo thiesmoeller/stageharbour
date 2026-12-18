@@ -15,6 +15,13 @@ StageHarbour; the app loads them at runtime from the hosts named in `src/shared/
 (`editor.pascal.app` and Pascal's public Supabase storage bucket). The licence below covers the
 packages the metadata was taken from. It does not state terms for the hosted files.
 
+## Poly Haven PBR textures
+
+`src/shared/publicPbrCatalog.ts` lists a curated set of Poly Haven materials (`library:polyhaven-<id>`).
+The JPEG maps and thumbnails are not vendored; the app loads them at runtime from
+`https://dl.polyhaven.org` and `https://cdn.polyhaven.com`. Poly Haven publishes these assets as
+CC0. See https://polyhaven.com/license.
+
 ```
 MIT License
 

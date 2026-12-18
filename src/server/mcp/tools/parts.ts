@@ -68,7 +68,7 @@ export function registerPartTools(server: McpServer, ctx: McpToolContext) {
   });
 
   server.registerTool('list_surface_finishes', {
-    description: 'Discover available surface finishes for materials and part faces: built-in library finishes (`library:<id>`), RAL paint swatches, and custom workspace/production registry surfaces.',
+    description: 'Discover available surface finishes for materials and part faces: built-in library finishes (`library:<id>`, including Pascal and Poly Haven), RAL paint swatches, and custom workspace/production registry surfaces.',
     inputSchema: {
       category: z.string().optional().describe('Optional library category filter (e.g. "concrete", "laminate", "wood", "metal", "colors")'),
       query: z.string().optional().describe('Optional case-insensitive substring filter across id, label, category, description, and surfaces'),
@@ -99,6 +99,9 @@ export function registerPartTools(server: McpServer, ctx: McpToolContext) {
           roughness: item.roughness,
           metalness: item.metalness,
           textured: Boolean(item.maps.albedo),
+          source: item.source ?? 'pascal',
+          tileWidthMm: item.tileWidthMm ?? Math.round(1000 / item.repeat[0]),
+          tileHeightMm: item.tileHeightMm ?? Math.round(1000 / item.repeat[1]),
         }));
 
       const paint = RAL_PAINT_SWATCHES

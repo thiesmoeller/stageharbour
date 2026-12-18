@@ -2522,7 +2522,8 @@ function ModelScene(props: ModelCanvasProps & {
     <ReferenceGrid />
     {surrounding && <group scale={MM}>
       {surrounding.resolved.solids.filter(solid => !surrounding.hide(solid)).map(solid =>
-        <SolidMesh workspaceId={props.workspaceId} assets={props.assets} key={`ctx:${solid.id}`} solid={solid} color={colors.get(solid.material) ?? FALLBACK_COLOR} dimmed />)}
+        <SolidMesh workspaceId={props.workspaceId} assets={props.assets} key={`ctx:${solid.id}`} solid={solid}
+          materials={materials} color={colors.get(solid.material) ?? FALLBACK_COLOR} dimmed />)}
     </group>}
     <group scale={MM}>
       <group ref={model} matrixAutoUpdate={false} matrix={frameMatrix}>
@@ -2531,7 +2532,8 @@ function ModelScene(props: ModelCanvasProps & {
           hoveredBody={hover.solid} hoveredFace={hover.geometryFace}
           selected={selection?.kind === 'body' ? selection.key : undefined}
           register={(id, object) => { if (object) meshes.current.set(id, object); else meshes.current.delete(id); }} />}
-        {!usesEditableGeometry(definition) && resolved?.solids.map(solid => <SolidMesh workspaceId={props.workspaceId} assets={props.assets} key={solid.id} solid={solid} color={colors.get(solid.material) ?? FALLBACK_COLOR}
+        {!usesEditableGeometry(definition) && resolved?.solids.map(solid => <SolidMesh workspaceId={props.workspaceId} assets={props.assets} key={solid.id} solid={solid}
+          materials={materials} color={colors.get(solid.material) ?? FALLBACK_COLOR}
           selected={selectedIds.has(solid.id)} hovered={hover.solid === solid.id}
           register={object => { if (object) meshes.current.set(solid.id, object); else meshes.current.delete(solid.id); }} />)}
         {hover.face && !usesEditableGeometry(definition) && <FaceOutline solid={hover.face.solid} side={hover.face.side} edge={hover.face.edge} locked={!!hover.locked} />}
@@ -2729,8 +2731,18 @@ function releaseGeometry(key: string) {
   }
 }
 
-function SolidMesh({ workspaceId, assets, solid, color, selected, hovered, dimmed, register }: {
-  workspaceId: string; assets: readonly Asset[]; solid: ResolvedSolid; color: string; selected?: boolean; hovered?: boolean; dimmed?: boolean; register?: (object: Object3D | null) => void;
+/** Representative planar size of a solid, for finish tiling on a single-material mesh. */
+function solidFinishSizeMm(solid: ResolvedSolid): { faceWidthMm: number; faceHeightMm: number } {
+  if (solid.kind === 'sheet') {
+    return { faceWidthMm: Math.max(1, solid.blank.width), faceHeightMm: Math.max(1, solid.blank.height) };
+  }
+  const dims = [solid.size.x, solid.size.y, solid.size.z].sort((a, b) => b - a);
+  return { faceWidthMm: Math.max(1, dims[0]!), faceHeightMm: Math.max(1, dims[1]!) };
+}
+
+function SolidMesh({ workspaceId, assets, solid, materials, color, selected, hovered, dimmed, register }: {
+  workspaceId: string; assets: readonly Asset[]; solid: ResolvedSolid; materials: readonly PartMaterial[];
+  color: string; selected?: boolean; hovered?: boolean; dimmed?: boolean; register?: (object: Object3D | null) => void;
 }) {
   const [shared, setShared] = useState<{ key: string; geometry: BufferGeometry; edges: EdgesGeometry }>();
   const shapeKey = useMemo(() => {
@@ -2743,17 +2755,45 @@ function SolidMesh({ workspaceId, assets, solid, color, selected, hovered, dimme
     return () => releaseGeometry(key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shapeKey]);
-  const material = useMemo(() => new MeshStandardMaterial({
-    color, roughness: 0.8, metalness: 0,
-    transparent: !!dimmed || !!solid.displayOnly, opacity: dimmed ? 0.18 : solid.displayOnly ? 0.7 : 1, depthWrite: !dimmed,
-    emissive: selected ? HIGHLIGHT : hovered ? '#6f8f8a' : '#000000', emissiveIntensity: selected ? 0.38 : hovered ? 0.18 : 0,
-    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-  }), [color, dimmed, selected, hovered, solid.displayOnly]);
-  useEffect(() => () => material.dispose(), [material]);
+  const stock = materials.find(item => item.key === solid.material);
+  const finishKey = JSON.stringify(stock?.finish ?? null);
+  const surface = useMemo(() => {
+    const size = solidFinishSizeMm(solid);
+    const finished = stock?.finish
+      ? stageMaterials.createSurfaceMaterial(stock.finish, {
+        faceWidthMm: size.faceWidthMm,
+        faceHeightMm: size.faceHeightMm,
+      })
+      : null;
+    const material: Material = finished ?? new MeshStandardMaterial({
+      color, roughness: 0.8, metalness: 0,
+    });
+    if (dimmed || solid.displayOnly) {
+      material.transparent = true;
+      material.opacity = dimmed ? 0.18 : 0.7;
+    }
+    material.depthWrite = !dimmed;
+    material.polygonOffset = true;
+    material.polygonOffsetFactor = 1;
+    material.polygonOffsetUnits = 1;
+    if ('emissive' in material) {
+      const lit = material as MeshStandardMaterial;
+      lit.emissive.set(selected ? HIGHLIGHT : hovered ? '#6f8f8a' : '#000000');
+      lit.emissiveIntensity = selected ? 0.38 : hovered ? 0.18 : 0;
+    }
+    material.needsUpdate = true;
+    return { material, fromFinish: finished !== null };
+    // finishKey stands in for stock.finish; size comes from the solid shape.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [color, dimmed, selected, hovered, solid.displayOnly, solid.kind, solid.material, finishKey, materials, shapeKey]);
+  useEffect(() => () => {
+    if (surface.fromFinish) stageMaterials.disposeSurfaceMaterial(surface.material);
+    else surface.material.dispose();
+  }, [surface]);
   if (!shared) return null;
   return <group ref={register} userData={{ solidId: solid.id }}>
     {solid.kind === 'box' && solid.assetId && <WorkspaceMesh workspaceId={workspaceId} asset={assets.find(asset => asset.id === solid.assetId)} solid={solid} />}
-    <mesh geometry={shared.geometry} material={material} visible={!(solid.kind === 'box' && solid.assetId)} userData={{ solidId: solid.id }} castShadow={!dimmed} receiveShadow
+    <mesh geometry={shared.geometry} material={surface.material} visible={!(solid.kind === 'box' && solid.assetId)} userData={{ solidId: solid.id }} castShadow={!dimmed} receiveShadow
       raycast={dimmed ? () => null : undefined} dispose={null} />
     <lineSegments geometry={shared.edges} raycast={() => null} dispose={null}>
       <lineBasicMaterial color={selected ? '#9a5b12' : '#33434e'} transparent opacity={dimmed ? 0.15 : 0.55} />

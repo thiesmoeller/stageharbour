@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { MATERIAL_ASSET_BASE_URL, MODEL_ASSET_BASE_URL, materialAssetUrl, modelAssetUrl } from '../src/shared/assetHosts.js';
+import { MATERIAL_ASSET_BASE_URL, MODEL_ASSET_BASE_URL, libraryAssetUrl, materialAssetUrl, modelAssetUrl } from '../src/shared/assetHosts.js';
 import {
-  LIBRARY_REF_PREFIX, MATERIAL_LIBRARY, VENDORED_MATERIAL_LIBRARY, libraryIdFromRef, libraryMaterial, libraryMaterialById, libraryTextureUrl, libraryThumbnailUrl,
+  LIBRARY_REF_PREFIX, MATERIAL_LIBRARY, POLYHAVEN_MATERIAL_LIBRARY, VENDORED_MATERIAL_LIBRARY, libraryIdFromRef, libraryMaterial, libraryMaterialById, libraryTextureUrl, libraryThumbnailUrl,
   toLibraryRef,
 } from '../src/client/stage/materialLibrary.js';
 import { MODEL_CATALOG, catalogModelById, catalogModelUrl, catalogThumbnailUrl, searchCatalogModels } from '../src/client/stage/modelCatalog.js';
@@ -27,6 +27,8 @@ test('the material library keeps every id that was published when it was vendore
   const allIds = MATERIAL_LIBRARY.map(item => item.id);
   assert.equal(new Set(allIds).size, allIds.length, 'all material ids are unique');
   assert.ok(libraryMaterial('library:laminate-white-gloss'), 'StageHarbour white gloss laminate preset is available');
+  assert.ok(libraryMaterial('library:polyhaven-wood-floor'), 'Poly Haven wood floor is available as a library finish');
+  assert.equal(POLYHAVEN_MATERIAL_LIBRARY.length > 0, true);
 });
 
 test('the model catalogue keeps every id that was published when it was vendored', () => {
@@ -67,7 +69,7 @@ test('the library finish the surface tests and seeds use is still there', () => 
   assert.ok(finish?.maps.albedo);
 });
 
-test('material textures and thumbnails are addressed below the one material asset host', () => {
+test('material textures and thumbnails resolve on the Pascal host or an allowlisted public PBR host', () => {
   let textures = 0, thumbnails = 0;
   for (const item of MATERIAL_LIBRARY) {
     for (const slot of ['albedo', 'normal', 'roughness', 'metalness', 'ao'] as const) {
@@ -76,17 +78,24 @@ test('material textures and thumbnails are addressed below the one material asse
       assert.equal(url === undefined, path === undefined);
       if (!path || !url) continue;
       textures++;
-      assert.doesNotMatch(path, /^(https?:)?\/\//, `${item.id}: ${slot} is stored relative to the host`);
-      assert.equal(url, `${MATERIAL_ASSET_BASE_URL}/${path}`);
+      if (item.source === 'polyhaven') {
+        assert.match(path, /^https:\/\/dl\.polyhaven\.org\//, `${item.id}: ${slot}`);
+        assert.equal(url, path);
+      } else {
+        assert.doesNotMatch(path, /^(https?:)?\/\//, `${item.id}: ${slot} is stored relative to the host`);
+        assert.equal(url, `${MATERIAL_ASSET_BASE_URL}/${path}`);
+      }
     }
     const thumbnail = libraryThumbnailUrl(item);
     if (thumbnail) {
       thumbnails++;
-      assert.equal(thumbnail, `${MATERIAL_ASSET_BASE_URL}/${item.thumbnail}`);
+      if (item.source === 'polyhaven') assert.match(thumbnail, /^https:\/\/cdn\.polyhaven\.com\//);
+      else assert.equal(thumbnail, `${MATERIAL_ASSET_BASE_URL}/${item.thumbnail}`);
     }
   }
   assert.ok(textures > 200 && thumbnails > 50);
   assert.equal(materialAssetUrl('/material/x.webp'), `${MATERIAL_ASSET_BASE_URL}/material/x.webp`);
+  assert.equal(libraryAssetUrl('https://evil.example/x.jpg'), undefined);
 });
 
 test('catalogue models are complete and addressed below the one model asset host', () => {
@@ -139,6 +148,6 @@ test('the vendored ids equal the installed Pascal packages while those are prese
   const scope = '@pascal-app';
   const core = await import(`${scope}/core`) as { MATERIAL_CATALOG: { id: string }[] };
   const editor = await import(`${scope}/editor/catalog`) as { CATALOG_ITEMS: { id: string }[] };
-  assert.deepEqual(MATERIAL_LIBRARY.map(item => item.id), core.MATERIAL_CATALOG.map(item => item.id));
+  assert.deepEqual(VENDORED_MATERIAL_LIBRARY.map(item => item.id), core.MATERIAL_CATALOG.map(item => item.id));
   assert.deepEqual(MODEL_CATALOG.map(item => item.id), editor.CATALOG_ITEMS.map(item => item.id));
 });

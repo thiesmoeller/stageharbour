@@ -65,6 +65,7 @@ export function PaintPalette({
     return 'paint';
   });
   const [libraryQuery, setLibraryQuery] = useState('');
+  const [librarySource, setLibrarySource] = useState<'all' | 'pascal' | 'polyhaven'>('all');
   const [uploading, setUploading] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -77,10 +78,12 @@ export function PaintPalette({
     : undefined;
   const thumbUrl = useSurfaceTextureSrc(registry.workspaceId, selectedRegistry?.definition.maps.baseColor);
 
-  const filteredLibrary = libraryQuery.trim()
-    ? libraryItems.filter(item =>
-      `${item.label} ${item.category}`.toLowerCase().includes(libraryQuery.trim().toLowerCase()))
-    : libraryItems;
+  const filteredLibrary = libraryItems.filter(item => {
+    const source = item.source ?? 'pascal';
+    if (librarySource !== 'all' && source !== librarySource) return false;
+    const query = libraryQuery.trim().toLowerCase();
+    return !query || `${item.label} ${item.category} ${item.id}`.toLowerCase().includes(query);
+  });
 
   async function uploadWallpaper(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -216,6 +219,15 @@ export function PaintPalette({
         onChange={event => setLibraryQuery(event.target.value)}
         placeholder={t('Filter materials…', 'Material filtern …')}
         aria-label={t('Filter materials', 'Material filtern')} />
+      <label>
+        {t('Source', 'Quelle')}
+        <select value={librarySource} onChange={event => setLibrarySource(event.target.value as typeof librarySource)}
+          aria-label={t('Material source', 'Materialquelle')}>
+          <option value="all">{t('All libraries', 'Alle Bibliotheken')}</option>
+          <option value="pascal">{t('Pascal library', 'Pascal-Bibliothek')}</option>
+          <option value="polyhaven">{t('Poly Haven (CC0)', 'Poly Haven (CC0)')}</option>
+        </select>
+      </label>
       <div className="paint-library-list">
         {filteredLibrary.map(item => {
           const ref = toLibraryRef(item.id);
@@ -226,7 +238,7 @@ export function PaintPalette({
             onClick={() => onBrushChange({
               kind: 'library',
               ref,
-              scaleMm: brush?.kind === 'library' ? brush.scaleMm : DEFAULT_LIBRARY_SCALE_MM,
+              scaleMm: item.tileWidthMm ?? (brush?.kind === 'library' ? brush.scaleMm : DEFAULT_LIBRARY_SCALE_MM),
               rotationDeg: brush && 'rotationDeg' in brush ? brush.rotationDeg : 0,
             })}>
             <span className="paint-library-dot" style={{ background: item.previewColor }} />
