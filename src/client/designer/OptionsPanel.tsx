@@ -4,7 +4,9 @@ import {
   type PartDefinition, type PartParameter,
 } from '../../shared/parts/definition.js';
 import { useLocale } from '../i18n.js';
-import { starterPartNames } from '../../shared/parts/starter/names.js';
+import {
+  STANDARD_PART_CATEGORIES, canonicalPartCategory, displayPartCategory, starterPartNames,
+} from '../../shared/parts/starter/names.js';
 import { formatNumber } from '../../shared/parts/issues.js';
 import { openingOwnedParameterKeys } from '../../shared/parts/openingParams.js';
 import { IssueLines, NumberInput, type FieldIssue } from './FormulaField.js';
@@ -85,7 +87,7 @@ function OptionControl({ parameter, value, onChange, disabled }: {
  * Optionen: the parameters exactly as someone placing the part sees them, the variant strip on
  * top. The author picks how each option is offered and whether the variant sets it.
  */
-export function OptionsPanel({ definition, onChange, issues, disabled, previewVariant, onPreviewVariant, favourite, onFavourite }: {
+export function OptionsPanel({ definition, onChange, issues, disabled, previewVariant, onPreviewVariant, favourite, onFavourite, categories = [] }: {
   definition: PartDefinition;
   onChange: (definition: PartDefinition) => void;
   issues: readonly Issue[];
@@ -94,9 +96,19 @@ export function OptionsPanel({ definition, onChange, issues, disabled, previewVa
   onPreviewVariant: (key: string) => void;
   favourite: boolean | undefined;
   onFavourite: ((favourite: boolean) => void) | undefined;
+  categories?: readonly string[];
 }) {
   const { language, t } = useLocale();
   const { name, category } = starterPartNames(definition, language);
+  const canonical = canonicalPartCategory(definition.category);
+  const knownKeys = [...new Set([
+    ...STANDARD_PART_CATEGORIES.map(entry => entry.key),
+    ...categories.map(canonicalPartCategory).filter(Boolean),
+  ])];
+  const isKnown = knownKeys.includes(canonical);
+  const [customCategory, setCustomCategory] = useState(false);
+  const showCustom = customCategory || !isKnown;
+  const selectValue = showCustom ? '__custom__' : displayPartCategory(canonical, language);
   const owned = openingOwnedParameterKeys(definition);
   const options = definition.parameters.map((parameter, index) => ({ parameter, index })).filter(({ parameter }) => !owned.has(parameter.key));
   const variants = definition.variants ?? [];
@@ -109,11 +121,39 @@ export function OptionsPanel({ definition, onChange, issues, disabled, previewVa
       </label>
       <IssueLines issues={metaIssues('name')} />
       <label className="designer-field">{t("Category", "Kategorie")}
-        <input value={category} disabled={disabled} data-testid="part-category" onChange={event => onChange({ ...definition, category: event.target.value })} />
+        <select
+          value={selectValue}
+          disabled={disabled}
+          data-testid={showCustom ? 'part-category-select' : 'part-category'}
+          onChange={event => {
+            const picked = event.target.value;
+            if (picked === '__custom__') {
+              setCustomCategory(true);
+              return;
+            }
+            setCustomCategory(false);
+            onChange({ ...definition, category: canonicalPartCategory(picked) });
+          }}
+        >
+          {knownKeys.map(key => {
+            const label = displayPartCategory(key, language);
+            return <option key={key} value={label}>{label}</option>;
+          })}
+          <option value="__custom__">{t("Custom category…", "Eigene Kategorie …")}</option>
+        </select>
       </label>
+      {showCustom && <label className="designer-field">{t("Custom category name", "Name der Kategorie")}
+        <input
+          value={category}
+          disabled={disabled}
+          data-testid="part-category"
+          onChange={event => onChange({ ...definition, category: event.target.value })}
+        />
+      </label>}
       <IssueLines issues={metaIssues('category')} />
       {favourite !== undefined && <label className="checkbox-line">
-        <input type="checkbox" checked={favourite} disabled={!onFavourite} onChange={event => onFavourite?.(event.target.checked)} />{t("Favourite", "Favorit")}
+        <input type="checkbox" checked={favourite} disabled={!onFavourite} onChange={event => onFavourite?.(event.target.checked)} />
+        {t("Favourite (show in toolbar group)", "Favorit (in Werkzeuggruppe zeigen)")}
       </label>}
       <label className="checkbox-line">
         <input

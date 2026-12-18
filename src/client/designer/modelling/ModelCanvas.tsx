@@ -9,7 +9,7 @@ import { Html, Line } from '@react-three/drei';
 import {
   BufferGeometry, DoubleSide, EdgesGeometry, Float32BufferAttribute, Matrix4, MeshStandardMaterial, OrthographicCamera,
   PerspectiveCamera, Quaternion, Raycaster, Uint32BufferAttribute, Vector2, Vector3,
-  type Group, type Intersection, type Object3D,
+  type Group, type Intersection, type Material, type Object3D,
 } from 'three';
 import type { PartDefinition, PartFaceSide, PartMaterial } from '../../../shared/parts/definition.js';
 import {
@@ -34,6 +34,7 @@ import {
 import { add, boundsOf, cross, dot, length, normalize, quatAxes, rotate, scale, sub, type RigidTransform, type Vec3 } from '../../../shared/parts/math.js';
 import { solidFace, solidVertices, type ResolvedPart, type ResolvedSolid } from '../../../shared/parts/resolve.js';
 import type { StageBounds } from '../../stage/cameraFraming.js';
+import { stageMaterials } from '../../stage/stageAssets.js';
 import { StageCanvas, type StageCameraMemory } from '../../stage/StageCanvas.js';
 import { deleteSelection, type DesignerSelection } from '../draft.js';
 import { outlineOnPlate, outlinePushThrough } from '../faceSketchView.js';
@@ -2587,7 +2588,7 @@ function ReferenceGrid() {
   </group>;
 }
 
-function GeometryMeshes({ definition, resolved, materials: _materials, colors, hoveredBody, hoveredFace, selected, register }: {
+function GeometryMeshes({ definition, resolved, materials, colors, hoveredBody, hoveredFace, selected, register }: {
   definition: PartDefinition;
   resolved: ResolvedPart | undefined;
   materials: readonly PartMaterial[];
@@ -2611,17 +2612,37 @@ function GeometryMeshes({ definition, resolved, materials: _materials, colors, h
   useEffect(() => () => authored?.geometry.dispose(), [authored]);
   const authoredMaterials = useMemo(() => {
     if (!authored) return [];
-    return authored.slots.map(slot => new MeshStandardMaterial({
-      color: colors.get(slot.material) ?? FALLBACK_COLOR,
-      roughness: 0.82, metalness: 0, side: DoubleSide,
-      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-    }));
-  }, [authored, colors]);
-  useEffect(() => () => authoredMaterials.forEach(mat => mat.dispose()), [authoredMaterials]);
+    return authored.slots.map((slot, index) => {
+      const stock = materials.find(item => item.key === slot.material);
+      const size = authored.slotSizes[index];
+      const finished = stock?.finish
+        ? stageMaterials.createSurfaceMaterial(stock.finish, {
+          faceWidthMm: size?.widthMm ?? 1000,
+          faceHeightMm: size?.heightMm ?? 1000,
+        })
+        : null;
+      const material: Material = finished ?? new MeshStandardMaterial({
+        color: colors.get(slot.material) ?? FALLBACK_COLOR,
+        roughness: 0.82, metalness: 0, side: DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+      });
+      material.polygonOffset = true;
+      material.polygonOffsetFactor = 1;
+      material.polygonOffsetUnits = 1;
+      material.side = DoubleSide;
+      return { material, fromFinish: finished !== null };
+    });
+  }, [authored, colors, materials]);
+  useEffect(() => () => {
+    for (const entry of authoredMaterials) {
+      if (entry.fromFinish) stageMaterials.disposeSurfaceMaterial(entry.material);
+      else entry.material.dispose();
+    }
+  }, [authoredMaterials]);
 
   return <>
     {authored && (
-      <mesh geometry={authored.geometry} material={authoredMaterials} castShadow receiveShadow raycast={() => null} dispose={null} />
+      <mesh geometry={authored.geometry} material={authoredMaterials.map(entry => entry.material)} castShadow receiveShadow raycast={() => null} dispose={null} />
     )}
     {picks.map(pickSolid => {
       const role = definition.geometry?.faces.find(face => face.id === pickSolid.faceId)?.role;

@@ -190,18 +190,35 @@ export function resolveJointPlacements(
       : { x: (itemA.object.x + itemB.object.x) / 2, y: (itemA.object.y + itemB.object.y) / 2 };
 
     // Mount on the back (frame) side of the walls so hinges are hidden from the audience and visible behind.
+    // Special case: two walls placed back-to-back (180° opposed) mount their hinges on the outer side edges.
     const backA = rotate(itemA.transform.rotation, { x: 0, y: 0, z: 1 });
     const backB = rotate(itemB.transform.rotation, { x: 0, y: 0, z: 1 });
-    const back = norm2(backA.x + backB.x, backA.z + backB.z, norm2(backA.x, backA.z, { x: 0, y: 1 }));
-    const halfDepth = Math.max(halfDepthOf(itemA), halfDepthOf(itemB));
-    const knuckleOffset = halfDepth + knuckleR * 0.65;
-    const knuckleXZ: Vec2 = {
-      x: seamXZ.x + back.x * knuckleOffset,
-      y: seamXZ.y + back.y * knuckleOffset,
-    };
-
-    const leafADir = norm2(itemA.object.x - seamXZ.x, itemA.object.y - seamXZ.y, { x: -1, y: 0 });
-    const leafBDir = norm2(itemB.object.x - seamXZ.x, itemB.object.y - seamXZ.y, { x: 1, y: 0 });
+    const backDot = backA.x * backB.x + backA.z * backB.z;
+    let knuckleXZ: Vec2;
+    let leafADir: Vec2;
+    let leafBDir: Vec2;
+    if (backDot < -0.7) {
+      const midCenterX = (itemA.object.x + itemB.object.x) / 2;
+      const midCenterZ = (itemA.object.y + itemB.object.y) / 2;
+      const outward = norm2(seamXZ.x - midCenterX, seamXZ.y - midCenterZ, { x: 1, y: 0 });
+      knuckleXZ = {
+        x: seamXZ.x + outward.x * (knuckleR * 0.65),
+        y: seamXZ.y + outward.y * (knuckleR * 0.65),
+      };
+      // Leaves span across the side stiles of wall A and wall B (opposite each wall's back normal).
+      leafADir = norm2(-backA.x, -backA.z, { x: 0, y: -1 });
+      leafBDir = norm2(-backB.x, -backB.z, { x: 0, y: 1 });
+    } else {
+      const back = norm2(backA.x + backB.x, backA.z + backB.z, norm2(backA.x, backA.z, { x: 0, y: 1 }));
+      const halfDepth = Math.max(halfDepthOf(itemA), halfDepthOf(itemB));
+      const knuckleOffset = halfDepth + knuckleR * 0.65;
+      knuckleXZ = {
+        x: seamXZ.x + back.x * knuckleOffset,
+        y: seamXZ.y + back.y * knuckleOffset,
+      };
+      leafADir = norm2(itemA.object.x - seamXZ.x, itemA.object.y - seamXZ.y, { x: -1, y: 0 });
+      leafBDir = norm2(itemB.object.x - seamXZ.x, itemB.object.y - seamXZ.y, { x: 1, y: 0 });
+    }
 
     const baseY = Math.max(connA?.position.y ?? itemA.bounds.min.y, connB?.position.y ?? itemB.bounds.min.y);
     const topA = connA?.length ? connA.position.y + connA.length : itemA.bounds.max.y;

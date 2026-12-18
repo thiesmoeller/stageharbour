@@ -4,6 +4,41 @@ import { STARTER_PART_IDS, STARTER_PARTS } from './parts.js';
 type PartNames = Pick<PartDefinition, 'name' | 'category'>;
 type StarterKey = keyof typeof STARTER_PART_IDS;
 
+export const STANDARD_PART_CATEGORIES = [
+  { key: 'Wände', english: 'Walls', german: 'Wände' },
+  { key: 'Stützen', english: 'Braces', german: 'Stützen' },
+  { key: 'Podeste', english: 'Platforms', german: 'Podeste' },
+  { key: 'Möbel', english: 'Furniture', german: 'Möbel' },
+  { key: 'Requisite', english: 'Props', german: 'Requisite' },
+  { key: 'Darsteller', english: 'Performers', german: 'Darsteller' },
+  { key: 'Technik', english: 'Technical equipment', german: 'Technik' },
+  { key: 'Eigene Bauteile', english: 'Custom parts', german: 'Eigene Bauteile' },
+] as const;
+
+const canonicalByAnyName = new Map<string, string>(
+  STANDARD_PART_CATEGORIES.flatMap(entry => [
+    [entry.key.toLowerCase(), entry.key],
+    [entry.english.toLowerCase(), entry.key],
+    [entry.german.toLowerCase(), entry.key],
+  ]),
+);
+const categoryByKey = new Map<string, (typeof STANDARD_PART_CATEGORIES)[number]>(
+  STANDARD_PART_CATEGORIES.map(entry => [entry.key, entry]),
+);
+
+/** Map standard English/German category labels onto the canonical German group key (e.g. `Walls` → `Wände`). */
+export function canonicalPartCategory(category: string): string {
+  const trimmed = category.trim();
+  return canonicalByAnyName.get(trimmed.toLowerCase()) ?? trimmed;
+}
+
+/** Localized display label for a part category. Custom categories pass through unchanged. */
+export function displayPartCategory(category: string, language: 'en' | 'de'): string {
+  const entry = categoryByKey.get(canonicalPartCategory(category));
+  if (!entry) return category;
+  return language === 'en' ? entry.english : entry.german;
+}
+
 const englishNames: Record<StarterKey, PartNames> = {
   brace: { name: 'Triangular brace', category: 'Braces' },
   deckLeg: { name: 'Plug-in leg', category: 'Platforms' },

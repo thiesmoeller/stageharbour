@@ -1,10 +1,11 @@
 import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry } from 'three';
+import { MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry, type Material } from 'three';
 import type { PartMaterial } from '../../shared/parts/definition.js';
 import { buildPartGeometry, buildSolidGeometry, type PartGeometry } from '../../shared/parts/geometry.js';
 import type { ResolvedPart } from '../../shared/parts/resolve.js';
 import type { StageBounds } from '../stage/cameraFraming.js';
 import type { StageQuality } from '../stage/renderer.js';
+import { stageMaterials } from '../stage/stageAssets.js';
 import { StageCanvas } from '../stage/StageCanvas.js';
 import type { DesignerSelection } from './draft.js';
 import { SharedGeometryCache, resolvedGeometryKey } from './geometryCache.js';
@@ -44,10 +45,27 @@ function PartMesh({ resolved, materials, selection }: { resolved: ResolvedPart; 
   const shared = useSharedPartGeometry(resolved);
   const colors = useMemo(() => new Map(materials.map(material => [material.key, material.color])), [materials]);
   const slots = shared?.geometry.slots;
-  const surfaces = useMemo(() => (slots ?? []).map(slot => new MeshStandardMaterial({
-    color: colors.get(slot.material) ?? FALLBACK_COLOR, roughness: 0.82, metalness: 0,
-  })), [slots, colors]);
-  useEffect(() => () => surfaces.forEach(material => material.dispose()), [surfaces]);
+  const sizes = shared?.geometry.slotSizes;
+  const surfaces = useMemo(() => (slots ?? []).map((slot, index) => {
+    const stock = materials.find(item => item.key === slot.material);
+    const size = sizes?.[index];
+    const finished = stock?.finish
+      ? stageMaterials.createSurfaceMaterial(stock.finish, {
+        faceWidthMm: size?.widthMm ?? 1000,
+        faceHeightMm: size?.heightMm ?? 1000,
+      })
+      : null;
+    const material: Material = finished ?? new MeshStandardMaterial({
+      color: colors.get(slot.material) ?? FALLBACK_COLOR, roughness: 0.82, metalness: 0,
+    });
+    return { material, fromFinish: finished !== null };
+  }), [slots, sizes, colors, materials]);
+  useEffect(() => () => {
+    for (const entry of surfaces) {
+      if (entry.fromFinish) stageMaterials.disposeSurfaceMaterial(entry.material);
+      else entry.material.dispose();
+    }
+  }, [surfaces]);
 
   const highlighted = useMemo(() => {
     if (!selection) return [];
@@ -61,7 +79,7 @@ function PartMesh({ resolved, materials, selection }: { resolved: ResolvedPart; 
 
   if (!shared) return null;
   return <group scale={MM}>
-    <mesh geometry={shared.geometry.geometry} material={surfaces} castShadow receiveShadow dispose={null} name="designer-part" />
+    <mesh geometry={shared.geometry.geometry} material={surfaces.map(entry => entry.material)} castShadow receiveShadow dispose={null} name="designer-part" />
     {highlighted.map((geometry, index) => <mesh key={index} geometry={geometry} material={highlight} renderOrder={2} dispose={null} />)}
   </group>;
 }

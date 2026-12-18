@@ -134,7 +134,7 @@ unique(MATERIAL_CATALOG.map(item => item.id), 'material library');
 unique(CATALOG_ITEMS.map(item => item.id), 'model catalogue');
 const licence = 'MIT License, Copyright (c) 2026 Pascal Group Inc. See THIRD_PARTY_NOTICES.md.';
 
-await writeFile(new URL('../src/client/stage/materialLibrary.data.ts', import.meta.url), moduleSource(
+await writeFile(new URL('../src/shared/materialLibrary.data.ts', import.meta.url), moduleSource(
   [`Source: MATERIAL_CATALOG of ${await pascalPackageVersion('@pascal-app/core')}. ${licence}`, `Texture and thumbnail paths are relative to MATERIAL_ASSET_BASE_URL (src/shared/assetHosts.ts).`],
   "import type { LibraryMaterial } from './materialLibrary.js';",
   'MATERIAL_LIBRARY_DATA', 'LibraryMaterial', MATERIAL_CATALOG.map(material),

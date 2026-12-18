@@ -10,7 +10,7 @@ import { RAL_PAINT_SWATCHES, ralLabel } from '../../shared/ral.js';
 import { useSurfaceRegistry } from './SurfaceRegistryContext.js';
 
 const TEXTURED_CATEGORIES = new Set([
-  'wood', 'stone', 'brick', 'tile', 'concrete', 'metal', 'fabric', 'leather', 'roofing', 'ground', 'glass',
+  'wood', 'stone', 'brick', 'tile', 'concrete', 'laminate', 'metal', 'fabric', 'leather', 'roofing', 'ground', 'glass',
 ]);
 
 const libraryItems = MATERIAL_LIBRARY.filter(item => TEXTURED_CATEGORIES.has(item.category));
