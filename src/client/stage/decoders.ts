@@ -4,8 +4,9 @@
  *
  * - KTX2/Basis and Draco: with no transcoder or decoder path set, three's loaders resolve their
  *   binaries next to themselves with `new URL(..., import.meta.url)`, which the build copies into
- *   the app's assets. Do not set a path here: tests/stage-renderer.test.ts and the assets journey
- *   (tests/browser/assets.spec.ts) check that no decoder is fetched from another host.
+ *   the app's assets. The Vite build rewrites the Basis wrapper so embind invokers do not call
+ *   `new Function`, which the hosted CSP forbids. Do not set a path here: tests/stage-renderer.test.ts
+ *   checks that no decoder is fetched from another host.
  * - Meshopt: the decoder module carries its wasm inline.
  */
 import { TextureLoader } from 'three';
