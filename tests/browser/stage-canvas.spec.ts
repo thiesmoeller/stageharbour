@@ -93,11 +93,12 @@ test('StageCanvas renders independent canvases with themes, quality, pointer mis
     await toggle.check();
     await expect.poll(() => page.evaluate(() => window.__stageHarness!.shadows('a'))).toBe(true);
     const enhanced = { shadowed: await sample(page, 'a', shadowed), open: await sample(page, 'a', open) };
-    expect(luminance(enhanced.shadowed)).toBeLessThan(luminance(simple.shadowed) - 20);
+    // RoomEnvironment IBL fills shadowed pixels, so the drop is smaller than with direct lights alone.
+    expect(luminance(enhanced.shadowed)).toBeLessThan(luminance(simple.shadowed) - 8);
     expect(Math.abs(luminance(enhanced.open) - luminance(simple.open))).toBeLessThan(8);
     await toggle.uncheck();
     await expect.poll(() => page.evaluate(() => window.__stageHarness!.shadows('a'))).toBe(false);
-    expect(luminance(await sample(page, 'a', shadowed))).toBeGreaterThan(luminance(enhanced.shadowed) + 20);
+    expect(luminance(await sample(page, 'a', shadowed))).toBeGreaterThan(luminance(enhanced.shadowed) + 8);
   });
 
   await test.step('mounting and unmounting 10 times leaves no extra canvases or contexts', async () => {

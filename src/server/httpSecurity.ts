@@ -1,14 +1,14 @@
-import { MATERIAL_ASSET_BASE_URL, MODEL_ASSET_BASE_URL } from '../shared/assetHosts.js';
+import { MATERIAL_TEXTURE_ORIGINS, MODEL_ASSET_BASE_URL } from '../shared/assetHosts.js';
 import { LogController, type FastifyInstance } from 'fastify';
 import { isMcpCorsPath } from './mcp/cors.js';
 
 // Hosted viewer needs WebAssembly for Solidcore, object URLs for models and inline layout styles.
-const catalogue = [MATERIAL_ASSET_BASE_URL, MODEL_ASSET_BASE_URL + '/'].join(' ');
+const materialTextures = MATERIAL_TEXTURE_ORIGINS.join(' ');
 export const BASE_CONTENT_SECURITY_POLICY = [
   "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
   "form-action 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
-  "font-src 'self' data:", `img-src 'self' data: blob: https://cdn.polyhaven.com ${catalogue}`, "worker-src 'self' blob:",
-  `connect-src 'self' blob: data: ${catalogue}`, "manifest-src 'self'",
+  "font-src 'self' data:", `img-src 'self' data: blob: ${materialTextures} ${MODEL_ASSET_BASE_URL}/`, "worker-src 'self' blob:",
+  `connect-src 'self' blob: data: ${materialTextures} ${MODEL_ASSET_BASE_URL}/`, "manifest-src 'self'",
 ].join('; ');
 
 /**

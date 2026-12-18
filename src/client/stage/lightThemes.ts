@@ -41,6 +41,11 @@ export type LightTheme = {
   fill: DirectionalLightSpec;
   shadow: ShadowSpec;
   toneMappingExposure: number;
+  /**
+   * Scale of the RoomEnvironment IBL (`scene.environmentIntensity`). Below 1 so the theme key/fill
+   * and the Raumsicht's Bühnenlicht stay readable; metals still catch a highlight.
+   */
+  environmentIntensity: number;
 };
 
 const ORIGIN: Vec3 = [0, 0, 0];
@@ -63,6 +68,7 @@ export const LIGHT_THEMES: Readonly<Record<LightThemeId, LightTheme>> = {
     fill: { position: [-10, 10, -10], target: ORIGIN, color: '#ffffff', intensity: 0.6 },
     shadow: shadowFor(4),
     toneMappingExposure: 0.9,
+    environmentIntensity: 0.45,
   },
   paper: {
     id: 'paper', label: 'Warm', pascalName: 'Paper',
@@ -73,6 +79,7 @@ export const LIGHT_THEMES: Readonly<Record<LightThemeId, LightTheme>> = {
     fill: { position: [-14, 10, -6], target: ORIGIN, color: '#dde5ff', intensity: 0.35 },
     shadow: shadowFor(2.6),
     toneMappingExposure: 1,
+    environmentIntensity: 0.4,
   },
   sunset: {
     id: 'sunset', label: 'Abend', pascalName: 'Sunset',
@@ -83,6 +90,7 @@ export const LIGHT_THEMES: Readonly<Record<LightThemeId, LightTheme>> = {
     fill: { position: [-14, 16, -10], target: ORIGIN, color: '#a4b8ff', intensity: 0.4 },
     shadow: shadowFor(3.4),
     toneMappingExposure: 1,
+    environmentIntensity: 0.3,
   },
 };
 

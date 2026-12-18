@@ -7,6 +7,7 @@ import {
   type StageBounds, type StageCameraConfig, type Vec3, type Viewport,
 } from './cameraFraming.js';
 import { DEFAULT_LIGHT_THEME_ID, lightTheme, type LightTheme, type LightThemeId } from './lightThemes.js';
+import { acquireStageEnvironment } from './environment.js';
 import { applyStageAppearance, applyStageRendererSettings, createStageRenderer, pixelRatioRange, shadowMapConfig, type StageQuality, type StageRenderer } from './renderer.js';
 import { stageTextures } from './stageAssets.js';
 import { StageLights } from './StageLights.js';
@@ -156,6 +157,21 @@ function RendererAppearance({ theme, quality }: { theme: LightTheme; quality: St
     applyStageAppearance(gl, { background: theme.background, exposure: theme.toneMappingExposure });
     invalidate();
   }, [gl, theme, invalidate]);
+  // Simple quality still uses IBL: Raumsicht (until "Hohe Renderqualität"), PartPreview3D and
+  // ModelCanvas draw MeshStandardMaterial at this quality, and a PMREM bake is a one-time cost.
+  useLayoutEffect(() => {
+    const environment = acquireStageEnvironment(gl);
+    scene.environment = environment.texture;
+    invalidate();
+    return () => {
+      if (scene.environment === environment.texture) scene.environment = null;
+      environment.release();
+    };
+  }, [gl, scene, invalidate]);
+  useLayoutEffect(() => {
+    scene.environmentIntensity = theme.environmentIntensity;
+    invalidate();
+  }, [scene, theme, invalidate]);
   useLayoutEffect(() => {
     // Shadow-map enablement is part of every lit material's program key.
     scene.traverse(object => {

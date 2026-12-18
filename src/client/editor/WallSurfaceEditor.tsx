@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MATERIAL_LIBRARY, toLibraryRef } from '../stage/materialLibrary.js';
+import { MATERIAL_LIBRARY, libraryMaterial, toLibraryRef } from '../stage/materialLibrary.js';
 import {
   DEFAULT_LIBRARY_SCALE_MM, DEFAULT_SURFACE_SPLIT_MM, SURFACE_ROTATIONS_DEG,
   applyUniformFinish, faceIsBanded, patchWallSurfaces, resolveFaceBand, resolveUniformFinish,
@@ -40,7 +40,7 @@ export function FinishEditor({
           const ref = finish?.kind === 'library' ? finish.ref : toLibraryRef(libraryItems[0]?.id ?? 'wood-finewood27');
           onChange({
             kind: 'library', ref,
-            scaleMm: finish?.kind === 'library' ? finish.scaleMm : DEFAULT_LIBRARY_SCALE_MM,
+            scaleMm: finish?.kind === 'library' ? finish.scaleMm : (libraryMaterial(ref)?.tileWidthMm ?? DEFAULT_LIBRARY_SCALE_MM),
             rotationDeg: finish?.kind === 'library' ? finish.rotationDeg : 0,
           });
         } else {
@@ -67,9 +67,18 @@ export function FinishEditor({
     {finish?.kind === 'library' && <>
       <label>
         Oberfläche
-        <select aria-label={`${id} Bibliothek`} value={finish.ref} onChange={event => onChange({ ...finish, ref: event.target.value })}>
+        <select aria-label={`${id} Bibliothek`} value={finish.ref} onChange={event => {
+          const next = libraryMaterial(event.target.value);
+          onChange({
+            ...finish,
+            ref: event.target.value,
+            scaleMm: next?.tileWidthMm ?? finish.scaleMm ?? DEFAULT_LIBRARY_SCALE_MM,
+          });
+        }}>
           {libraryItems.map(item =>
-            <option key={item.id} value={toLibraryRef(item.id)}>{item.label} · {item.category}</option>)}
+            <option key={item.id} value={toLibraryRef(item.id)}>
+              {item.label} · {item.category}{item.source === 'polyhaven' ? ' · Poly Haven' : ''}
+            </option>)}
         </select>
       </label>
       <label>

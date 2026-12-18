@@ -32,10 +32,26 @@ function textured(): LibraryMaterial {
 const url = (path: string | undefined) => `${MATERIAL_ASSET_BASE_URL}/${path}`;
 const hexOf = (color: Color) => `#${color.getHexString()}`;
 
-test('a library finish without a pattern size repeats as the library says, on any face', () => {
+test('a library finish without a pattern size tiles per metre of millimetre geometry', () => {
   const source = { repeat: [3, 2] as const };
-  assert.deepEqual(librarySurfaceTiling(source, {}, face), { repeatX: 3, repeatY: 2, rotation: 0 });
-  assert.deepEqual(librarySurfaceTiling(source, { rotationDeg: 180 }, { faceWidthMm: 10, faceHeightMm: 99999 }), { repeatX: 3, repeatY: 2, rotation: Math.PI });
+  // Face sizes are millimetres: 4000 mm × 3 repeats/m = 12, 2400 mm × 2 repeats/m = 4.8.
+  assert.deepEqual(librarySurfaceTiling(source, {}, face), { repeatX: 12, repeatY: 4.8, rotation: 0 });
+  assert.deepEqual(librarySurfaceTiling(source, { rotationDeg: 180 }, { faceWidthMm: 1000, faceHeightMm: 1000 }), { repeatX: 3, repeatY: 2, rotation: Math.PI });
+});
+
+test('a 2000 mm face with a 1000 mm tile repeats twice', () => {
+  assert.deepEqual(
+    librarySurfaceTiling({ repeat: [1, 1] }, {}, { faceWidthMm: 2000, faceHeightMm: 2000 }),
+    { repeatX: 2, repeatY: 2, rotation: 0 },
+  );
+  assert.deepEqual(
+    librarySurfaceTiling({ repeat: [1, 1], tileWidthMm: 1000, tileHeightMm: 1000 }, { scaleMm: 1000 }, { faceWidthMm: 2000, faceHeightMm: 1000 }),
+    { repeatX: 2, repeatY: 1, rotation: 0 },
+  );
+  assert.deepEqual(
+    librarySurfaceTiling({ repeat: [1000 / 1700, 1000 / 1700], tileWidthMm: 1700, tileHeightMm: 1700 }, {}, { faceWidthMm: 3400, faceHeightMm: 1700 }),
+    { repeatX: 2, repeatY: 1, rotation: 0 },
+  );
 });
 
 test('a pattern size makes one tile that many millimetres, whatever the grain direction', () => {
@@ -65,6 +81,7 @@ test('a workspace surface tiles at its real-world tile size, or at the pattern s
 test('floor finishes repeat per metre of floor', () => {
   assert.deepEqual(libraryFloorTiling({ repeat: [1, 1] }, { faceWidthMm: 12000, faceHeightMm: 8000 }), { repeatX: 12, repeatY: 8, rotation: 0 });
   assert.deepEqual(libraryFloorTiling({ repeat: [2, 0.5] }, { faceWidthMm: 3000, faceHeightMm: 3000 }), { repeatX: 6, repeatY: 1.5, rotation: 0 });
+  assert.deepEqual(libraryFloorTiling({ repeat: [1, 1], tileWidthMm: 1000, tileHeightMm: 1000 }, { faceWidthMm: 2000, faceHeightMm: 2000 }), { repeatX: 2, repeatY: 2, rotation: 0 });
 });
 
 test('RAL paint is a matte standard material in the swatch colour and needs no texture', () => {

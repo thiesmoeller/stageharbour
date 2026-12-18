@@ -8,7 +8,10 @@ export {
   libraryMaterialById,
   libraryTextureUrl,
   libraryThumbnailUrl,
+  libraryTileSizeMm,
   toLibraryRef,
+  POLYHAVEN_MATERIAL_LIBRARY,
   type LibraryMaterial,
+  type LibraryMaterialSource,
   type LibraryTextureSlot,
 } from '../../shared/materialLibrary.js';

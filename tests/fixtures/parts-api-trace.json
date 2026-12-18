@@ -8811,10 +8811,10 @@
     "request": "GET /api/workspaces/<workspace>/parts/5a17e9a0-0000-4000-8000-000000000003/revisions/1",
     "status": 200,
     "body": {
-      "partId": "5a17e9a0-0000-4000-8000-000000000003",
       "revision": 1,
       "createdAt": "<time>",
       "authorName": null,
+      "partId": "5a17e9a0-0000-4000-8000-000000000003",
       "definition": {
         "id": "5a17e9a0-0000-4000-8000-000000000003",
         "revision": 1,
@@ -16934,9 +16934,9 @@
           "severity": "error",
           "code": "body-too-small",
           "message": "Körper „latte“: Länge 0 mm unterschreitet das Mindestmaß von 1 mm. Tritt auf bei B = 0.",
+          "parameter": "B",
           "body": "latte",
-          "field": "to",
-          "parameter": "B"
+          "field": "to"
         }
       ]
     }
@@ -17181,10 +17181,10 @@
     "request": "GET /api/workspaces/<workspace>/parts/c47a1090-0000-4000-8000-000000000001/revisions/1",
     "status": 200,
     "body": {
-      "partId": "c47a1090-0000-4000-8000-000000000001",
       "revision": 1,
       "createdAt": "<time>",
       "authorName": "<author>",
+      "partId": "c47a1090-0000-4000-8000-000000000001",
       "definition": {
         "id": "c47a1090-0000-4000-8000-000000000001",
         "revision": 1,
@@ -17248,10 +17248,10 @@
     "request": "GET /api/workspaces/<workspace>/parts/c47a1090-0000-4000-8000-000000000001/revisions/2",
     "status": 200,
     "body": {
-      "partId": "c47a1090-0000-4000-8000-000000000001",
       "revision": 2,
       "createdAt": "<time>",
       "authorName": "<author>",
+      "partId": "c47a1090-0000-4000-8000-000000000001",
       "definition": {
         "id": "c47a1090-0000-4000-8000-000000000001",
         "revision": 2,
@@ -18675,6 +18675,10 @@
         "key": "nessel-bemalt",
         "name": "Bühnennessel, bemalt (B1)",
         "color": "#e8dfc9",
+        "finish": {
+          "kind": "library",
+          "ref": "library:fabric-linen"
+        },
         "finishFit": "face",
         "weightKgPerM2": 0.32,
         "hemMm": 50
@@ -18684,6 +18688,10 @@
         "key": "aluminium-koerper",
         "name": "Aluminiumkörper",
         "color": "#c4c8cd",
+        "finish": {
+          "kind": "library",
+          "ref": "library:metal-steel"
+        },
         "weightKgPerPiece": 0
       },
       {
@@ -18691,6 +18699,10 @@
         "key": "concrete-400",
         "name": "Beton Gehwegplatte 400 × 400 × 50 mm",
         "color": "#9a9a94",
+        "finish": {
+          "kind": "library",
+          "ref": "library:concrete-raw"
+        },
         "weightKgPerPiece": 18
       },
       {
@@ -18698,6 +18710,10 @@
         "key": "buche-formholz",
         "name": "Buche Formholz (natur)",
         "color": "#d7b07a",
+        "finish": {
+          "kind": "library",
+          "ref": "library:wood-woodfine1"
+        },
         "weightKgPerPiece": 0
       },
       {
@@ -18754,6 +18770,10 @@
         "key": "holz-koerper",
         "name": "Holzkörper",
         "color": "#9a7959",
+        "finish": {
+          "kind": "library",
+          "ref": "library:wood-finewood27"
+        },
         "weightKgPerPiece": 0
       },
       {
@@ -18761,6 +18781,10 @@
         "key": "kulissenscharnier-din56923",
         "name": "Kulissenscharnier DIN 56923 (aushängbar, Stahl)",
         "color": "#8a9096",
+        "finish": {
+          "kind": "library",
+          "ref": "library:metal-steel"
+        },
         "weightKgPerPiece": 0.12
       },
       {
@@ -18782,6 +18806,10 @@
         "key": "chrom-gestell",
         "name": "Stuhlgestell (Chromrohr)",
         "color": "#c8cdd2",
+        "finish": {
+          "kind": "library",
+          "ref": "library:metal-chrome"
+        },
         "weightKgPerPiece": 0
       },
       {
@@ -18796,6 +18824,10 @@
         "key": "alurohr-30",
         "name": "Aluminiumrohr 30 × 2 mm",
         "color": "#c4c8cd",
+        "finish": {
+          "kind": "library",
+          "ref": "library:metal-steel"
+        },
         "section": {
           "width": 30,
           "height": 30,
@@ -18809,6 +18841,10 @@
         "key": "buehnenrahmen-40x68",
         "name": "Bühnenrahmen-Profil 40 × 68 mm (Aluminium)",
         "color": "#b8bcc0",
+        "finish": {
+          "kind": "library",
+          "ref": "library:metal-steel"
+        },
         "section": {
           "width": 40,
           "height": 68
@@ -18820,6 +18856,10 @@
         "key": "nadelholz-25x50",
         "name": "Nadelholz 25 × 50 mm",
         "color": "#d9c6a1",
+        "finish": {
+          "kind": "library",
+          "ref": "library:wood-woodfine22"
+        },
         "section": {
           "width": 25,
           "height": 50
@@ -18831,6 +18871,10 @@
         "key": "nadelholz-40x40",
         "name": "Nadelholz 40 × 40 mm",
         "color": "#d9c6a1",
+        "finish": {
+          "kind": "library",
+          "ref": "library:wood-woodfine22"
+        },
         "section": {
           "width": 40,
           "height": 40
@@ -18842,6 +18886,10 @@
         "key": "steckfuss-rohr-50",
         "name": "Steckfuß-Rohr 50 × 50 mm (Aluminium)",
         "color": "#b8bcc0",
+        "finish": {
+          "kind": "library",
+          "ref": "library:metal-steel"
+        },
         "section": {
           "width": 50,
           "height": 50
@@ -18853,6 +18901,10 @@
         "key": "tuerrahmen-25x50",
         "name": "Türzarge 25 × 50 mm",
         "color": "#e8e2d6",
+        "finish": {
+          "kind": "library",
+          "ref": "library:wood-woodfine2"
+        },
         "section": {
           "width": 25,
           "height": 50
@@ -18864,6 +18916,10 @@
         "key": "birch-12",
         "name": "Birke 12 mm (Sperrholz)",
         "color": "#c9a877",
+        "finish": {
+          "kind": "library",
+          "ref": "library:wood-woodfine2"
+        },
         "thickness": 12,
         "weightKgPerM2": 8
       },
@@ -18872,6 +18928,10 @@
         "key": "birch-4",
         "name": "Birke 4 mm (Sperrholz)",
         "color": "#c9a877",
+        "finish": {
+          "kind": "library",
+          "ref": "library:wood-woodfine2"
+        },
         "thickness": 4,
         "weightKgPerM2": 2.7
       },
@@ -18888,6 +18948,10 @@
         "key": "tuerblatt-40",
         "name": "Türblatt 40 mm",
         "color": "#f7f7f4",
+        "finish": {
+          "kind": "library",
+          "ref": "library:laminate-white-gloss"
+        },
         "thickness": 40,
         "weightKgPerM2": 10
       }
@@ -18999,6 +19063,10 @@
             "key": "alurohr-30",
             "name": "Aluminiumrohr 30 × 2 mm",
             "color": "#c4c8cd",
+            "finish": {
+              "kind": "library",
+              "ref": "library:metal-steel"
+            },
             "section": {
               "width": 30,
               "height": 30,
@@ -19012,6 +19080,10 @@
             "key": "birch-12",
             "name": "Birke 12 mm (Sperrholz)",
             "color": "#c9a877",
+            "finish": {
+              "kind": "library",
+              "ref": "library:wood-woodfine2"
+            },
             "thickness": 12,
             "weightKgPerM2": 8
           },
@@ -19020,6 +19092,10 @@
             "key": "birch-4",
             "name": "Birke 4 mm (Sperrholz)",
             "color": "#c9a877",
+            "finish": {
+              "kind": "library",
+              "ref": "library:wood-woodfine2"
+            },
             "thickness": 4,
             "weightKgPerM2": 2.7
           },
@@ -19028,6 +19104,10 @@
             "key": "buche-formholz",
             "name": "Buche Formholz (natur)",
             "color": "#d7b07a",
+            "finish": {
+              "kind": "library",
+              "ref": "library:wood-woodfine1"
+            },
             "weightKgPerPiece": 0
           },
           {
@@ -19035,6 +19115,10 @@
             "key": "buehnenrahmen-40x68",
             "name": "Bühnenrahmen-Profil 40 × 68 mm (Aluminium)",
             "color": "#b8bcc0",
+            "finish": {
+              "kind": "library",
+              "ref": "library:metal-steel"
+            },
             "section": {
               "width": 40,
               "height": 68
@@ -19046,6 +19130,10 @@
             "key": "chrom-gestell",
             "name": "Stuhlgestell (Chromrohr)",
             "color": "#c8cdd2",
+            "finish": {
+              "kind": "library",
+              "ref": "library:metal-chrome"
+            },
             "weightKgPerPiece": 0
           },
           {
@@ -19053,6 +19141,10 @@
             "key": "concrete-400",
             "name": "Beton Gehwegplatte 400 × 400 × 50 mm",
             "color": "#9a9a94",
+            "finish": {
+              "kind": "library",
+              "ref": "library:concrete-raw"
+            },
             "weightKgPerPiece": 18
           },
           {
@@ -19102,6 +19194,10 @@
             "key": "holz-koerper",
             "name": "Holzkörper",
             "color": "#9a7959",
+            "finish": {
+              "kind": "library",
+              "ref": "library:wood-finewood27"
+            },
             "weightKgPerPiece": 0
           },
           {
@@ -19109,6 +19205,10 @@
             "key": "kulissenscharnier-din56923",
             "name": "Kulissenscharnier DIN 56923 (aushängbar, Stahl)",
             "color": "#8a9096",
+            "finish": {
+              "kind": "library",
+              "ref": "library:metal-steel"
+            },
             "weightKgPerPiece": 0.12
           },
           {
@@ -19116,6 +19216,10 @@
             "key": "nadelholz-25x50",
             "name": "Nadelholz 25 × 50 mm",
             "color": "#d9c6a1",
+            "finish": {
+              "kind": "library",
+              "ref": "library:wood-woodfine22"
+            },
             "section": {
               "width": 25,
               "height": 50
@@ -19127,6 +19231,10 @@
             "key": "nadelholz-40x40",
             "name": "Nadelholz 40 × 40 mm",
             "color": "#d9c6a1",
+            "finish": {
+              "kind": "library",
+              "ref": "library:wood-woodfine22"
+            },
             "section": {
               "width": 40,
               "height": 40
@@ -19138,6 +19246,10 @@
             "key": "nessel-bemalt",
             "name": "Bühnennessel, bemalt (B1)",
             "color": "#e8dfc9",
+            "finish": {
+              "kind": "library",
+              "ref": "library:fabric-linen"
+            },
             "finishFit": "face",
             "weightKgPerM2": 0.32,
             "hemMm": 50
@@ -19161,6 +19273,10 @@
             "key": "steckfuss-rohr-50",
             "name": "Steckfuß-Rohr 50 × 50 mm (Aluminium)",
             "color": "#b8bcc0",
+            "finish": {
+              "kind": "library",
+              "ref": "library:metal-steel"
+            },
             "section": {
               "width": 50,
               "height": 50
@@ -19187,6 +19303,10 @@
             "key": "tuerrahmen-25x50",
             "name": "Türzarge 25 × 50 mm",
             "color": "#e8e2d6",
+            "finish": {
+              "kind": "library",
+              "ref": "library:wood-woodfine2"
+            },
             "section": {
               "width": 25,
               "height": 50
@@ -27117,8 +27237,8 @@
                 "key": "standing-168",
                 "label": "Stehend · 168 cm",
                 "values": {
-                  "pose": 0,
-                  "H": 1680
+                  "H": 1680,
+                  "pose": 0
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -47443,8 +47563,8 @@
                 "key": "standing-155",
                 "label": "Stehend · 155 cm",
                 "values": {
-                  "pose": 0,
-                  "H": 1550
+                  "H": 1550,
+                  "pose": 0
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -67734,8 +67854,8 @@
                 "key": "standing-180",
                 "label": "Stehend · 180 cm",
                 "values": {
-                  "pose": 0,
-                  "H": 1800
+                  "H": 1800,
+                  "pose": 0
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -87780,8 +87900,8 @@
                 "key": "sitting-168",
                 "label": "Sitzend · 168 cm",
                 "values": {
-                  "pose": 1,
-                  "H": 1680
+                  "H": 1680,
+                  "pose": 1
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -108806,8 +108926,8 @@
                 "key": "walking-168",
                 "label": "Gehend · 168 cm",
                 "values": {
-                  "pose": 2,
-                  "H": 1680
+                  "H": 1680,
+                  "pose": 2
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -129727,8 +129847,8 @@
                 "key": "walking-155",
                 "label": "Gehend · 155 cm",
                 "values": {
-                  "pose": 2,
-                  "H": 1550
+                  "H": 1550,
+                  "pose": 2
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -171430,8 +171550,8 @@
                 "key": "standing-120",
                 "label": "Stehend · 120 cm",
                 "values": {
-                  "pose": 0,
-                  "H": 1200
+                  "H": 1200,
+                  "pose": 0
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -191406,8 +191526,8 @@
                 "key": "standing-145",
                 "label": "Stehend · 145 cm",
                 "values": {
-                  "pose": 0,
-                  "H": 1450
+                  "H": 1450,
+                  "pose": 0
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -211872,8 +211992,8 @@
                 "key": "sitting-120",
                 "label": "Sitzend · 120 cm",
                 "values": {
-                  "pose": 1,
-                  "H": 1200
+                  "H": 1200,
+                  "pose": 1
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -233038,8 +233158,8 @@
                 "key": "walking-120",
                 "label": "Gehend · 120 cm",
                 "values": {
-                  "pose": 2,
-                  "H": 1200
+                  "H": 1200,
+                  "pose": 2
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -274252,8 +274372,8 @@
                 "key": "standing-180",
                 "label": "Stehend · 180 cm",
                 "values": {
-                  "pose": 0,
-                  "H": 1800
+                  "H": 1800,
+                  "pose": 0
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -294403,8 +294523,8 @@
                 "key": "standing-165",
                 "label": "Stehend · 165 cm",
                 "values": {
-                  "pose": 0,
-                  "H": 1650
+                  "H": 1650,
+                  "pose": 0
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -315009,8 +315129,8 @@
                 "key": "standing-195",
                 "label": "Stehend · 195 cm",
                 "values": {
-                  "pose": 0,
-                  "H": 1950
+                  "H": 1950,
+                  "pose": 0
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -335405,8 +335525,8 @@
                 "key": "sitting-180",
                 "label": "Sitzend · 180 cm",
                 "values": {
-                  "pose": 1,
-                  "H": 1800
+                  "H": 1800,
+                  "pose": 1
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -356326,8 +356446,8 @@
                 "key": "walking-180",
                 "label": "Gehend · 180 cm",
                 "values": {
-                  "pose": 2,
-                  "H": 1800
+                  "H": 1800,
+                  "pose": 2
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -377562,8 +377682,8 @@
                 "key": "walking-195",
                 "label": "Gehend · 195 cm",
                 "values": {
-                  "pose": 2,
-                  "H": 1950
+                  "H": 1950,
+                  "pose": 2
                 },
                 "geometry": {
                   "schemaVersion": 1,
@@ -515901,24 +516021,24 @@
                 "key": "standard",
                 "label": "50 × 120 cm",
                 "values": {
-                  "T": 500,
-                  "H": 1200
+                  "H": 1200,
+                  "T": 500
                 }
               },
               {
                 "key": "niedrig",
                 "label": "40 × 90 cm",
                 "values": {
-                  "T": 400,
-                  "H": 900
+                  "H": 900,
+                  "T": 400
                 }
               },
               {
                 "key": "hoch",
                 "label": "80 × 240 cm",
                 "values": {
-                  "T": 800,
-                  "H": 2400
+                  "H": 2400,
+                  "T": 800
                 }
               }
             ],
@@ -516208,24 +516328,24 @@
                 "key": "standard",
                 "label": "50 × 120 cm",
                 "values": {
-                  "T": 500,
-                  "H": 1200
+                  "H": 1200,
+                  "T": 500
                 }
               },
               {
                 "key": "niedrig",
                 "label": "40 × 90 cm",
                 "values": {
-                  "T": 400,
-                  "H": 900
+                  "H": 900,
+                  "T": 400
                 }
               },
               {
                 "key": "hoch",
                 "label": "80 × 240 cm",
                 "values": {
-                  "T": 800,
-                  "H": 2400
+                  "H": 2400,
+                  "T": 800
                 }
               }
             ],
@@ -517667,8 +517787,8 @@
                 "values": {
                   "B": "if(shape == 1, tuerB, tuer_hrechtsB)",
                   "H": "if(shape == 1, tuerH, tuer_hrechtsH)",
-                  "hinge": "if(shape == 1, -1, 1)",
-                  "open": "open"
+                  "open": "open",
+                  "hinge": "if(shape == 1, -1, 1)"
                 },
                 "at": [
                   "-W / 2 + if(shape == 1, tuerLeft + tuerB / 2, tuer_hrechtsLeft + tuer_hrechtsB / 2)",
@@ -517800,6 +517920,10 @@
             "key": "nadelholz-40x40",
             "name": "Nadelholz 40 × 40 mm",
             "color": "#d9c6a1",
+            "finish": {
+              "kind": "library",
+              "ref": "library:wood-woodfine22"
+            },
             "section": {
               "width": 40,
               "height": 40
@@ -518437,9 +518561,11 @@
     "status": 201,
     "body": {
       "id": "<id4>",
-      "partId": "c47a1090-0000-4000-8000-000000000001",
       "label": "K-01",
+      "partId": "c47a1090-0000-4000-8000-000000000001",
+      "partName": "Kiste Eins, importiert",
       "variantKey": "klein",
+      "variantLabel": "Klein",
       "values": {},
       "usable": true,
       "notes": "Linke Kante bestoßen",
@@ -518453,11 +518579,9 @@
         }
       ],
       "finish": null,
+      "archived": false,
       "createdAt": "<time>",
-      "updatedAt": "<time>",
-      "partName": "Kiste Eins, importiert",
-      "variantLabel": "Klein",
-      "archived": false
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518467,19 +518591,19 @@
     "status": 201,
     "body": {
       "id": "<id5>",
-      "partId": "c47a1090-0000-4000-8000-000000000001",
       "label": "K-02",
+      "partId": "c47a1090-0000-4000-8000-000000000001",
+      "partName": "Kiste Eins, importiert",
       "variantKey": "gross",
+      "variantLabel": "Groß",
       "values": {},
       "usable": true,
       "notes": null,
       "cutouts": [],
       "finish": null,
+      "archived": false,
       "createdAt": "<time>",
-      "updatedAt": "<time>",
-      "partName": "Kiste Eins, importiert",
-      "variantLabel": "Groß",
-      "archived": false
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518563,7 +518687,9 @@
       "id": "<id5>",
       "label": "K-02",
       "partId": "c47a1090-0000-4000-8000-000000000001",
+      "partName": "Kiste Eins, importiert",
       "variantKey": "klein",
+      "variantLabel": "Klein",
       "values": {},
       "usable": false,
       "notes": "Verliehen",
@@ -518580,11 +518706,9 @@
         "description": "Weiß gestrichen",
         "confirmedAt": "<time>"
       },
+      "archived": false,
       "createdAt": "<time>",
-      "updatedAt": "<time>",
-      "partName": "Kiste Eins, importiert",
-      "variantLabel": "Klein",
-      "archived": false
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518641,17 +518765,17 @@
       "id": "<id5>",
       "label": "K-02",
       "partId": "c47a1090-0000-4000-8000-000000000001",
+      "partName": "Kiste Eins, importiert",
       "variantKey": "klein",
+      "variantLabel": "Klein",
       "values": {},
       "usable": false,
       "notes": "Verliehen",
       "cutouts": [],
       "finish": null,
+      "archived": false,
       "createdAt": "<time>",
-      "updatedAt": "<time>",
-      "partName": "Kiste Eins, importiert",
-      "variantLabel": "Klein",
-      "archived": false
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518663,17 +518787,17 @@
       "id": "<id5>",
       "label": "K-02",
       "partId": "c47a1090-0000-4000-8000-000000000001",
+      "partName": "Kiste Eins, importiert",
       "variantKey": "klein",
+      "variantLabel": "Klein",
       "values": {},
       "usable": false,
       "notes": "Verliehen",
       "cutouts": [],
       "finish": null,
+      "archived": true,
       "createdAt": "<time>",
-      "updatedAt": "<time>",
-      "partName": "Kiste Eins, importiert",
-      "variantLabel": "Klein",
-      "archived": true
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518695,7 +518819,9 @@
         "id": "<id4>",
         "label": "K-01",
         "partId": "c47a1090-0000-4000-8000-000000000001",
+        "partName": "Kiste Eins, importiert",
         "variantKey": "klein",
+        "variantLabel": "Klein",
         "values": {},
         "usable": true,
         "notes": "Linke Kante bestoßen",
@@ -518709,11 +518835,9 @@
           }
         ],
         "finish": null,
+        "archived": false,
         "createdAt": "<time>",
-        "updatedAt": "<time>",
-        "partName": "Kiste Eins, importiert",
-        "variantLabel": "Klein",
-        "archived": false
+        "updatedAt": "<time>"
       }
     ]
   },
@@ -518727,7 +518851,9 @@
         "id": "<id4>",
         "label": "K-01",
         "partId": "c47a1090-0000-4000-8000-000000000001",
+        "partName": "Kiste Eins, importiert",
         "variantKey": "klein",
+        "variantLabel": "Klein",
         "values": {},
         "usable": true,
         "notes": "Linke Kante bestoßen",
@@ -518741,27 +518867,25 @@
           }
         ],
         "finish": null,
+        "archived": false,
         "createdAt": "<time>",
-        "updatedAt": "<time>",
-        "partName": "Kiste Eins, importiert",
-        "variantLabel": "Klein",
-        "archived": false
+        "updatedAt": "<time>"
       },
       {
         "id": "<id5>",
         "label": "K-02",
         "partId": "c47a1090-0000-4000-8000-000000000001",
+        "partName": "Kiste Eins, importiert",
         "variantKey": "klein",
+        "variantLabel": "Klein",
         "values": {},
         "usable": false,
         "notes": "Verliehen",
         "cutouts": [],
         "finish": null,
+        "archived": true,
         "createdAt": "<time>",
-        "updatedAt": "<time>",
-        "partName": "Kiste Eins, importiert",
-        "variantLabel": "Klein",
-        "archived": true
+        "updatedAt": "<time>"
       }
     ]
   },
@@ -518772,19 +518896,19 @@
     "status": 201,
     "body": {
       "id": "<id6>",
-      "partId": "c47a1090-0000-4000-8000-000000000001",
       "label": "K-02",
+      "partId": "c47a1090-0000-4000-8000-000000000001",
+      "partName": "Kiste Eins, importiert",
       "variantKey": "klein",
+      "variantLabel": "Klein",
       "values": {},
       "usable": true,
       "notes": null,
       "cutouts": [],
       "finish": null,
+      "archived": false,
       "createdAt": "<time>",
-      "updatedAt": "<time>",
-      "partName": "Kiste Eins, importiert",
-      "variantLabel": "Klein",
-      "archived": false
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518823,17 +518947,17 @@
       "id": "<id6>",
       "label": "K-02",
       "partId": "c47a1090-0000-4000-8000-000000000001",
+      "partName": "Kiste Eins, importiert",
       "variantKey": "klein",
+      "variantLabel": "Klein",
       "values": {},
       "usable": true,
       "notes": null,
       "cutouts": [],
       "finish": null,
+      "archived": true,
       "createdAt": "<time>",
-      "updatedAt": "<time>",
-      "partName": "Kiste Eins, importiert",
-      "variantLabel": "Klein",
-      "archived": true
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518845,17 +518969,17 @@
       "id": "<id5>",
       "label": "K-02",
       "partId": "c47a1090-0000-4000-8000-000000000001",
+      "partName": "Kiste Eins, importiert",
       "variantKey": "klein",
+      "variantLabel": "Klein",
       "values": {},
       "usable": false,
       "notes": "Verliehen",
       "cutouts": [],
       "finish": null,
+      "archived": false,
       "createdAt": "<time>",
-      "updatedAt": "<time>",
-      "partName": "Kiste Eins, importiert",
-      "variantLabel": "Klein",
-      "archived": false
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518868,7 +518992,9 @@
         "id": "<id4>",
         "label": "K-01",
         "partId": "c47a1090-0000-4000-8000-000000000001",
+        "partName": "Kiste Eins, importiert",
         "variantKey": "klein",
+        "variantLabel": "Klein",
         "values": {},
         "usable": true,
         "notes": "Linke Kante bestoßen",
@@ -518882,43 +519008,41 @@
           }
         ],
         "finish": null,
+        "archived": false,
         "createdAt": "<time>",
-        "updatedAt": "<time>",
-        "partName": "Kiste Eins, importiert",
-        "variantLabel": "Klein",
-        "archived": false
+        "updatedAt": "<time>"
       },
       {
         "id": "<id5>",
         "label": "K-02",
         "partId": "c47a1090-0000-4000-8000-000000000001",
+        "partName": "Kiste Eins, importiert",
         "variantKey": "klein",
+        "variantLabel": "Klein",
         "values": {},
         "usable": false,
         "notes": "Verliehen",
         "cutouts": [],
         "finish": null,
+        "archived": false,
         "createdAt": "<time>",
-        "updatedAt": "<time>",
-        "partName": "Kiste Eins, importiert",
-        "variantLabel": "Klein",
-        "archived": false
+        "updatedAt": "<time>"
       },
       {
         "id": "<id6>",
         "label": "K-02",
         "partId": "c47a1090-0000-4000-8000-000000000001",
+        "partName": "Kiste Eins, importiert",
         "variantKey": "klein",
+        "variantLabel": "Klein",
         "values": {},
         "usable": true,
         "notes": null,
         "cutouts": [],
         "finish": null,
+        "archived": true,
         "createdAt": "<time>",
-        "updatedAt": "<time>",
-        "partName": "Kiste Eins, importiert",
-        "variantLabel": "Klein",
-        "archived": true
+        "updatedAt": "<time>"
       }
     ]
   },
@@ -518948,10 +519072,10 @@
       "materialKey": "gummifuss-50",
       "partId": null,
       "variantKey": null,
-      "quantity": 40,
-      "updatedAt": "<time>",
       "name": "Gummifuß 50 × 50 mm",
-      "variantLabel": null
+      "variantLabel": null,
+      "quantity": 40,
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518964,10 +519088,10 @@
       "materialKey": "gummifuss-50",
       "partId": null,
       "variantKey": null,
-      "quantity": 35,
-      "updatedAt": "<time>",
       "name": "Gummifuß 50 × 50 mm",
-      "variantLabel": null
+      "variantLabel": null,
+      "quantity": 35,
+      "updatedAt": "<time>"
     }
   },
   {
@@ -518980,10 +519104,10 @@
       "materialKey": null,
       "partId": "5a17e9a0-0000-4000-8000-000000000002",
       "variantKey": "600",
-      "quantity": 12,
-      "updatedAt": "<time>",
       "name": "Steckfuß",
-      "variantLabel": "60 cm"
+      "variantLabel": "60 cm",
+      "quantity": 12,
+      "updatedAt": "<time>"
     }
   },
   {
@@ -519014,10 +519138,10 @@
       "materialKey": null,
       "partId": "5a17e9a0-0000-4000-8000-000000000001",
       "variantKey": "standard",
-      "quantity": 3,
-      "updatedAt": "<time>",
       "name": "Stützdreieck",
-      "variantLabel": "50 × 120 cm"
+      "variantLabel": "50 × 120 cm",
+      "quantity": 3,
+      "updatedAt": "<time>"
     }
   },
   {
@@ -519094,30 +519218,30 @@
         "materialKey": "gummifuss-50",
         "partId": null,
         "variantKey": null,
-        "quantity": 35,
-        "updatedAt": "<time>",
         "name": "Gummifuß 50 × 50 mm",
-        "variantLabel": null
+        "variantLabel": null,
+        "quantity": 35,
+        "updatedAt": "<time>"
       },
       {
         "id": "<id8>",
         "materialKey": null,
         "partId": "5a17e9a0-0000-4000-8000-000000000002",
         "variantKey": "600",
-        "quantity": 12,
-        "updatedAt": "<time>",
         "name": "Steckfuß",
-        "variantLabel": "60 cm"
+        "variantLabel": "60 cm",
+        "quantity": 12,
+        "updatedAt": "<time>"
       },
       {
         "id": "<id9>",
         "materialKey": null,
         "partId": "5a17e9a0-0000-4000-8000-000000000001",
         "variantKey": "standard",
-        "quantity": 3,
-        "updatedAt": "<time>",
         "name": "Stützdreieck",
-        "variantLabel": "50 × 120 cm"
+        "variantLabel": "50 × 120 cm",
+        "quantity": 3,
+        "updatedAt": "<time>"
       }
     ]
   },
@@ -519144,10 +519268,10 @@
       "materialKey": "schraube-test",
       "partId": null,
       "variantKey": null,
-      "quantity": 200,
-      "updatedAt": "<time>",
       "name": "Schraube",
-      "variantLabel": null
+      "variantLabel": null,
+      "quantity": 200,
+      "updatedAt": "<time>"
     }
   },
   {
@@ -519170,30 +519294,30 @@
         "materialKey": "gummifuss-50",
         "partId": null,
         "variantKey": null,
-        "quantity": 35,
-        "updatedAt": "<time>",
         "name": "Gummifuß 50 × 50 mm",
-        "variantLabel": null
+        "variantLabel": null,
+        "quantity": 35,
+        "updatedAt": "<time>"
       },
       {
         "id": "<id8>",
         "materialKey": null,
         "partId": "5a17e9a0-0000-4000-8000-000000000002",
         "variantKey": "600",
-        "quantity": 12,
-        "updatedAt": "<time>",
         "name": "Steckfuß",
-        "variantLabel": "60 cm"
+        "variantLabel": "60 cm",
+        "quantity": 12,
+        "updatedAt": "<time>"
       },
       {
         "id": "<id9>",
         "materialKey": null,
         "partId": "5a17e9a0-0000-4000-8000-000000000001",
         "variantKey": "standard",
-        "quantity": 3,
-        "updatedAt": "<time>",
         "name": "Stützdreieck",
-        "variantLabel": "50 × 120 cm"
+        "variantLabel": "50 × 120 cm",
+        "quantity": 3,
+        "updatedAt": "<time>"
       }
     ]
   },

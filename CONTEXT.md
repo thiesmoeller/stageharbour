@@ -111,7 +111,7 @@ A Bauteil that forms a wall face, such as the group's 1.20 × 2.40 metre panel. 
 _Was_: Physical panel (the physical piece is now a Bestandsstück)
 
 **Surface finish**:
-How a face is clad in the Raumsicht: matte RAL paint, or a surface from the app-owned material library (wood, fabric, stone, …) with optional scale and grain direction. Not a Three.js material object.
+How a face is clad in the Raumsicht: matte RAL paint, or a surface from the material library (Pascal finishes and curated Poly Haven CC0 PBR, `library:<id>`) with optional scale in millimetres and grain direction. Not a Three.js material object.
 _Avoid_: Material (alone)
 
 **Face surfacing**:

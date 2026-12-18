@@ -16,6 +16,12 @@ test('hosted pages block framing and unrelated scripts, keep secrets out of refe
   const page = await app.inject('/');
   assert.match(String(page.headers['content-security-policy']), /frame-ancestors 'none'/);
   assert.match(String(page.headers['content-security-policy']), /script-src 'self' 'wasm-unsafe-eval';/);
+  const csp = String(page.headers['content-security-policy']);
+  assert.match(csp, /img-src[^;]*https:\/\/dl\.polyhaven\.org/);
+  assert.match(csp, /img-src[^;]*https:\/\/cdn\.polyhaven\.com/);
+  assert.match(csp, /connect-src[^;]*https:\/\/dl\.polyhaven\.org/);
+  assert.match(csp, /connect-src[^;]*https:\/\/cdn\.polyhaven\.com/);
+  assert.match(csp, /connect-src[^;]*https:\/\/editor\.pascal\.app/);
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
   assert.match(String(page.headers['strict-transport-security']), /max-age=31536000/);
   assert.equal((await app.inject('/api/me')).headers['cache-control'], 'no-store');

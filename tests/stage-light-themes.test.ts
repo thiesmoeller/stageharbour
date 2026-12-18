@@ -26,6 +26,7 @@ test('every light theme id has complete, well-formed data', () => {
     }
     assert.ok(theme.key.position[1] > 0, `${id}: key light must be above the stage`);
     assert.ok(theme.toneMappingExposure > 0);
+    assert.ok(theme.environmentIntensity > 0 && theme.environmentIntensity < 1, `${id}: IBL must light metals without replacing the theme lights`);
     assert.ok(theme.shadow.intensity > 0 && theme.shadow.intensity <= 1);
     assert.ok(theme.shadow.bias < 0 && theme.shadow.normalBias > 0 && theme.shadow.radius > 0);
     assert.ok(Number.isInteger(Math.log2(theme.shadow.mapSize)));

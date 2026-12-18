@@ -5,6 +5,7 @@ import {
   materialSchema, normalizeParameterValue, partDefinitionSchema, partLibrarySchema, variantValues,
   type PartDefinition, type PartParameter,
 } from '../src/shared/parts/definition.js';
+import { libraryMaterial, MATERIAL_LIBRARY } from '../src/shared/materialLibrary.js';
 import { definitionDependencies, definitionFormulaSites } from '../src/shared/parts/sites.js';
 import {
   STARTER_BRACE, STARTER_DECK, STARTER_LIBRARY, STARTER_MATERIALS, STARTER_PARTS, STARTER_WALL,
@@ -43,6 +44,19 @@ test('the starter library and the test fixtures are valid', () => {
   }
   // Parsing gives the same data back: the schema has no defaults and no transforms on valid input.
   assert.deepEqual(partLibrarySchema.parse(STARTER_LIBRARY), STARTER_LIBRARY);
+});
+
+test('every starter material library finish resolves in MATERIAL_LIBRARY', () => {
+  const libraryIds = new Set(MATERIAL_LIBRARY.map(item => item.id));
+  for (const material of STARTER_MATERIALS) {
+    if (!material.finish) continue;
+    assert.equal(material.finish.kind, 'library', `${material.key} finish kind`);
+    if (material.finish.kind !== 'library') continue;
+    const resolved = libraryMaterial(material.finish.ref);
+    assert.ok(resolved, `${material.key} finish ${material.finish.ref} resolves via libraryMaterial`);
+    assert.ok(libraryIds.has(resolved.id), `${material.key} finish id ${resolved.id} is in MATERIAL_LIBRARY`);
+    assert.equal(material.finish.ref, `library:${resolved.id}`);
+  }
 });
 
 test('unknown keys are rejected at every level', () => {
