@@ -10,6 +10,7 @@ import { listStockCounts, listStockItems } from '../partsApi.js';
 import type { PartSummary, StockItem } from '../../shared/parts/catalog.js';
 import { isHingeConnectable } from '../../shared/parts/definition.js';
 import { STARTER_PART_IDS } from '../../shared/parts/starter/index.js';
+import { canonicalPartCategory } from '../../shared/parts/starter/names.js';
 import { supportingSurfaces } from '../../shared/levels.js';
 import { history, redo, undo } from '../../shared/history.js';
 import type { Asset } from '../../shared/assets.js';
@@ -169,22 +170,46 @@ function withConnection(
   const targetConn = targetItem?.connectors.find(c => c.id === connection.target);
   const isHingeConnector = movingConn?.kind === 'hinge-edge' || targetConn?.kind === 'hinge-edge';
   if (isHingeConnector && !hingeCapable) return layout;
+  const jointMeta = hingeCapable
+    ? {
+        hardware: DEFAULT_JOINT_HARDWARE,
+        variant: DEFAULT_JOINT_HINGE_VARIANT,
+        count: DEFAULT_HINGES_PER_JOINT,
+      }
+    : { count: 0 };
+  const added: Joint[] = [{
+    id: crypto.randomUUID(),
+    a: { object: moving, connector: connection.moving },
+    b: { object: connection.targetObject, connector: connection.target },
+    ...jointMeta,
+  }];
+  // Special case: two walls placed back-to-back (180° opposed) align on both side edges — hinge both sides.
+  if (isHingeConnector && hingeCapable && movingItem && targetItem) {
+    const radA = (movingItem.object.rotation * Math.PI) / 180;
+    const radB = (targetItem.object.rotation * Math.PI) / 180;
+    const backDot = Math.sin(radA) * Math.sin(radB) + Math.cos(radA) * Math.cos(radB);
+    if (backDot < -0.7) {
+      const otherMoving = movingItem.connectors.find(c => c.path.length === 0 && c.kind === 'hinge-edge' && c.id !== connection.moving);
+      const otherTarget = targetItem.connectors.find(c => c.path.length === 0 && c.kind === 'hinge-edge' && c.id !== connection.target);
+      if (otherMoving && otherTarget) {
+        const dist = Math.hypot(otherMoving.position.x - otherTarget.position.x, otherMoving.position.z - otherTarget.position.z);
+        if (dist <= 100) {
+          added.push({
+            id: crypto.randomUUID(),
+            a: { object: moving, connector: otherMoving.id },
+            b: { object: connection.targetObject, connector: otherTarget.id },
+            ...jointMeta,
+          });
+        }
+      }
+    }
+  }
+  const replaced = new Set(added.map(j => `${j.a.object}:${j.a.connector}`));
   return {
     ...layout,
     joints: [
-      ...layout.joints.filter(joint => !(joint.a.object === moving && joint.a.connector === connection.moving)),
-      {
-        id: crypto.randomUUID(),
-        a: { object: moving, connector: connection.moving },
-        b: { object: connection.targetObject, connector: connection.target },
-        ...(hingeCapable
-          ? {
-              hardware: DEFAULT_JOINT_HARDWARE,
-              variant: DEFAULT_JOINT_HINGE_VARIANT,
-              count: DEFAULT_HINGES_PER_JOINT,
-            }
-          : { count: 0 }),
-      },
+      ...layout.joints.filter(joint => !replaced.has(`${joint.a.object}:${joint.a.connector}`)),
+      ...added,
     ],
   };
 }
@@ -1253,7 +1278,8 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       .map((part, index) => ({ part, index }))
       .sort((a, b) => rank(a.part.id) - rank(b.part.id) || a.index - b.index);
     for (const { part } of essentials) {
-      byCategory.set(part.category, [...byCategory.get(part.category) ?? [], ...insertChoices(part)]);
+      const group = canonicalPartCategory(part.category);
+      byCategory.set(group, [...byCategory.get(group) ?? [], ...insertChoices(part)]);
     }
     const order = (category: string) => { const at = CATEGORY_ORDER.indexOf(category); return at < 0 ? CATEGORY_ORDER.length : at; };
     return [...byCategory].map(([category, choices]) => ({ category, choices }))

@@ -1,20 +1,30 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { planCreatePart, planSavePart, sortMaterials } from '../../../shared/parts/catalogPlans.js';
-import { partLibraryJsonSchema } from '../../../shared/parts/definition.js';
+import { MATERIAL_LIBRARY, libraryMaterial, toLibraryRef } from '../../../shared/materialLibrary.js';
+import {
+  planCreatePart,
+  planMaterialDelete,
+  planMaterialUpsert,
+  planSavePart,
+  sortMaterials,
+} from '../../../shared/parts/catalogPlans.js';
+import { materialSchema, partLibraryJsonSchema } from '../../../shared/parts/definition.js';
 import { resolvePart } from '../../../shared/parts/resolve.js';
-import { partDefinition } from '../../db/schema.js';
+import { RAL_PAINT_SWATCHES } from '../../../shared/ral.js';
+import { material as materialTable, partDefinition, surfaceDefinition } from '../../db/schema.js';
 import {
   addLatestRevision,
   contextFor,
   findPart,
   insertNewPart,
+  loadLatestDefinitions,
   loadMaterials,
   readDetail,
   readSummaries,
 } from '../../parts/data.js';
+import { requireRegistrySurfaces } from '../../surfaces/validate.js';
 import {
   errorResult, formatToolError, jsonResult, recordMcpAudit, requireWrite, type McpToolContext,
 } from '../context.js';
@@ -46,12 +56,169 @@ export function registerPartTools(server: McpServer, ctx: McpToolContext) {
   });
 
   server.registerTool('list_materials', {
-    description: 'List all materials available in the workspace Part Library (keys, kinds, dimensions, colors, weights). Use these exact keys when authoring new parts.',
+    description: 'List all materials available in the workspace Part Library (keys, kinds, dimensions, colors, finishes, weights). Use these exact keys when authoring new parts.',
     annotations: { readOnlyHint: true },
   }, async () => {
     try {
       const map = await loadMaterials(ctx.db, workspaceId);
       return jsonResult({ materials: sortMaterials([...map.values()]) });
+    } catch (err) {
+      return formatToolError(err);
+    }
+  });
+
+  server.registerTool('list_surface_finishes', {
+    description: 'Discover available surface finishes for materials and part faces: built-in library finishes (`library:<id>`), RAL paint swatches, and custom workspace/production registry surfaces.',
+    inputSchema: {
+      category: z.string().optional().describe('Optional library category filter (e.g. "concrete", "laminate", "wood", "metal", "colors")'),
+      query: z.string().optional().describe('Optional case-insensitive substring filter across id, label, category, description, and surfaces'),
+      productionId: z.uuid().optional().describe('Optional production UUID to include production-scoped registry surfaces alongside workspace-scoped ones'),
+      includeArchived: z.boolean().optional().describe('Include archived custom registry surfaces (default false)'),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ category, query, productionId, includeArchived }) => {
+    try {
+      const cat = category?.trim().toLowerCase();
+      const q = query?.trim().toLowerCase();
+      const matchesQuery = (fields: readonly (string | undefined)[]) =>
+        !q || fields.some(value => value?.toLowerCase().includes(q));
+
+      const categories = [...new Set(MATERIAL_LIBRARY.map(item => item.category))].sort();
+      const library = MATERIAL_LIBRARY
+        .filter(item => (!cat || item.category.toLowerCase() === cat))
+        .filter(item => matchesQuery([item.id, item.label, item.category, item.description, ...(item.surfaces ?? [])]))
+        .map(item => ({
+          ref: toLibraryRef(item.id),
+          id: item.id,
+          label: item.label,
+          category: item.category,
+          ...(item.surfaces ? { surfaces: item.surfaces } : {}),
+          ...(item.description ? { description: item.description } : {}),
+          previewColor: item.previewColor,
+          color: item.color,
+          roughness: item.roughness,
+          metalness: item.metalness,
+          textured: Boolean(item.maps.albedo),
+        }));
+
+      const paint = RAL_PAINT_SWATCHES
+        .filter(swatch => matchesQuery([swatch.code, swatch.name, `RAL ${swatch.code}`]))
+        .map(swatch => ({
+          ral: swatch.code,
+          name: swatch.name,
+          hex: swatch.hex,
+        }));
+
+      const scopeFilter = productionId
+        ? or(isNull(surfaceDefinition.productionId), eq(surfaceDefinition.productionId, productionId))
+        : isNull(surfaceDefinition.productionId);
+      const registryRows = await ctx.db.select({
+        id: surfaceDefinition.id,
+        productionId: surfaceDefinition.productionId,
+        name: surfaceDefinition.name,
+        description: surfaceDefinition.description,
+        definition: surfaceDefinition.definition,
+        archived: surfaceDefinition.archived,
+      }).from(surfaceDefinition)
+        .where(and(
+          eq(surfaceDefinition.workspaceId, workspaceId),
+          scopeFilter,
+          includeArchived ? undefined : eq(surfaceDefinition.archived, false),
+        ))
+        .orderBy(asc(surfaceDefinition.name));
+
+      const registry = registryRows
+        .filter(row => matchesQuery([row.id, row.name, row.description]))
+        .map(row => ({
+          surfaceId: row.id,
+          scope: row.productionId ? 'production' as const : 'workspace' as const,
+          productionId: row.productionId,
+          name: row.name,
+          description: row.description,
+          tileWidthMm: row.definition.tileWidthMm,
+          tileHeightMm: row.definition.tileHeightMm,
+          baseColorFactor: row.definition.baseColorFactor,
+          roughnessFactor: row.definition.roughnessFactor,
+          metallicFactor: row.definition.metallicFactor,
+          archived: row.archived,
+        }));
+
+      return jsonResult({ categories, library, paint, registry });
+    } catch (err) {
+      return formatToolError(err);
+    }
+  });
+
+  server.registerTool('upsert_material', {
+    description: 'Create or update a material in the workspace Part Library (profile, sheet, hardware, or fabric), including its display color and optional surface finish (`paint`, `library`, or `registry`). Call `list_surface_finishes` first to discover valid `library:<id>` refs and registry surface IDs.',
+    inputSchema: {
+      material: z.record(z.string(), z.unknown()).describe('Valid PartMaterial JSON object (see get_part_schema -> $defs material schema)'),
+    },
+    annotations: { readOnlyHint: false },
+  }, async ({ material: rawMaterial }) => {
+    const denied = requireWrite(ctx, 'parts');
+    if (denied) return errorResult(denied);
+    try {
+      const parsed = materialSchema.safeParse(rawMaterial);
+      if (!parsed.success) {
+        return errorResult(`Invalid material definition: ${JSON.stringify(parsed.error.issues)}`);
+      }
+      const next = parsed.data;
+      if (next.finish?.kind === 'library' && !libraryMaterial(next.finish.ref)) {
+        return errorResult(`Unknown library finish "${next.finish.ref}". Call list_surface_finishes to inspect valid library refs.`);
+      }
+
+      const now = ctx.clock();
+      const result = await ctx.db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspaceId}), hashtext('materials'))`);
+        await requireRegistrySurfaces(tx, workspaceId, null, next);
+        const existing = (await loadMaterials(tx, workspaceId)).get(next.key);
+        const plan = planMaterialUpsert(next, existing, await loadLatestDefinitions(tx, workspaceId));
+        if (!plan.ok) {
+          throw new Error(plan.failure.message);
+        }
+        await tx.insert(materialTable).values({
+          workspaceId,
+          key: next.key,
+          definition: next,
+          createdAt: now,
+          updatedAt: now,
+        }).onConflictDoUpdate({
+          target: [materialTable.workspaceId, materialTable.key],
+          set: { definition: next, updatedAt: now },
+        });
+        return plan.value;
+      });
+
+      await recordMcpAudit(ctx, result.created ? 'create_material' : 'update_material', next.key);
+      return jsonResult({ created: result.created, material: next });
+    } catch (err) {
+      return formatToolError(err);
+    }
+  });
+
+  server.registerTool('delete_material', {
+    description: 'Delete an unused material from the workspace Part Library. Fails if any latest part revision still references the material.',
+    inputSchema: {
+      key: z.string().min(1).max(60).describe('Material key to delete (from list_materials)'),
+    },
+    annotations: { readOnlyHint: false },
+  }, async ({ key }) => {
+    const denied = requireWrite(ctx, 'parts');
+    if (denied) return errorResult(denied);
+    try {
+      await ctx.db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspaceId}), hashtext('materials'))`);
+        const existing = (await loadMaterials(tx, workspaceId)).get(key);
+        const plan = planMaterialDelete(key, existing, await loadLatestDefinitions(tx, workspaceId));
+        if (!plan.ok) {
+          throw new Error(plan.failure.message);
+        }
+        await tx.delete(materialTable).where(and(eq(materialTable.workspaceId, workspaceId), eq(materialTable.key, key)));
+      });
+
+      await recordMcpAudit(ctx, 'delete_material', key);
+      return jsonResult({ deleted: true, key });
     } catch (err) {
       return formatToolError(err);
     }

@@ -180,4 +180,11 @@ test('a brace still snaps cleanly to the back brace-mount connector of a wall', 
   const dy = wallStuetze.position.z - braceWand.position.z + 20;
   const snapped = transformLayoutGesture(layout, venue, [member(ids.brace)], { x: dx, y: dy, rotation: 0 }, 'translate', false, resolved);
   assert.deepEqual(snapped.connection, { moving: 'wand', targetObject: ids.wallA, target: 'stuetze' });
+
+  // Stiffening framing timbers on left/right stiles also accept brace-mount snaps.
+  const wallLeftStile = resolved.find(o => o.object.id === ids.wallA)!.connectors.find(c => c.id === 'stuetze-links')!;
+  const dxL = wallLeftStile.position.x - braceWand.position.x + 15;
+  const dyL = wallLeftStile.position.z - braceWand.position.z + 15;
+  const snappedLeft = transformLayoutGesture(layout, venue, [member(ids.brace)], { x: dxL, y: dyL, rotation: 0 }, 'translate', false, resolved);
+  assert.deepEqual(snappedLeft.connection, { moving: 'wand', targetObject: ids.wallA, target: 'stuetze-links' });
 });

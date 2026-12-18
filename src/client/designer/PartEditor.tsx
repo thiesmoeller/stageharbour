@@ -82,7 +82,8 @@ export function PartEditor(props: PartEditorProps) {
       </button>)}
     </div>
     {panel('options', <OptionsPanel definition={definition} onChange={onChange} issues={issues} disabled={disabled}
-      previewVariant={props.previewVariant} onPreviewVariant={props.onPreviewVariant} favourite={props.favourite} onFavourite={props.onFavourite} />,
+      previewVariant={props.previewVariant} onPreviewVariant={props.onPreviewVariant} favourite={props.favourite} onFavourite={props.onFavourite}
+      categories={props.library.map(part => part.category)} />,
     'designer-section-measures')}
     {panel('attributes', <AttributesPanel definition={definition} onChange={onChange} resolved={resolved} issues={issues} materials={materials}
       disabled={disabled} selection={selection} library={props.library} childDefinition={props.childDefinition} onUpgradeChild={props.onUpgradeChild}

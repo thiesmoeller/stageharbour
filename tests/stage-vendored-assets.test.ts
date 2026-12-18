@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { MATERIAL_ASSET_BASE_URL, MODEL_ASSET_BASE_URL, materialAssetUrl, modelAssetUrl } from '../src/shared/assetHosts.js';
 import {
-  LIBRARY_REF_PREFIX, MATERIAL_LIBRARY, libraryIdFromRef, libraryMaterial, libraryMaterialById, libraryTextureUrl, libraryThumbnailUrl,
+  LIBRARY_REF_PREFIX, MATERIAL_LIBRARY, VENDORED_MATERIAL_LIBRARY, libraryIdFromRef, libraryMaterial, libraryMaterialById, libraryTextureUrl, libraryThumbnailUrl,
   toLibraryRef,
 } from '../src/client/stage/materialLibrary.js';
 import { MODEL_CATALOG, catalogModelById, catalogModelUrl, catalogThumbnailUrl, searchCatalogModels } from '../src/client/stage/modelCatalog.js';
@@ -20,10 +20,13 @@ const VENDORED = {
 };
 
 test('the material library keeps every id that was published when it was vendored', () => {
-  const ids = MATERIAL_LIBRARY.map(item => item.id);
-  assert.equal(ids.length, VENDORED.materials.count);
-  assert.equal(new Set(ids).size, ids.length, 'material ids are unique');
-  assert.equal(idDigest(ids), VENDORED.materials.digest);
+  const vendoredIds = VENDORED_MATERIAL_LIBRARY.map(item => item.id);
+  assert.equal(vendoredIds.length, VENDORED.materials.count);
+  assert.equal(new Set(vendoredIds).size, vendoredIds.length, 'vendored material ids are unique');
+  assert.equal(idDigest(vendoredIds), VENDORED.materials.digest);
+  const allIds = MATERIAL_LIBRARY.map(item => item.id);
+  assert.equal(new Set(allIds).size, allIds.length, 'all material ids are unique');
+  assert.ok(libraryMaterial('library:laminate-white-gloss'), 'StageHarbour white gloss laminate preset is available');
 });
 
 test('the model catalogue keeps every id that was published when it was vendored', () => {

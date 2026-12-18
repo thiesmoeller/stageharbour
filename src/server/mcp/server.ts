@@ -29,11 +29,12 @@ export const STAGEHARBOUR_MCP_INSTRUCTIONS = `You are connected to StageHarbour,
 4. **Add show dates & load-in**: Use \`add_performance\` for show dates (they automatically appear in the team schedule and sync to external calendars) and \`add_session\` for rehearsals/load-in/strike. Use \`add_schedule_event\` only for standalone team calendar entries not tied to a booking.
 5. **Log the email & follow-ups**: When you have coordination access, use \`upsert_contact\` for new venue contacts and \`log_conversation\` (\`channel: "email"\`) to attach a concise summary and decision to the booking. Create any open questions as \`create_task\` with \`purpose: "venueQuestion"\`.
 
-## Authoring New Parts (Bauteile) Workflow
+## Authoring New Parts (Bauteile) & Materials Workflow
 1. Call \`list_materials\` and \`get_part_schema\` (and optionally \`list_parts\` + \`get_part\` on a starter part for idiomatic structure).
-2. Draft a parametric \`PartDefinition\` in millimetres (\`+X\` right, \`+Y\` up from floor \`y=0\`, \`+Z\` toward audience) using real workspace material keys.
-3. Call \`validate_part\` to check formulas, parameter ranges, bounds, weight, and cut list — fix any reported \`issues\` before saving.
-4. Call \`create_part\` (or \`save_part_revision\` to iterate on an existing part). Saved parts are immediately available in the workspace Part Library for placement in any production scene.
+2. If a part needs a material or surface finish not yet in the workspace, call \`list_surface_finishes\` to discover valid built-in \`library:<id>\` finishes, RAL paint swatches, and custom registry surfaces, then call \`upsert_material\` to create or update the workspace material.
+3. Draft a parametric \`PartDefinition\` in millimetres (\`+X\` right, \`+Y\` up from floor \`y=0\`, \`+Z\` toward audience) using real workspace material keys (or assign \`material\` keys to \`geometry.bodies\` on editable-geometry parts).
+4. Call \`validate_part\` to check formulas, parameter ranges, bounds, weight, and cut list — fix any reported \`issues\` before saving.
+5. Call \`create_part\` (or \`save_part_revision\` to iterate on an existing part). Saved parts are immediately available in the workspace Part Library for placement in any production scene.
 `;
 
 export function createStageHarbourMcpServer(ctx: McpToolContext, version: string): McpServer {

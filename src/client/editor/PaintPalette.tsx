@@ -14,7 +14,7 @@ import { MATERIAL_LIBRARY, libraryMaterial, toLibraryRef } from '../stage/materi
 import { SurfaceTextureImage, useSurfaceRegistry, useSurfaceTextureSrc } from './SurfaceRegistryContext.js';
 
 const TEXTURED_CATEGORIES = new Set([
-  'wood', 'stone', 'brick', 'tile', 'concrete', 'metal', 'fabric', 'leather', 'roofing', 'ground', 'glass',
+  'wood', 'stone', 'brick', 'tile', 'concrete', 'laminate', 'metal', 'fabric', 'leather', 'roofing', 'ground', 'glass',
 ]);
 const libraryItems = MATERIAL_LIBRARY.filter(item => TEXTURED_CATEGORIES.has(item.category));
 

@@ -108,3 +108,75 @@ test('checkDateRangeAvailability reports nicht_da, conflicting events, holidays,
 
   assert.throws(() => checkDateRangeAvailability('2026-10-18', '2026-10-16', members, events, holidays));
 });
+
+test('referencedMaterialKeys and validateDefinition track materials on editable geometry bodies', async () => {
+  const { referencedMaterialKeys, planMaterialDelete } = await import('../src/shared/parts/catalogPlans.js');
+  const { createPartContext } = await import('../src/shared/parts/definition.js');
+  const { addGeometryRect, geometryHandles, pushPullGeometryFace, setGeometryBodyMaterial } = await import('../src/shared/parts/modelGeometry/designerBridge.js');
+  const { STARTER_MATERIALS } = await import('../src/shared/parts/starter/materials.js');
+  const { validateDefinition } = await import('../src/shared/parts/validate.js');
+
+  const base = {
+    id: '00000000-0000-4000-8000-000000000099',
+    revision: 1,
+    name: 'Stehtisch Test',
+    category: 'Möbel',
+    parameters: [],
+    bodies: [],
+    traits: { stock: 'none' as const },
+  };
+  const rect = addGeometryRect(base, {
+    corner: { x: 0, y: 0, z: 0 },
+    opposite: { x: 500, y: 0, z: 500 },
+    u: { x: 1, y: 0, z: 0 },
+    normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.equal(rect.ok, true);
+  const handle = geometryHandles(rect.definition)[0];
+  assert.ok(handle);
+  const extruded = pushPullGeometryFace(rect.definition, handle, 36);
+  assert.equal(extruded.ok, true);
+  const assigned = setGeometryBodyMaterial(extruded.definition, extruded.definition.geometry!.bodies[0]!.id, 'betonoptik');
+  assert.equal(assigned.ok, true);
+  const part = assigned.definition;
+
+  assert.deepEqual([...referencedMaterialKeys(part)], ['betonoptik']);
+
+  const concrete = {
+    kind: 'hardware' as const,
+    key: 'betonoptik',
+    name: 'Betonoptik',
+    color: '#ababab',
+    finish: { kind: 'library' as const, ref: 'library:concrete-plate', scaleMm: 400 },
+    weightKgPerPiece: 0,
+  };
+  const del = planMaterialDelete('betonoptik', concrete, [part]);
+  assert.equal(del.ok, false);
+
+  const missingCtx = createPartContext({ materials: STARTER_MATERIALS });
+  const invalid = validateDefinition(part, missingCtx);
+  assert.equal(invalid.ok, false);
+  assert.ok(invalid.issues.some(item => item.code === 'unknown-material' && item.material === 'betonoptik'));
+
+  const validCtx = createPartContext({ materials: [...STARTER_MATERIALS, concrete] });
+  const valid = validateDefinition(part, validCtx);
+  assert.equal(valid.ok, true);
+});
+
+test('MCP server registers material management and surface finish discovery tools', async () => {
+  const { createStageHarbourMcpServer } = await import('../src/server/mcp/server.js');
+  const server = createStageHarbourMcpServer({
+    db: {} as never,
+    principal: {
+      scope: 'write',
+      user: { id: 'u-1', name: 'Test', email: 'test@example.com' },
+      workspace: { id: '00000000-0000-4000-8000-000000000001', name: 'HTS', role: 'administrator' },
+    },
+    clock: () => new Date('2026-12-18T10:00:00Z'),
+  } as never, 'test');
+  const registered = (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools;
+  assert.ok(registered.list_materials, 'list_materials registered');
+  assert.ok(registered.list_surface_finishes, 'list_surface_finishes registered');
+  assert.ok(registered.upsert_material, 'upsert_material registered');
+  assert.ok(registered.delete_material, 'delete_material registered');
+});

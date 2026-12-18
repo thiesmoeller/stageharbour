@@ -187,24 +187,43 @@ export function resolveJointPlacements(
       ? { x: (connA.position.x + connB.position.x) / 2, y: (connA.position.z + connB.position.z) / 2 }
       : { x: (itemA.object.x + itemB.object.x) / 2, y: (itemA.object.y + itemB.object.y) / 2 };
 
-    // On the frame side, in the Innenwinkel when the flats meet at a corner.
-    // Each back plane is measured from its own stile, so the pin stays in the crease
-    // even when a 300 mm wall meets a 33 mm flat and the centrelines do not coincide.
-    const connPoint = (conn: typeof connA, item: ResolvedLayoutObject): Vec2 => conn
-      ? { x: conn.position.x, y: conn.position.z }
-      : { x: item.object.x, y: item.object.y };
-    const knuckleXZ = hingeKnuckleXZ(
-      connPoint(connA, itemA),
-      connPoint(connB, itemB),
-      planBack(itemA.transform.rotation),
-      planBack(itemB.transform.rotation),
-      depthOf(itemA),
-      depthOf(itemB),
-      knuckleR * 0.65,
-    );
-
-    const leafADir = norm2(itemA.object.x - seamXZ.x, itemA.object.y - seamXZ.y, { x: -1, y: 0 });
-    const leafBDir = norm2(itemB.object.x - seamXZ.x, itemB.object.y - seamXZ.y, { x: 1, y: 0 });
+    const backA = planBack(itemA.transform.rotation);
+    const backB = planBack(itemB.transform.rotation);
+    const backDot = backA.x * backB.x + backA.y * backB.y;
+    let knuckleXZ: Vec2;
+    let leafADir: Vec2;
+    let leafBDir: Vec2;
+    if (backDot < -0.7) {
+      // Special case: two walls placed back-to-back (180° opposed) mount their hinges on the outer side edges.
+      const midCenterX = (itemA.object.x + itemB.object.x) / 2;
+      const midCenterZ = (itemA.object.y + itemB.object.y) / 2;
+      const outward = norm2(seamXZ.x - midCenterX, seamXZ.y - midCenterZ, { x: 1, y: 0 });
+      knuckleXZ = {
+        x: seamXZ.x + outward.x * (knuckleR * 0.65),
+        y: seamXZ.y + outward.y * (knuckleR * 0.65),
+      };
+      // Leaves span across the side stiles of wall A and wall B (opposite each wall's back normal).
+      leafADir = norm2(-backA.x, -backA.y, { x: 0, y: -1 });
+      leafBDir = norm2(-backB.x, -backB.y, { x: 0, y: 1 });
+    } else {
+      // On the frame side, in the Innenwinkel when the flats meet at a corner.
+      // Each back plane is measured from its own stile, so the pin stays in the crease
+      // even when a 300 mm wall meets a 33 mm flat and the centrelines do not coincide.
+      const connPoint = (conn: typeof connA, item: ResolvedLayoutObject): Vec2 => conn
+        ? { x: conn.position.x, y: conn.position.z }
+        : { x: item.object.x, y: item.object.y };
+      knuckleXZ = hingeKnuckleXZ(
+        connPoint(connA, itemA),
+        connPoint(connB, itemB),
+        backA,
+        backB,
+        depthOf(itemA),
+        depthOf(itemB),
+        knuckleR * 0.65,
+      );
+      leafADir = norm2(itemA.object.x - seamXZ.x, itemA.object.y - seamXZ.y, { x: -1, y: 0 });
+      leafBDir = norm2(itemB.object.x - seamXZ.x, itemB.object.y - seamXZ.y, { x: 1, y: 0 });
+    }
 
     const baseY = Math.max(connA?.position.y ?? itemA.bounds.min.y, connB?.position.y ?? itemB.bounds.min.y);
     const topA = connA?.length ? connA.position.y + connA.length : itemA.bounds.max.y;

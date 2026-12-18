@@ -19024,6 +19024,13 @@
             "weightKgPerM2": 2.7
           },
           {
+            "kind": "hardware",
+            "key": "buche-formholz",
+            "name": "Buche Formholz (natur)",
+            "color": "#d7b07a",
+            "weightKgPerPiece": 0
+          },
+          {
             "kind": "profile",
             "key": "buehnenrahmen-40x68",
             "name": "Bühnenrahmen-Profil 40 × 68 mm (Aluminium)",
@@ -19036,10 +19043,52 @@
           },
           {
             "kind": "hardware",
+            "key": "chrom-gestell",
+            "name": "Stuhlgestell (Chromrohr)",
+            "color": "#c8cdd2",
+            "weightKgPerPiece": 0
+          },
+          {
+            "kind": "hardware",
             "key": "concrete-400",
             "name": "Beton Gehwegplatte 400 × 400 × 50 mm",
             "color": "#9a9a94",
             "weightKgPerPiece": 18
+          },
+          {
+            "kind": "hardware",
+            "key": "figur-akzent-k",
+            "name": "Gliederpuppe · Akzent Kind",
+            "color": "#7fa089",
+            "weightKgPerPiece": 0
+          },
+          {
+            "kind": "hardware",
+            "key": "figur-akzent-m",
+            "name": "Gliederpuppe · Akzent männlich",
+            "color": "#6c8396",
+            "weightKgPerPiece": 0
+          },
+          {
+            "kind": "hardware",
+            "key": "figur-akzent-w",
+            "name": "Gliederpuppe · Akzent weiblich",
+            "color": "#b57b6c",
+            "weightKgPerPiece": 0
+          },
+          {
+            "kind": "hardware",
+            "key": "figur-gelenk",
+            "name": "Gliederpuppe · Gelenk",
+            "color": "#9e8364",
+            "weightKgPerPiece": 0
+          },
+          {
+            "kind": "hardware",
+            "key": "figur-koerper",
+            "name": "Gliederpuppe · Körper",
+            "color": "#d8c5a8",
+            "weightKgPerPiece": 0
           },
           {
             "kind": "hardware",
@@ -19092,6 +19141,13 @@
             "finishFit": "face",
             "weightKgPerM2": 0.32,
             "hemMm": 50
+          },
+          {
+            "kind": "hardware",
+            "key": "polster-dunkelblau",
+            "name": "Stuhlpolster (dunkelblau)",
+            "color": "#1d2d44",
+            "weightKgPerPiece": 0
           },
           {
             "kind": "hardware",
@@ -517661,6 +517717,36 @@
                 "kind": "brace-mount",
                 "at": [
                   0,
+                  0,
+                  "D / 2"
+                ],
+                "axis": [
+                  0,
+                  0,
+                  1
+                ]
+              },
+              {
+                "key": "stuetze-links",
+                "label": "Stiel links",
+                "kind": "brace-mount",
+                "at": [
+                  "-stileX",
+                  0,
+                  "D / 2"
+                ],
+                "axis": [
+                  0,
+                  0,
+                  1
+                ]
+              },
+              {
+                "key": "stuetze-rechts",
+                "label": "Stiel rechts",
+                "kind": "brace-mount",
+                "at": [
+                  "stileX",
                   0,
                   "D / 2"
                 ],

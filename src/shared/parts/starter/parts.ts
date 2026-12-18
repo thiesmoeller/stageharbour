@@ -396,6 +396,8 @@ export const STARTER_WALL: PartDefinition = {
     { key: 'links', label: 'Linke Kante', kind: 'hinge-edge', at: ['-W / 2', 0, 0], axis: [0, 1, 0], length: 'H' },
     { key: 'rechts', label: 'Rechte Kante', kind: 'hinge-edge', at: ['W / 2', 0, 0], axis: [0, 1, 0], length: 'H' },
     { key: 'stuetze', label: 'Rückseite', kind: 'brace-mount', at: [0, 0, 'D / 2'], axis: [0, 0, 1] },
+    { key: 'stuetze-links', label: 'Stiel links', kind: 'brace-mount', at: ['-stileX', 0, 'D / 2'], axis: [0, 0, 1] },
+    { key: 'stuetze-rechts', label: 'Stiel rechts', kind: 'brace-mount', at: ['stileX', 0, 'D / 2'], axis: [0, 0, 1] },
   ],
   traits: {
     faces: [

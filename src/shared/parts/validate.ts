@@ -56,6 +56,7 @@ function staticContextIssues(definition: PartDefinition, context: PartContext): 
     }
   }
   for (const body of definition.bodies) if (body.kind !== 'mesh') material(body.material, BODY_MATERIAL_KINDS[body.kind], { body: body.key });
+  for (const body of definition.geometry?.bodies ?? []) if (body.material) material(body.material, ['sheet', 'fabric', 'profile', 'hardware'], { body: body.id });
   for (const item of definition.hardware ?? []) material(item.material, ['hardware'], { hardware: item.material });
 
   /** Levels of child parts below a definition, or the reason the tree is not usable. */

@@ -172,3 +172,27 @@ test('count=0 joints produce no 3D hinges and BOM sums wall-wall + wall-brace hi
   const hingeRow = lists.hardware.find(row => row.material === DEFAULT_JOINT_HARDWARE);
   assert.equal(hingeRow?.quantity, 5);
 });
+
+test('resolveJointPlacements mounts side-edge hinges on back-to-back walls', () => {
+  // Two 1200 mm walls placed back-to-back (0° and 180°, backs touching at z = 2516.5).
+  const w1 = wall(uid(30), 2000, 2500, 0);
+  const w2 = wall(uid(31), 2000, 2533, 180);
+  const joints: Joint[] = [
+    { id: uid(32), a: { object: w1.id, connector: 'links' }, b: { object: w2.id, connector: 'rechts' }, hardware: DEFAULT_JOINT_HARDWARE, count: 2 },
+    { id: uid(33), a: { object: w1.id, connector: 'rechts' }, b: { object: w2.id, connector: 'links' }, hardware: DEFAULT_JOINT_HARDWARE, count: 2 },
+  ];
+  const objects = resolveLayoutObjects({ schemaVersion: 2, objects: [w1, w2], joints }, index);
+  const placements = resolveJointPlacements(joints, objects);
+
+  assert.equal(placements.length, 2);
+  const left = placements[0]!.hinges[0]!;
+  const right = placements[1]!.hinges[0]!;
+  // Knuckles sit outside the left (x < 1400) and right (x > 2600) side edges at the back-to-back seam z ≈ 2516.5.
+  assert.ok(left.position.x < 1400, `expected left knuckle outside x=1400, got ${left.position.x}`);
+  assert.ok(right.position.x > 2600, `expected right knuckle outside x=2600, got ${right.position.x}`);
+  assert.ok(Math.abs(left.position.z - 2516.5) < 1, `expected z near seam 2516.5, got ${left.position.z}`);
+  assert.ok(Math.abs(right.position.z - 2516.5) < 1, `expected z near seam 2516.5, got ${right.position.z}`);
+  // Leaves span oppositely across each wall's thickness (-Z and +Z).
+  const dot = left.leafADir.x * left.leafBDir.x + left.leafADir.y * left.leafBDir.y;
+  assert.ok(dot < -0.99, `expected opposed leaves across both wall stiles, dot=${dot}`);
+});

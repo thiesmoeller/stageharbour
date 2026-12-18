@@ -122,6 +122,10 @@ function PartInstance({ item }: { item: ResolvedLayoutObject }) {
     () => new Map(materials.map(material => [material.key, material.color])),
     [materials],
   );
+  const catalog = useMemo(
+    () => new Map(materials.map(material => [material.key, material])),
+    [materials],
+  );
   /** Slot groups are per stock material (and face); approximate displayOnly via those keys (e.g. Spanngurt). */
   const displayOnlyMaterials = useMemo(
     () => new Set(meshSolids.filter(solid => solid.displayOnly).map(solid => solid.material)),
@@ -132,7 +136,8 @@ function PartInstance({ item }: { item: ResolvedLayoutObject }) {
     const ownedFactory: Material[] = [];
     const ownedStock: Material[] = [];
     const next: Material[] = partGeometry.slots.map((slot, index) => {
-      const finish = resolveSlotFinish(item.object.finishes, slot.face, slot.band);
+      const finish = resolveSlotFinish(item.object.finishes, slot.face, slot.band)
+        ?? catalog.get(slot.material)?.finish;
       if (finish) {
         const size = partGeometry.slotSizes[index] ?? { widthMm: 1000, heightMm: 1000 };
         const surface = finish.kind === 'registry'
@@ -169,7 +174,7 @@ function PartInstance({ item }: { item: ResolvedLayoutObject }) {
       for (const material of ownedStock) material.dispose();
     };
   }, [
-    partGeometry, finishesKey, colors, displayOnlyMaterials,
+    partGeometry, finishesKey, colors, catalog, displayOnlyMaterials,
     display.shading, display.textures, registry.workspaceId, registry.surfaces, workspaceId,
   ]);
   useEffect(() => {

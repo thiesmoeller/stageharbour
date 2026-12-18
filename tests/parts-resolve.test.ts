@@ -328,7 +328,8 @@ test('Wandelement: full panel and door variant', () => {
 
   const connector = (id: string) => door.connectors.find(item => item.id === id)!;
   assert.deepEqual(door.connectors.map(item => [item.id, item.kind]), [
-    ['links', 'hinge-edge'], ['rechts', 'hinge-edge'], ['stuetze', 'brace-mount'], ['tuer/band', 'hinge-edge'],
+    ['links', 'hinge-edge'], ['rechts', 'hinge-edge'], ['stuetze', 'brace-mount'],
+    ['stuetze-links', 'brace-mount'], ['stuetze-rechts', 'brace-mount'], ['tuer/band', 'hinge-edge'],
   ]);
   assertPoint(connector('links').position, [-600, 0, 0]);
   assertPoint(connector('rechts').position, [600, 0, 0]);
