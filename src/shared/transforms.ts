@@ -1,4 +1,4 @@
-import { braceSolid, type BraceSolid } from './braceTransforms.js';
+import { type BraceSolid } from './braceTransforms.js';
 import { type Layout, type VenueGeometry, type Wall } from './layout.js';
 import { AUDIENCE_FLOOR_ID, stairRise, stairSteps, supportingSurfaces, surfaceElevation, type Platform, type StairUnit } from './levels.js';
 import { placeholderSolid, type Placeholder, type PlaceholderSolid } from './placeholders.js';

@@ -1,7 +1,7 @@
 import type { PartDefinition } from '../definition.js';
 import type { EditResult } from '../directEdit.js';
 import type { Handle } from '../handles.js';
-import { add, cross, dot, length, normalize, scale, sub, type Vec3 } from '../math.js';
+import { cross, dot, length, normalize, sub, type Vec3 } from '../math.js';
 import {
   allocId,
   bodyFaces,

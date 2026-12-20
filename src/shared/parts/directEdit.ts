@@ -90,7 +90,7 @@ function scopeWith(
 }
 
 /** What an optional field that is missing stands for. */
-function missingValue(element: PartBody | PartChild, path: FieldPath, solid: ResolvedSolid | undefined): number | undefined {
+function missingValue(path: FieldPath, solid: ResolvedSolid | undefined): number | undefined {
   const [field, slot] = path;
   if (field === 'rotation' || field === 'roll') return 0;
   if (field === 'section' && solid?.kind === 'beam') return slot === 0 ? solid.size.x : solid.size.z;
@@ -147,7 +147,7 @@ export function setFields(definition: PartDefinition, resolved: Resolved, target
 
   for (const { path, value } of sets) {
     const formula = readPath(element, path) as Formula | undefined;
-    const current = formula === undefined ? missingValue(element, path, solid) : evaluate(formula, scope);
+    const current = formula === undefined ? missingValue(path, solid) : evaluate(formula, scope);
     if (current === undefined) {
       if (formula === undefined) return fail('missing', `Das Feld ${pathKey(path)} fehlt.`);
       locked.push({ path: pathKey(path), formula: String(formula) });
@@ -228,7 +228,7 @@ export function applyWrites(
   for (const { path, change, initial } of merged.values()) {
     if (Math.abs(change) <= EPS) continue;
     const formula = readPath(element, path) as Formula | undefined;
-    const current = formula === undefined ? initial ?? missingValue(element, path, solid) : evaluate(formula, scope);
+    const current = formula === undefined ? initial ?? missingValue(path, solid) : evaluate(formula, scope);
     if (current === undefined) {
       if (formula === undefined) return fail('missing', `Das Feld ${pathKey(path)} fehlt.`);
       return fail('locked', `Gesperrt durch die Formel ${pathKey(path)} = ${formula}.`, [{ path: pathKey(path), formula: String(formula) }]);
@@ -363,7 +363,7 @@ export const moveChild = (definition: PartDefinition, resolved: Resolved, child:
 export type SelectionTargets = { bodies: readonly string[]; children: readonly string[] };
 
 function eachTarget(
-  definition: PartDefinition, resolved: Resolved, targets: SelectionTargets,
+  definition: PartDefinition, targets: SelectionTargets,
   apply: (current: PartDefinition, target: EditTarget) => EditResult,
 ): EditResult {
   let current = definition;
@@ -388,14 +388,14 @@ function eachTarget(
 
 /** Moves every selected body and group by the same vector. */
 export function moveSelection(definition: PartDefinition, resolved: Resolved, targets: SelectionTargets, delta: Vec3): EditResult {
-  return eachTarget(definition, resolved, targets, (current, target) => moveElement(current, resolved, target, delta));
+  return eachTarget(definition, targets, (current, target) => moveElement(current, resolved, target, delta));
 }
 
 /** Turns every selected body and group by the same angle about one pivot. */
 export function rotateSelection(
   definition: PartDefinition, resolved: Resolved, targets: SelectionTargets, axis: Vec3, degrees: number, pivot?: Vec3,
 ): EditResult {
-  return eachTarget(definition, resolved, targets, (current, target) => rotateElement(current, resolved, target, axis, degrees, pivot));
+  return eachTarget(definition, targets, (current, target) => rotateElement(current, resolved, target, axis, degrees, pivot));
 }
 
 function cloneTargets(definition: PartDefinition, targets: SelectionTargets): { definition: PartDefinition; targets: SelectionTargets } | EditFailure {
@@ -875,7 +875,7 @@ export function bindFieldToParameter(
     return { ok: true, definition, parameter: formula.trim() };
   }
   if (typeof formula === 'string') return fail('locked', `Das Feld folgt schon der Formel ${formula}.`, [{ path: pathKey(path), formula }]);
-  const current = formula ?? missingValue(element, path, solidOf(resolved, target));
+  const current = formula ?? missingValue(path, solidOf(resolved, target));
   if (current === undefined) return fail('missing', `Das Feld ${pathKey(path)} fehlt.`);
   const key = identifierFromLabel(definition, label);
   const next = structuredClone(definition);
