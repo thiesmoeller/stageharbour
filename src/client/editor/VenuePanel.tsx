@@ -1,6 +1,7 @@
 import { TouchPlanHelp, TouchToolActions } from './TouchToolActions.js';
 import { HistoryButtons } from './HistoryButtons.js';
 import { usePlanGestures } from './usePlanGestures.js';
+import { snapNotice, snapStatusText } from './snapText.js';
 import { useLocale } from '../i18n.js';
 import { FeedbackButton, useFeedbackAdapter } from '../feedback/Feedback.js';
 import { captureWorkView } from '../feedback/capture.js';
@@ -20,7 +21,7 @@ import { EditorMenu } from './EditorMenu.js';
 import { BufferedNumberInput } from './BufferedNumberInput.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense, type DragEvent, type FormEvent, type PointerEvent } from 'react';
 import type { Asset } from '../../shared/assets.js';
-import { wallFromDrawnSegment, applyVenueResultSchema, saveVenueResultSchema, venueGeometrySchema, type Layout, type VenueGeometry, type Wall } from '../../shared/layout.js';
+import { wallFromDrawnSegment, applyVenueResultSchema, saveVenueResultSchema, venueGeometrySchema, type Layout, type VenueGeometry } from '../../shared/layout.js';
 import { emptyGeometryDocument, type GeometryDocument } from '../../shared/parts/modelGeometry/document.js';
 import { placementOf } from '../../shared/parts/modelGeometry/placement.js';
 import { addCurvedWallWithKernel } from '../../shared/parts/modelGeometry/solidcoreBridge.js';
@@ -53,7 +54,7 @@ import {
   builtInFixtureTypes, defaultFocusTowardCentre, emptyHangPlan, newLightingFixture, nextFixtureLabel, type BuiltInFixtureTypeId, type HangPlan, type LightingFixture,
 } from '../../shared/hangPlan.js';
 import { clampCurtainDrop, curtainFromSegment, type Curtain } from '../../shared/curtains.js';
-import { defaultCentreline, planRotationAt, snapDrawSegment, SNAP_NOTICE, snapStatusText, type SnapGuide, type StageCentreline } from '../../shared/snapping.js';
+import { defaultCentreline, planRotationAt, snapDrawSegment, type SnapGuide, type StageCentreline } from '../../shared/snapping.js';
 import { CentrelineMark, AlignmentGuides, SnapToggle } from './SnapGuides.js';
 import { AudienceViewpointMark } from './AudienceViewpointMark.js';
 import { RotationHandle } from './RotationHandle.js';
@@ -372,7 +373,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       schemaVersion: 1, walls: moved.venue.walls ?? [], braces: [],
       platforms: moved.venue.platforms, stairs: moved.venue.stairs, placeholders: moved.venue.placeholders,
     });
-    setSnapStatus(snapStatusText({ guides: moved.guides })
+    setSnapStatus(snapStatusText(t, { guides: moved.guides })
       ?? (overlaps.length
         ? t('Overlap · Choose placement', 'Überschneidung · Position wählen')
         : t('Choose placement', 'Position wählen')));
@@ -448,7 +449,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       edgeOffsetDrag.current = { edgeIndex: hit.index, origin: point, start: vertices.map(v => ({ ...v })) };
       draft.begin();
       setHoverEdgeIndex(hit.index);
-      setSnapStatus('Kante parallel verschieben');
+      setSnapStatus(t('Move edge in parallel', 'Kante parallel verschieben'));
       svg.current?.setPointerCapture(event.pointerId);
       return;
     }
@@ -460,7 +461,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       setOpeningPreview({ wallId: wall.id, left: along, width: 1 });
       setOpeningCutAlong(along);
       draft.begin();
-      setSnapStatus(`Ausschnitt ziehen · Start ${Math.round(along)} mm`);
+      setSnapStatus(t(`Drag opening · Start ${Math.round(along)} mm`, `Ausschnitt ziehen · Start ${Math.round(along)} mm`));
       svg.current?.setPointerCapture(event.pointerId);
       return;
     }
@@ -469,7 +470,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       const bypass = event.altKey || !snapEnabled;
       if (!wallDrawStart) {
         setWallDrawStart(point); setWallDrawHover(point);
-        setSnapStatus('Endpunkt setzen · 15°-Winkel');
+        setSnapStatus(t('Set end point · 15° snap', 'Endpunkt setzen · 15°-Winkel'));
         return;
       }
       const type = placeTypeId ? wallTypes.find(item => item.id === placeTypeId) : undefined;
@@ -538,7 +539,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     else if (click === 'place-hang') {
       const hit = nearestTrussForHang(trusses, point);
       if (!hit) {
-        setSnapStatus('Keine Traverse vorhanden');
+        setSnapStatus(t('No truss available', 'Keine Traverse vorhanden'));
         return;
       }
       if (hit.truss.hangPoints.length >= 250) return;
@@ -563,7 +564,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
         ],
       }));
       setSelectedIds([hit.truss.id]);
-      setSnapStatus(`${builtInFixtureTypes[hangFixtureTypeId].label} bei Offset ${hit.offsetMm} mm · Grundausrichtung Mitte · weiter klicken oder Auswahl`);
+      setSnapStatus(t(`${builtInFixtureTypes[hangFixtureTypeId].label} at offset ${hit.offsetMm} mm · Aim towards centre · Click again or switch to selection`, `${builtInFixtureTypes[hangFixtureTypeId].label} bei Offset ${hit.offsetMm} mm · Grundausrichtung Mitte · weiter klicken oder Auswahl`));
     }
 
   }
@@ -807,7 +808,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     setPlaceTypeId(type.id);
     setWallDrawStart(undefined); setWallDrawHover(undefined);
     setClick('draw-wall');
-    setSnapStatus('Wandtyp zeichnen: Start und Ende · 15°-Winkel');
+    setSnapStatus(t('Draw wall type · Choose start and end points · 15° snap', 'Wandtyp zeichnen: Start und Ende · 15°-Winkel'));
   }
   function assignWallType(wallId: string, typeId: string | undefined) {
     const type = typeId ? wallTypes.find(item => item.id === typeId) : undefined;
@@ -850,7 +851,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     if (readOnly || !selectedWall || selectedWall.typeId) return;
     setOpeningCutAlong(undefined);
     setClick('draw-opening');
-    setSnapStatus('Ausschnitt: Schnittkante auf der Wand · ziehen');
+    setSnapStatus(t('Drag along the wall to draw an opening', 'Ausschnitt: Schnittkante auf der Wand · ziehen'));
   }
   function onPlanMove(event: PointerEvent) {
     const panning = panDrag.current;
@@ -890,7 +891,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       const moved = transformVenueGesture(sourceFromDraft(dragging.start), dragging.ids, { x: point.x - dragging.x, y: point.y - dragging.y, rotation: 0 }, 'translate', bypass);
       draft.preview(draftFromVenue(moved.venue, dragging.start));
       setGuides(moved.guides);
-      setSnapStatus(snapStatusText({ guides: moved.guides }));
+      setSnapStatus(snapStatusText(t, { guides: moved.guides }));
       return;
     }
     const zoneVert = zoneVertexDrag.current;
@@ -935,7 +936,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       if (!hit) { setHangHover(undefined); return; }
       const snap = trussHangWorld(hit.truss, { id: 'preview', offsetMm: hit.offsetMm });
       setHangHover({ trussId: hit.truss.id, offsetMm: hit.offsetMm, pointer: point, snap });
-      setSnapStatus(`${builtInFixtureTypes[hangFixtureTypeId].label} · Offset ${hit.offsetMm} mm · klicken zum Hängen`);
+      setSnapStatus(t(`${builtInFixtureTypes[hangFixtureTypeId].label} · Offset ${hit.offsetMm} mm · Click to hang`, `${builtInFixtureTypes[hangFixtureTypeId].label} · Offset ${hit.offsetMm} mm · klicken zum Hängen`));
       return;
     }
     if (click === 'draw-wall' && wallDrawStart) {
@@ -943,9 +944,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       const segment = snapDrawSegment(wallDrawStart, point, { bypass });
       setWallDrawHover(segment.end);
       const degrees = Math.round(segment.rotation);
-      setSnapStatus(segment.snapped
-        ? `Wand · ${Math.round(segment.length)} mm · ${degrees}° eingerastet`
-        : `Wand · ${Math.round(segment.length)} mm · ${degrees}°`);
+      setSnapStatus(`${t('Wall', 'Wand')} · ${Math.round(segment.length)} mm · ${degrees}°${segment.snapped ? t(' snapped', ' eingerastet') : ''}`);
     }
     if (click === 'draw-chair-row' && chairDrawStart) {
       const bypass = event.altKey || !snapEnabled;
@@ -954,9 +953,8 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       const preview = chairRowFromDrawnSegment('preview', chairDrawStart, segment.end, { bypass: true });
       const cols = preview ? chairColsForWidth(preview.width) : 0;
       const degrees = Math.round(segment.rotation);
-      setSnapStatus(segment.snapped
-        ? `Stuhlreihe · ${cols} ${cols === 1 ? 'Stuhl' : 'Stühle'} · ${degrees}° eingerastet`
-        : `Stuhlreihe · ${cols} ${cols === 1 ? 'Stuhl' : 'Stühle'} · ${degrees}°`);
+      const chairs = cols === 1 ? t('chair', 'Stuhl') : t('chairs', 'Stühle');
+      setSnapStatus(`${t('Chair row', 'Stuhlreihe')} · ${cols} ${chairs} · ${degrees}°${segment.snapped ? t(' snapped', ' eingerastet') : ''}`);
     }
     const edgeDrag = edgeOffsetDrag.current;
     if (edgeDrag) {
@@ -980,7 +978,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       const width = Math.max(1, Math.abs(along - opening.startAlong));
       setOpeningPreview({ wallId: wall.id, left, width });
       setOpeningCutAlong(opening.startAlong);
-      setSnapStatus(`Ausschnitt · ${Math.round(width)} mm · Start ${Math.round(opening.startAlong)} mm`);
+      setSnapStatus(t(`Opening · ${Math.round(width)} mm · Start ${Math.round(opening.startAlong)} mm`, `Ausschnitt · ${Math.round(width)} mm · Start ${Math.round(opening.startAlong)} mm`));
       return;
     }
     if (click === 'draw-opening' && selected) {
@@ -988,7 +986,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       if (wall && !wall.typeId) {
         const along = wallAlongFromPlanPoint(wall, point);
         setOpeningCutAlong(along);
-        setSnapStatus(`Schnittkante · ${Math.round(along)} mm von links · ziehen zum Zeichnen`);
+        setSnapStatus(t(`Cut edge · ${Math.round(along)} mm from left · Drag to draw`, `Schnittkante · ${Math.round(along)} mm von links · ziehen zum Zeichnen`));
       }
       return;
     }
@@ -1387,12 +1385,12 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       <button type="button" className="quiet" aria-pressed={click === 'place' && placeKind === 'overhead'} disabled={overheadBoxes.length >= 250} onClick={() => { setPlaceKind('overhead'); setClick('place'); }} title={t("Place ventilation duct", "Lüftungskanal setzen")} aria-label={t("Place ventilation duct", "Lüftungskanal setzen")}><ToolIcon name="box" /><span>{t("Ventilation", "Lüftung")}</span></button>
       <button type="button" className="quiet" aria-pressed={click === 'draw-truss'} disabled={trusses.length >= 250} onClick={() => { setTrussDrawStart(undefined); setTrussDrawHover(undefined); setCurtainDrawStart(undefined); setClick('draw-truss'); }} title={t("Draw truss (start and end)", "Traverse zeichnen (Start und Ende)")} aria-label={t("Draw truss", "Traverse zeichnen")}><ToolIcon name="edge" /><span>{t("Truss", "Traverse")}</span></button>
       <HangToolButton disabled={!trusses.length || readOnly} active={click === 'place-hang'} typeId={hangFixtureTypeId}
-        onPlace={() => { setClick('place-hang'); setHangHover(undefined); setSnapStatus(`Scheinwerfer (${builtInFixtureTypes[hangFixtureTypeId].label}): Zeiger folgt, rastet an nächster Traverse`); }}
+        onPlace={() => { setClick('place-hang'); setHangHover(undefined); setSnapStatus(t(`Fixture (${builtInFixtureTypes[hangFixtureTypeId].label}) follows the pointer and snaps to the nearest truss`, `Scheinwerfer (${builtInFixtureTypes[hangFixtureTypeId].label}): Zeiger folgt, rastet an nächster Traverse`)); }}
         onChooseType={typeId => {
           setHangFixtureTypeId(typeId);
           setClick('place-hang');
           setHangHover(undefined);
-          setSnapStatus(`Scheinwerfer (${builtInFixtureTypes[typeId].label}): Zeiger folgt, rastet an nächster Traverse`);
+          setSnapStatus(t(`Fixture (${builtInFixtureTypes[typeId].label}) follows the pointer and snaps to the nearest truss`, `Scheinwerfer (${builtInFixtureTypes[typeId].label}): Zeiger folgt, rastet an nächster Traverse`));
         }} />
       <button type="button" className="quiet" aria-pressed={click === 'draw-curtain'} disabled={curtains.length >= 250} onClick={() => { setCurtainDrawStart(undefined); setCurtainDrawHover(undefined); setTrussDrawStart(undefined); setClick('draw-curtain'); }} title={t("Draw masking drape (start and end)", "Molton zeichnen (Start und Ende)")} aria-label={t("Draw drape", "Molton zeichnen")}><ToolIcon name="wall" /><span>{t("Drape", "Molton")}</span></button>
       <button type="button" className="quiet" aria-pressed={selectedIds.includes(CENTRELINE_SELECTION)} onClick={() => { setSelectedIds([CENTRELINE_SELECTION]); dock.setActive('properties'); }} title={t("Select centreline", "Mittellinie wählen")} aria-label={t("Select centreline", "Mittellinie wählen")}><ToolIcon name="measure" /><span>{t("Centre", "Mitte")}</span></button>
@@ -2259,7 +2257,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
         </div></details>
         <details className="inspector-section"><summary>Anschlüsse & Kabelwege</summary><div className="inspector-section-body">
           <fieldset disabled={readOnly || busy || busyGesture()}>
-            <InfrastructureFields venue={venue} pins={pins} corridors={corridors} click={click} pinKind={pinKind}
+            <InfrastructureFields venue={venue} pins={pins} corridors={corridors} click={click}
               onClick={setClick} onPinKind={setPinKind} onPins={setPins} onCorridors={setCorridors} />
           </fieldset>
         </div></details>
@@ -2306,7 +2304,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
         : [venueOperations.rename, venueOperations.undo, venueOperations.redo])]} />}
     {!sheetEditorOpen && <div className="workspace-statusbar">
       {workbench && <button type="button" className="quiet" {...menu.trigger}>{t("Actions", "Aktionen")}</button>}
-      <span><span className="status-dot" />Spielstättenentwurf · {walls.length} feste Wände</span>
+      <span><span className="status-dot" />{t(`Venue draft · Fixed walls: ${walls.length}`, `Spielstättenentwurf · ${walls.length} feste Wände`)}</span>
       {touch && (click !== 'select' || pastePlacing) && <TouchToolActions onCancel={resetVenueTool}
         onFinish={click === 'draw-zone' && drawingZone.length >= 3 ? finishZone : undefined} />}
       <span className="status-hint" role="status" title={touch ? undefined : snapStatus}>{snapStatus ?? (touch
@@ -2314,16 +2312,16 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
           : click !== 'select' ? t('Tap the plan', 'Im Plan antippen')
           : selectedIds.length ? t('Selection options under Actions', 'Auswahl über „Aktionen“ bearbeiten')
           : t('Tap to select · Pinch to zoom', 'Antippen wählt aus · Zwei Finger zoomen')
-        : `Ziehen zum Verschieben · Orange ↻ dreht · Entf löscht · ${SNAP_NOTICE}`)}</span>
-      <button type="button" className="quiet" aria-expanded={helpOpen} onClick={() => setHelpOpen(open => !open)}><ToolIcon name="help" /> Bedienung</button>
-      <span>Maße in mm</span>
+        : `${t('Drag to move · Orange ↻ rotates · Delete removes', 'Ziehen zum Verschieben · Orange ↻ dreht · Entf löscht')} · ${snapNotice(t)}`)}</span>
+      <button type="button" className="quiet" aria-expanded={helpOpen} onClick={() => setHelpOpen(open => !open)}><ToolIcon name="help" /> {t('Controls', 'Bedienung')}</button>
+      <span>{t('Dimensions in mm', 'Maße in mm')}</span>
     </div>}
-    {helpOpen && !sheetEditorOpen && <div className="workspace-help"><h3>Spielstätte gestalten</h3>
+    {helpOpen && !sheetEditorOpen && <div className="workspace-help"><h3>{t('Venue controls', 'Spielstätte gestalten')}</h3>
       {touch ? <TouchPlanHelp /> : <>
-        <p className="muted">Werkzeuge links setzen Objekte per Klick. Freihaltezonen und Traversen werden gezeichnet (Eckpunkte bzw. Start/Ende). Scheinwerfer: kurz klicken zum Setzen, lang drücken oder ▾ für Gerätetyp (Fresnel / Flood / Wash), dann auf die Traverse klicken. Zoneneckpunkte ziehen. Einrasten wie im Bühnenbild (Alt umgeht). Zwei-Finger-Scroll oder Mittelklick verschieben · Pinch / Strg+Scroll zoomen.</p>
-        <p>Entf entfernt die Auswahl. Traversen tragen den Hängeplan der Spielstätte; Lichtlooks (Intensität, Farbe) gehören zum Bühnenbild. Speichern schreibt eine neue Spielstättenfassung.</p>
+        <p className="muted">{t('Choose a tool on the left and click to place an object. Draw keep-clear zones corner by corner and trusses from start to end. Click the fixture tool or hold it to choose a type, then click a truss. Drag zone corners to adjust them. Hold Alt to bypass snapping. Pan with two fingers or the middle mouse button. Pinch or use Ctrl+scroll to zoom.', 'Werkzeuge links setzen Objekte per Klick. Freihaltezonen und Traversen werden gezeichnet (Eckpunkte bzw. Start/Ende). Scheinwerfer: kurz klicken zum Setzen, lang drücken oder ▾ für Gerätetyp (Fresnel / Flood / Wash), dann auf die Traverse klicken. Zoneneckpunkte ziehen. Einrasten wie im Bühnenbild (Alt umgeht). Zwei-Finger-Scroll oder Mittelklick verschieben · Pinch / Strg+Scroll zoomen.')}</p>
+        <p>{t('Delete removes the selection. The venue stores the truss and fixture layout. The scene stores light intensity and colour. Saving creates a new venue version.', 'Entf entfernt die Auswahl. Traversen tragen den Hängeplan der Spielstätte; Lichtlooks (Intensität, Farbe) gehören zum Bühnenbild. Speichern schreibt eine neue Spielstättenfassung.')}</p>
       </>}
-      <p><a href="#/hilfe">Zur vollständigen Hilfe</a> — Werkzeuge, Tastatur und Wandoberflächen.</p>
+      <p><a href="#/hilfe">{t('Open full help', 'Zur vollständigen Hilfe')}</a> {t('for tools, shortcuts and wall finishes.', 'für Werkzeuge, Tastatur und Wandoberflächen.')}</p>
     </div>}
   </section></EditorDockContext></SurfaceRegistryProvider>;
 }
@@ -2414,9 +2412,9 @@ export function InfrastructureMarks({ pins, corridors, selectedIds = [], display
   </g>;
 }
 
-function InfrastructureFields({ venue, pins, corridors, click, pinKind, onClick, onPinKind, onPins, onCorridors }: {
+function InfrastructureFields({ venue, pins, corridors, click, onClick, onPinKind, onPins, onCorridors }: {
   venue: VenueGeometry; pins: ConnectionPoint[]; corridors: CableRoutingCorridor[];
-  click: ClickMode; pinKind: ConnectionKind;
+  click: ClickMode;
   onClick: (value: ClickMode) => void;
   onPinKind: (kind: ConnectionKind) => void;
   onPins: (value: ConnectionPoint[] | ((current: ConnectionPoint[]) => ConnectionPoint[])) => void;

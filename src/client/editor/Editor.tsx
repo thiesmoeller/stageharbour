@@ -1,13 +1,14 @@
 import { TouchPlanHelp, TouchToolActions } from './TouchToolActions.js';
 import { HistoryButtons } from './HistoryButtons.js';
 import { usePlanGestures } from './usePlanGestures.js';
+import { angleText, snapNotice, snapStatusText } from './snapText.js';
 import { useLocale } from '../i18n.js';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import { z } from 'zod';
 import { ApiError, request } from '../api.js';
 import { askPrompt } from '../ConfirmDialog.js';
 import { listStockCounts, listStockItems } from '../partsApi.js';
-import type { PartSummary, StockItem } from '../../shared/parts/catalog.js';
+import type { StockItem } from '../../shared/parts/catalog.js';
 import { isHingeConnectable } from '../../shared/parts/definition.js';
 import { STARTER_PART_IDS } from '../../shared/parts/starter/index.js';
 import { canonicalPartCategory } from '../../shared/parts/starter/names.js';
@@ -21,7 +22,7 @@ import {
 import { newPlaceholder } from '../../shared/placeholders.js';
 import { layoutSupportOptions, resolveLayoutObjectDetails, type ResolvedLayoutObject } from '../../shared/layoutObjects.js';
 import { overlappingResolvedObjectIds } from '../../shared/overlap.js';
-import { SNAP_NOTICE, planRotationAt, snapStatusText, type SnapGuide } from '../../shared/snapping.js';
+import { planRotationAt, type SnapGuide } from '../../shared/snapping.js';
 import { paintObjectFace, selectionPivot } from '../../shared/editing.js';
 import { objectSnapShapes, transformLayoutGesture, type GestureConnection, type TransformOperation } from '../../shared/plannerTransforms.js';
 import { resizedScene, sceneResizeDocument } from '../../shared/sceneResize.js';
@@ -595,7 +596,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     event.stopPropagation();
     if (workbench && pendingForms > 0) {
       event.preventDefault();
-      setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
+      setSnapStatus(t('Apply or discard pending property changes first.', 'Offene Eigenschaften zuerst übernehmen oder verwerfen.'));
       return;
     }
     const group = groupContaining(shown, { kind: 'object', id: object.object.id });
@@ -625,7 +626,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     placing.latest = result.layout;
     setPreview(result.layout);
     setGuides(result.guides);
-    setSnapStatus(snapStatusText({ guides: result.guides }) ?? 'Klicken zum Platzieren · Escape bricht ab');
+    setSnapStatus(snapStatusText(t, { guides: result.guides }) ?? t('Click to place · Esc cancels', 'Klicken zum Platzieren · Escape bricht ab'));
   }
   function commitPlacement() {
     const placing = objectPlacement.current;
@@ -656,7 +657,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       if (next) {
         setPreview(next.layout);
         setGuides(next.guides);
-        setSnapStatus(snapStatusText(next) ?? `Drehung ${insertion.current.rotation}° · R dreht · Enter platziert · Esc bricht ab`);
+        setSnapStatus(snapStatusText(t, next) ?? t(`Rotation ${angleText(t, insertion.current.rotation)} · R rotates · Enter places · Esc cancels`, `Drehung ${angleText(t, insertion.current.rotation)} · R dreht · Enter platziert · Esc bricht ab`));
       }
       return;
     }
@@ -704,8 +705,8 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     setGuides(result.guides);
     const turned = current.operation === 'rotate' ? result.layout.objects.find(item => item.id === current.members[0]?.id) : undefined;
     setSnapStatus(turned && current.members.length === 1
-      ? `Drehung ${Math.round(turned.rotation * 10) / 10}°${bypass ? '' : ' · rastet in 15°-Schritten'}`
-      : snapStatusText({ guides: result.guides }));
+      ? `${t('Rotation', 'Drehung')} ${angleText(t, turned.rotation)}${bypass ? '' : t(' · snaps in 15° steps', ' · rastet in 15°-Schritten')}`
+      : snapStatusText(t, { guides: result.guides }));
   }
   function endDrag(event: PointerEvent<SVGSVGElement>) {
     if (panDrag.current) { panDrag.current = undefined; return; }
@@ -818,11 +819,11 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (readOnly || busyGesture()) return;
     if (workbench) {
       if (pendingForms > 0) {
-        setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
+        setSnapStatus(t('Apply or discard pending property changes first.', 'Offene Eigenschaften zuerst übernehmen oder verwerfen.'));
         return;
       }
       if (!hasInsertionRevision(choice)) {
-        setSnapStatus('Bauteilrevision oder Variante nicht verfügbar.');
+        setSnapStatus(t('Part revision or variant unavailable.', 'Bauteilrevision oder Variante nicht verfügbar.'));
         return;
       }
     }
@@ -909,7 +910,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (!next) return;
     setPreview(next.layout);
     setGuides(next.guides);
-    setSnapStatus('Im Grundriss ablegen · Escape bricht ab');
+    setSnapStatus(t('Drop on the plan · Esc cancels', 'Im Grundriss ablegen · Escape bricht ab'));
   }
 
   function catalogueDrop(event: DragEvent<SVGSVGElement>) {
@@ -982,7 +983,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     setPreview(layout);
     setGuides([]);
     setSelectedIds(members.map(member => member.id));
-    setSnapStatus('Klicken zum Platzieren · Escape bricht ab');
+    setSnapStatus(t('Click to place · Esc cancels', 'Klicken zum Platzieren · Escape bricht ab'));
     if (consumed) setClipboard(undefined);
   }
   function paste() {
@@ -1005,7 +1006,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     });
     if (!next || next === sceneName || (workbench && !renameSceneAllowed.current())) return;
     const input = renameSceneSchema.safeParse({ name: next });
-    if (!input.success) { setSnapStatus('Bitte einen gültigen Namen für das Bühnenbild eingeben.'); return; }
+    if (!input.success) { setSnapStatus(t('Enter a valid scene name.', 'Bitte einen gültigen Namen für das Bühnenbild eingeben.')); return; }
     try {
       const result = await request(`/api/workspaces/${workspaceId}/scenes/${initial.id}`, input.data, 'PATCH');
       setSceneName(z.object({ name: z.string() }).parse(result).name);
@@ -1022,7 +1023,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     });
     if (!next || next === label) return;
     const parsed = layoutObjectSchema.shape.label.safeParse(next);
-    if (!parsed.success) { setSnapStatus('Bitte eine gültige Bezeichnung für das Bauteil eingeben.'); return; }
+    if (!parsed.success) { setSnapStatus(t('Enter a valid part label.', 'Bitte eine gültige Bezeichnung für das Bauteil eingeben.')); return; }
     applyObjectName.current(id, label, parsed.data);
   }
   async function exportExchange(format: ExchangeFormat) {
@@ -1078,7 +1079,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     const distinct = rounded.filter((point, index) => index === 0 || point.x !== rounded[index - 1]!.x || point.y !== rounded[index - 1]!.y);
     if (distinct.length < 2 || (state.present.cableRuns ?? []).length >= 250) {
       setCableDrawing(null);
-      setSnapStatus(distinct.length < 2 ? 'Kabelweg braucht mindestens zwei Punkte.' : undefined);
+      setSnapStatus(distinct.length < 2 ? t('A cable run needs at least two points.', 'Kabelweg braucht mindestens zwei Punkte.') : undefined);
       return;
     }
     const run = newCableRun(crypto.randomUUID(), distinct);
@@ -1106,13 +1107,13 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (!dimensioning.a) {
       if (!hit) return;
       setDimensioning({ a: hit, hover: hit });
-      setSnapStatus('Zweiten Punkt wählen. Es rastet an Ecken und Kantenmitten ein.');
+      setSnapStatus(t('Choose the second point. Snaps to corners and edge midpoints.', 'Zweiten Punkt wählen. Es rastet an Ecken und Kantenmitten ein.'));
       return;
     }
     if (!dimensioning.b) {
       if (!hit || (hit.point.x === dimensioning.a.point.x && hit.point.y === dimensioning.a.point.y)) return;
       setDimensioning({ ...dimensioning, b: hit, cursor: at, hover: hit });
-      setSnapStatus('Maßlinie zur Seite ziehen, dann klicken zum Ablegen.');
+      setSnapStatus(t('Drag the dimension line to one side, then click to place it.', 'Maßlinie zur Seite ziehen, dann klicken zum Ablegen.'));
       return;
     }
     const placed = dimensionFromPlacement(dimensioning.a.point, dimensioning.b.point, at);
@@ -1133,8 +1134,8 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     setDimensioning({ ...dimensioning, cursor: at, hover });
     if (dimensioning.a && dimensioning.b) {
       const placed = dimensionFromPlacement(dimensioning.a.point, dimensioning.b.point, at);
-      setSnapStatus(`${Math.round(dimensionValue(placed.orientation, dimensioning.a.point, dimensioning.b.point))} mm · klicken zum Ablegen`);
-    } else if (hover) setSnapStatus(dimensioning.a ? 'Zweiten Punkt wählen.' : 'Ersten Punkt wählen.');
+      setSnapStatus(`${Math.round(dimensionValue(placed.orientation, dimensioning.a.point, dimensioning.b.point))} mm · ${t('click to place', 'klicken zum Ablegen')}`);
+    } else if (hover) setSnapStatus(dimensioning.a ? t('Choose the second point.', 'Zweiten Punkt wählen.') : t('Choose the first point.', 'Ersten Punkt wählen.'));
   }
   function selectDimension(id: string) {
     setDimensioning(null);
@@ -1337,7 +1338,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     if (!next || !insertion.current) return;
     setPreview(next.layout);
     setGuides(next.guides);
-    setSnapStatus(`Drehung ${insertion.current.rotation}° · Pfeiltasten verschieben · Enter platziert · Esc bricht ab`);
+    setSnapStatus(t(`Rotation ${angleText(t, insertion.current.rotation)} · Arrow keys move · Enter places · Esc cancels`, `Drehung ${angleText(t, insertion.current.rotation)} · Pfeiltasten verschieben · Enter platziert · Esc bricht ab`));
   }
   function runStageCommand(command: 'undo' | 'redo' | 'save' | 'rotate-placement' | 'place', bypass = false) {
     if (readOnly || busyGesture()) return;
@@ -1364,7 +1365,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     }
   }
   function toolBlocked() {
-    return pendingForms > 0 ? 'Offene Eigenschaften zuerst übernehmen oder verwerfen.' : gestureBlocked();
+    return pendingForms > 0 ? t('Apply or discard pending property changes first.', 'Offene Eigenschaften zuerst übernehmen oder verwerfen.') : gestureBlocked();
   }
   const editingBlocked = () => readOnly ? t("Read only", "Nur Ansicht") : toolBlocked();
   const renameSceneAllowed = useRef<() => boolean>(() => false);
@@ -1480,7 +1481,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   }
   function stockBatchBlocked() {
     if (readOnly) return t("Read only", "Nur Ansicht");
-    if (pendingForms > 0) return 'Offene Eigenschaften zuerst übernehmen oder verwerfen.';
+    if (pendingForms > 0) return t('Apply or discard pending property changes first.', 'Offene Eigenschaften zuerst übernehmen oder verwerfen.');
     if (busyGesture() || preview || insertion.current || dimensioning || cableDrawing || requisite) return 'Laufendes Werkzeug zuerst abschließen.';
     if (catalog.loading) return 'Bauteilrevisionen werden geladen …';
   }
@@ -1505,8 +1506,8 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
       const points = [...cableDrawing.points, rounded];
       setCableDrawing({ points, cursor: rounded });
       setSnapStatus(points.length < 2
-        ? 'Nächsten Punkt setzen · Escape bricht ab.'
-        : `${points.length} Punkte · Enter oder Doppelklick beendet · Escape bricht ab.`);
+        ? t('Place the next point · Esc cancels.', 'Nächsten Punkt setzen · Escape bricht ab.')
+        : t(`${points.length} points · Enter or double-click to finish · Esc cancels.`, `${points.length} Punkte · Enter oder Doppelklick beendet · Escape bricht ab.`));
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -1540,7 +1541,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
     onChange={cableRuns => { if (!readOnly && !busyGesture()) commit({ ...state.present, cableRuns }); }} />;
   const placing = !!(insertChoice || requisite || placingGhost);
   const touchHint = placing
-    ? insertChoice && insertion.current ? t(`Tap to place · ${insertion.current.rotation}°`, `Zum Platzieren tippen · ${insertion.current.rotation}°`)
+    ? insertChoice && insertion.current ? t(`Tap to place · ${angleText(t, insertion.current.rotation)}`, `Zum Platzieren tippen · ${angleText(t, insertion.current.rotation)}`)
       : t('Tap to place', 'Zum Platzieren tippen')
     : cableDrawing ? t(`Tap to add a point · ${cableDrawing.points.length}`, `Punkt setzen · ${cableDrawing.points.length}`)
     : dimensioning ? dimensioning.b ? t('Tap to place the dimension', 'Maßlinie durch Tippen setzen')
@@ -1571,7 +1572,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
   function locateIssue(ids: readonly string[]) {
     if (pendingForms > 0) {
       dock.setActive('properties');
-      setSnapStatus('Offene Eigenschaften zuerst übernehmen oder verwerfen.');
+      setSnapStatus(t('Apply or discard pending property changes first.', 'Offene Eigenschaften zuerst übernehmen oder verwerfen.'));
       return;
     }
     cancelGesture();
@@ -1754,10 +1755,10 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
         onSelect={selectDimension} />
     </svg></div>
     {!touch && (insertChoice || requisite || placingGhost) && <p className="plan-placement-hint" role="status">{requisite
-      ? `„${requisite.name}“: Position im Grundriss anklicken · Escape bricht ab.`
+      ? t(`Click the plan to place “${requisite.name}” · Esc cancels.`, `„${requisite.name}“: Position im Grundriss anklicken · Escape bricht ab.`)
       : insertChoice
-      ? `„${insertChoice.label}“: Position im Grundriss anklicken · Escape bricht ab.`
-      : 'Klicken zum Platzieren · Escape bricht ab.'}</p>}
+      ? t(`Click the plan to place “${insertChoice.label}” · Esc cancels.`, `„${insertChoice.label}“: Position im Grundriss anklicken · Escape bricht ab.`)
+      : t('Click to place · Esc cancels.', 'Klicken zum Platzieren · Escape bricht ab.')}</p>}
     {!workbench && <div className="plan-status" aria-live="polite">
       {warnings.map(issue => <p key={issue.key} className="warning" data-testid={issue.category === 'overlap' ? 'object-overlap' : undefined}>{issue.message}</p>)}
     </div>}
@@ -1917,7 +1918,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
               if (dimensioning) { setDimensioning(null); setSnapStatus(undefined); }
               else {
                 setDimensioning({});
-                setSnapStatus('Ersten Punkt wählen. Der rote Punkt zeigt Ecke oder Kantenmitte. Escape bricht ab.');
+                setSnapStatus(t('Choose the first point. The red dot marks a corner or edge midpoint. Esc cancels.', 'Ersten Punkt wählen. Der rote Punkt zeigt Ecke oder Kantenmitte. Escape bricht ab.'));
               }
             }} title={t("Measure between two points, then drag the dimension line", "Maß zwischen zwei Punkten, dann die Maßlinie zur Seite ziehen")} aria-label={t("Measure between two points", "Maß hinzufügen")}>
             <ToolIcon name="measure" /><span>{t("Measure", "Maß")}</span>
@@ -1930,7 +1931,7 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
               else {
                 if (touch && narrowEditor) dock.setActive(null);
                 setCableDrawing({ points: [] });
-                setSnapStatus('Kabel-Polylinie: Punkte im Grundriss setzen · Enter oder Doppelklick beendet · Escape bricht ab.');
+                setSnapStatus(t('Click to add cable points · Enter or double-click to finish · Esc cancels.', 'Kabel-Polylinie: Punkte im Grundriss setzen · Enter oder Doppelklick beendet · Escape bricht ab.'));
               }
             }} title={t("Draw actual cable route as a polyline", "Tatsächlichen Kabelweg als Polylinie zeichnen")} aria-label={t("Draw cable", "Kabel zeichnen")}>
             <ToolIcon name="line" /><span>{t("Cable", "Kabel")}</span>
@@ -2140,32 +2141,36 @@ export function Editor({ initial, workspaceId, readOnly: permissionReadOnly, can
           {workbench && <button type="button" className="quiet" {...menu.trigger}>{t("Actions", "Aktionen")}</button>}
           {workbench && <button type="button" className="quiet workbench-issue-toggle" aria-expanded={issuesOpen && !focused}
             aria-controls={issuesOpen && !focused ? 'workbench-issues' : undefined}
-            onClick={() => setIssuesOpen(open => !open)}>Prüfhinweise ({warnings.length})</button>}
-          <span><span className="status-dot" />Bühnenbild · {shown.objects.length} Bauteile</span>
-          <span className="selection-count" hidden={!selectedIds.length && !selectedDimension && !selectedCableRunId} data-testid="selection-count">{selectedCableRunId && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < ((shown.cableRuns ?? []).find(run => run.id === selectedCableRunId)?.path.length ?? 0) - 1 ? '1 Zwischenpunkt ausgewählt' : selectedCableRunId ? '1 Kabelweg ausgewählt' : selectedDimension ? '1 Maß ausgewählt' : `${selectedIds.length} ausgewählt`}</span>
+            onClick={() => setIssuesOpen(open => !open)}>{t('Review notes', 'Prüfhinweise')} ({warnings.length})</button>}
+          <span><span className="status-dot" />{t(`Scene · Parts: ${shown.objects.length}`, `Bühnenbild · ${shown.objects.length} Bauteile`)}</span>
+          <span className="selection-count" hidden={!selectedIds.length && !selectedDimension && !selectedCableRunId} data-testid="selection-count">{selectedCableRunId && selectedCableVertex !== undefined && selectedCableVertex > 0 && selectedCableVertex < ((shown.cableRuns ?? []).find(run => run.id === selectedCableRunId)?.path.length ?? 0) - 1
+            ? t('1 intermediate point selected', '1 Zwischenpunkt ausgewählt')
+            : selectedCableRunId ? t('1 cable run selected', '1 Kabelweg ausgewählt')
+            : selectedDimension ? t('1 dimension selected', '1 Maß ausgewählt')
+            : t(`${selectedIds.length} selected`, `${selectedIds.length} ausgewählt`)}</span>
           {touch && (placing || dimensioning || cableDrawing) && <TouchToolActions onCancel={cancelTool}
             onRotate={insertion.current ? () => runStageCommand('rotate-placement') : undefined}
             onFinish={cableDrawing && cableDrawing.points.length >= 2 ? () => finishCableDrawing(cableDrawing.points) : undefined} />}
           <span className="status-hint" role="status" title={touch ? undefined : snapStatus}
             data-placement={placing || undefined}>{touch ? touchHint : snapStatus
-            ?? (requisite ? `„${requisite.name}“ platzieren · Escape bricht ab`
-              : insertChoice ? `„${insertChoice.label}“ platzieren · Pfeiltasten, R, Enter · Escape bricht ab`
-              : placingGhost ? 'Klicken zum Platzieren · Escape bricht ab'
-              : selectedIds.length ? 'Ziehen verschiebt · Oranger Griff ↻ dreht · Alt hält das Einrasten an · Entf löscht'
-                : 'Klicken wählt aus · Ziehen auf freier Fläche wählt mehrere · Strg+Z macht rückgängig')}</span>
+            ?? (requisite ? t(`Place “${requisite.name}” · Esc cancels`, `„${requisite.name}“ platzieren · Escape bricht ab`)
+              : insertChoice ? t(`Place “${insertChoice.label}” · Arrow keys, R, Enter · Esc cancels`, `„${insertChoice.label}“ platzieren · Pfeiltasten, R, Enter · Escape bricht ab`)
+              : placingGhost ? t('Click to place · Esc cancels', 'Klicken zum Platzieren · Escape bricht ab')
+              : selectedIds.length ? t('Drag to move · Orange handle ↻ rotates · Alt suspends snapping · Delete removes', 'Ziehen verschiebt · Oranger Griff ↻ dreht · Alt hält das Einrasten an · Entf löscht')
+                : t('Click to select · Drag across empty space to select several · Ctrl+Z undoes', 'Klicken wählt aus · Ziehen auf freier Fläche wählt mehrere · Strg+Z macht rückgängig'))}</span>
           {sceneLease.message && !permissionReadOnly && <span className="lease-status">{sceneLease.message}</span>}
-          <button type="button" className="quiet" aria-expanded={helpOpen} onClick={() => setHelpOpen(open => !open)}><ToolIcon name="help" /> Bedienung</button>
-          <span>Maße in mm</span>
+          <button type="button" className="quiet" aria-expanded={helpOpen} onClick={() => setHelpOpen(open => !open)}><ToolIcon name="help" /> {t('Controls', 'Bedienung')}</button>
+          <span>{t('Dimensions in mm', 'Maße in mm')}</span>
         </div>
-        {helpOpen && <div className="workspace-help"><h3>Arbeiten im Grundriss</h3>
+        {helpOpen && <div className="workspace-help"><h3>{t('Plan controls', 'Arbeiten im Grundriss')}</h3>
           {touch ? <TouchPlanHelp /> : <>
-            <p className="muted viewport-hint">Raster: 1 m · Zwei-Finger-Scroll oder Mittelklick verschiebt den Ausschnitt · Pinch oder Strg+Scroll zoomt · „Passend“ zeigt wieder die ganze Bühne.</p>
-            <p>Bauteil links wählen und im Grundriss anklicken. Ziehen verschiebt, der orange Griff ↻ dreht in 15°-Schritten. Ziehen auf freier Fläche wählt alle vollständig umschlossenen Bauteile.</p>
-            <p>In der Raumsicht: Leertaste auswählen, M verschieben, Q drehen, P Größe ziehen an Wänden und Podesten. Ein Bühnenelement bleibt ein Umriss, rastet auf 0,5&nbsp;m, und die Fugen zeigen die Lagerstücke (2×1, 2×0,5, 1×1, 1×0,5&nbsp;m).</p>
-            <p>Einrasten: {SNAP_NOTICE} Der Schalter „Einrasten“ oben stellt es ab, die Alt-Taste setzt es für eine Bewegung aus.</p>
-            <p>Strg+C kopiert, Strg+V hängt die Kopie an den Zeiger — Klick setzt sie, Escape bricht ab. G oder Strg+G gruppiert. Maß misst zwischen zwei Punkten, Kabel zeichnet einen Weg (Enter oder Doppelklick beendet). Entf löscht, Esc bricht Einsetzen und Bewegungen ab. Überschneidungen erscheinen rot.</p>
+            <p className="muted viewport-hint">{t('Grid spacing is 1 m. Pan with two fingers or the middle mouse button. Pinch or use Ctrl+scroll to zoom. Fit shows the full stage.', 'Raster: 1 m · Zwei-Finger-Scroll oder Mittelklick verschiebt den Ausschnitt · Pinch oder Strg+Scroll zoomt · „Passend“ zeigt wieder die ganze Bühne.')}</p>
+            <p>{t('Select a part on the left and click the plan to place it. Drag to move it or use the orange handle to rotate in 15° steps. Drag on empty space to select all parts inside the rectangle.', 'Bauteil links wählen und im Grundriss anklicken. Ziehen verschiebt, der orange Griff ↻ dreht in 15°-Schritten. Ziehen auf freier Fläche wählt alle vollständig umschlossenen Bauteile.')}</p>
+            <p>{t('In 3D, press Space to select, M to move, Q to rotate or P to resize walls and platforms. Stage elements snap to a 0.5 m grid. Seams show the stock sizes (2×1, 2×0.5, 1×1 and 1×0.5 m).', 'In der Raumsicht: Leertaste auswählen, M verschieben, Q drehen, P Größe ziehen an Wänden und Podesten. Ein Bühnenelement bleibt ein Umriss, rastet auf 0,5 m, und die Fugen zeigen die Lagerstücke (2×1, 2×0,5, 1×1, 1×0,5 m).')}</p>
+            <p>{snapNotice(t)} {t('Use the snapping switch to turn snapping off or hold Alt for one move.', 'Der Schalter „Einrasten“ oben stellt es ab, die Alt-Taste setzt es für eine Bewegung aus.')}</p>
+            <p>{t('Ctrl+C copies. Press Ctrl+V and click to place the copy. G or Ctrl+G groups the selection. Measure between two points or draw a cable run and finish with Enter or a double-click. Delete removes the selection. Esc cancels placement or movement. Red marks overlaps.', 'Strg+C kopiert, Strg+V hängt die Kopie an den Zeiger — Klick setzt sie, Escape bricht ab. G oder Strg+G gruppiert. Maß misst zwischen zwei Punkten, Kabel zeichnet einen Weg (Enter oder Doppelklick beendet). Entf löscht, Esc bricht Einsetzen und Bewegungen ab. Überschneidungen erscheinen rot.')}</p>
           </>}
-          <p><a href="#/hilfe">Zur vollständigen Hilfe</a></p>
+          <p><a href="#/hilfe">{t('Open full help', 'Zur vollständigen Hilfe')}</a></p>
         </div>}
       </section>
     </EditorDockContext>

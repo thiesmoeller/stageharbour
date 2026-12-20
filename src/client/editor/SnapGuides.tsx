@@ -1,3 +1,4 @@
+import { useLocale } from '../i18n.js';
 import { centrelineSpan, type SnapGuide, type StageCentreline } from '../../shared/snapping.js';
 import type { PointerEvent } from 'react';
 
@@ -7,6 +8,7 @@ export function CentrelineMark({ centreline, selected, showLabel = true, onPoint
   showLabel?: boolean;
   onPointerDown?: (event: PointerEvent<SVGGElement>) => void;
 }) {
+  const { t } = useLocale();
   if (!centreline) return null;
   const span = centrelineSpan(centreline);
   return <g data-print-layer="orientation" data-testid="stage-centreline" className={onPointerDown ? 'draggable-wall' : undefined}
@@ -18,7 +20,7 @@ export function CentrelineMark({ centreline, selected, showLabel = true, onPoint
     <circle cx={centreline.x} cy={-centreline.y} r="14"
       fill={selected ? '#b67c35' : '#986122'} fillOpacity={selected ? 0.9 : 0.55} />
     {showLabel && <text x={centreline.x} y={-centreline.y - 28} textAnchor="middle" fontSize="48"
-      fill={selected ? '#b67c35' : '#986122'} fillOpacity={0.75} pointerEvents="none">Mittellinie</text>}
+      fill={selected ? '#b67c35' : '#986122'} fillOpacity={0.75} pointerEvents="none">{t('Centreline', 'Mittellinie')}</text>}
   </g>;
 }
 
@@ -39,8 +41,9 @@ export function AlignmentGuides({ guides }: { guides: SnapGuide[] }) {
 }
 
 export function SnapToggle({ enabled, onChange }: { enabled: boolean; onChange: (value: boolean) => void }) {
+  const { t } = useLocale();
   return <label className="snap-toggle">
     <input type="checkbox" checked={enabled} onChange={event => onChange(event.target.checked)} />
-    Einrasten
+    {t('Snapping', 'Einrasten')}
   </label>;
 }
