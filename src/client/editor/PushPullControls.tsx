@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import { DoubleSide, Mesh, Plane, Quaternion, Vector2, Vector3, type Material, type Object3D } from 'three';
 import type { VenueGeometry } from '../../shared/layout.js';
+import { startsCameraGesture } from '../stage/StageCanvas.js';
 import { hitWorldNormal, instanceOwner } from '../stage/instancing.js';
 import {
   applyPushPull, chairDragAxis, classifyLocalFace, inferenceDeltaMm, inferenceFaceAligned, localNormalFromWorld, planRotationFor,
@@ -235,7 +236,7 @@ export function PushPullControls({
         endDrag(event, true);
         return;
       }
-      if (event.button !== 0) return;
+      if (event.button !== 0 || (!drag.current && startsCameraGesture(event))) return;
       // Second click in click-move-click mode commits the active push/pull.
       if (drag.current?.clickActive) {
         event.preventDefault();

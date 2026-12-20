@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
-import { getConsoleFunction, MOUSE, OrthographicCamera as ThreeOrthographicCamera, PerspectiveCamera as ThreePerspectiveCamera, setConsoleFunction, type Camera, type Mesh, type Scene } from 'three';
+import { getConsoleFunction, MOUSE, TOUCH, OrthographicCamera as ThreeOrthographicCamera, PerspectiveCamera as ThreePerspectiveCamera, setConsoleFunction, type Camera, type Mesh, type Scene } from 'three';
 import {
   DEFAULT_STAGE_BOUNDS, adaptiveClipPlanes, boundsCenter, boundsSize, isUsableBounds, resolveStageCamera, vector,
   type StageBounds, type StageCameraConfig, type Vec3, type Viewport,
@@ -39,7 +39,7 @@ export type StageCameraMemory = {
 };
 
 export type StageControlsConfig = {
-  /** `editor`: left button free for selection, middle orbits, right pans. `preview`: left orbits. */
+  /** Editors reserve plain left drag for tools. Previews also orbit with plain left drag. */
   buttons?: 'editor' | 'preview';
   enableRotate?: boolean;
   enablePan?: boolean;
@@ -113,7 +113,10 @@ export function StageCanvas({
   const context = useMemo(() => ({ theme: spec, quality, bounds: stableBounds }), [spec, quality, stableBounds]);
   return <Canvas {...rest} frameloop={frameloop} dpr={pixelRatioRange(quality)} shadows={shadowMapConfig(quality)}
     gl={({ canvas, powerPreference }) => createStageRenderer({ canvas: canvas as HTMLCanvasElement, preserveDrawingBuffer, powerPreference })}
-    onPointerMissed={onPointerMissed}>
+    onPointerMissed={event => {
+      // Fiber also reports contextmenu as a miss, even at the start of a right-button pan.
+      if (event.type === 'click' && event.button === 0) onPointerMissed?.(event);
+    }}>
     <StageCanvasContext.Provider value={context}>
       <StageHandle handleRef={ref} />
       <RendererAppearance theme={spec} quality={quality} />
@@ -187,15 +190,52 @@ function RendererAppearance({ theme, quality }: { theme: LightTheme; quality: St
 type OrbitControlsLike = {
   target: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   update(): void;
+  touches: { ONE: TOUCH; TWO: TOUCH };
   mouseButtons: Record<'LEFT' | 'MIDDLE' | 'RIGHT', MOUSE | -1 | null>;
   addEventListener(type: 'change', listener: () => void): void;
   removeEventListener(type: 'change', listener: () => void): void;
 };
 
-const MOUSE_BUTTONS = {
-  editor: { LEFT: -1, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN },
-  preview: { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN },
-} as const;
+/** Decide at pointer-down so pressing Alt during an edit can still bypass snapping. */
+export function startsCameraGesture(event: PointerEvent) {
+  return event.button === 1 || event.button === 2 || (event.button === 0 && event.altKey);
+}
+
+function bindNavigation(canvas: HTMLCanvasElement, controls: OrbitControlsLike, preview: boolean, rotate: boolean) {
+  const orbit = rotate ? MOUSE.ROTATE : MOUSE.PAN;
+  const buttons = controls.mouseButtons;
+  buttons.MIDDLE = orbit;
+  buttons.RIGHT = MOUSE.PAN;
+  buttons.LEFT = preview ? orbit : -1;
+  controls.touches.ONE = rotate ? TOUCH.ROTATE : TOUCH.PAN;
+  controls.touches.TWO = TOUCH.DOLLY_PAN;
+
+  // OrbitControls reads the mapping once per press. Filter the click browsers synthesize
+  // after dragging, while keeping stationary Alt-click available for sampling paint.
+  let start: { pointerId: number; x: number; y: number } | undefined;
+  let dragged = false;
+  function down(event: PointerEvent) {
+    buttons.LEFT = preview || event.altKey ? orbit : -1;
+    start = preview || startsCameraGesture(event) || event.pointerType === 'touch'
+      ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY } : undefined;
+    dragged = false;
+  }
+  function move(event: PointerEvent) {
+    if (!start || event.pointerId !== start.pointerId || !event.buttons) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 3) dragged = true;
+  }
+  function click(event: MouseEvent) {
+    if (dragged) event.stopPropagation();
+  }
+  canvas.addEventListener('pointerdown', down, true);
+  canvas.addEventListener('pointermove', move, true);
+  canvas.addEventListener('click', click, true);
+  return () => {
+    canvas.removeEventListener('pointerdown', down, true);
+    canvas.removeEventListener('pointermove', move, true);
+    canvas.removeEventListener('click', click, true);
+  };
+}
 
 function StageCameraRig({ input, revision, memory, bounds, controls }: {
   input: StageCameraInput; revision: number; memory?: StageCameraMemory; bounds?: StageBounds; controls: StageControlsConfig | false;
@@ -209,6 +249,8 @@ function StageCameraRig({ input, revision, memory, bounds, controls }: {
   const lookKey = JSON.stringify(look);
   const retentionReady = !!memory && width > 0 && height > 0;
   const applied = useRef<{ memory: StageCameraMemory; revision: number }>(undefined);
+  const canvas = useThree(state => state.gl.domElement);
+  const rotate = controls && (controls.enableRotate ?? true);
   const buttons = controls ? controls.buttons ?? 'editor' : undefined;
   useLayoutEffect(() => {
     const orthographic = camera instanceof ThreeOrthographicCamera;
@@ -262,15 +304,15 @@ function StageCameraRig({ input, revision, memory, bounds, controls }: {
   }, [lookKey, revision, memory, camera, active, retentionReady, invalidate]);
   useLayoutEffect(() => {
     if (!active || !buttons) return;
-    Object.assign(active.mouseButtons, MOUSE_BUTTONS[buttons]);
-  }, [active, buttons]);
+    return bindNavigation(canvas, active, buttons === 'preview', rotate);
+  }, [active, buttons, canvas, rotate]);
   return <>
     {look.projection === 'orthographic'
       ? <OrthographicCamera makeDefault position={vector(look.position)} up={vector(look.up)} zoom={look.zoom} near={look.near} far={look.far} />
       : <PerspectiveCamera makeDefault position={vector(look.position)} up={vector(look.up)} fov={look.fov} near={look.near} far={look.far} />}
     {controls && <OrbitControls makeDefault
-      enableRotate={controls.enableRotate ?? true} enablePan={controls.enablePan ?? true} enableZoom={controls.enableZoom ?? true}
-      enableDamping={controls.enableDamping ?? true} maxPolarAngle={controls.maxPolarAngle ?? Math.PI / 2 - 0.01}
+      enableRotate={rotate} enablePan={controls.enablePan ?? true} enableZoom={controls.enableZoom ?? true}
+      enableDamping={controls.enableDamping ?? true} maxPolarAngle={controls.maxPolarAngle ?? Math.PI - 0.05}
       minDistance={controls.minDistance ?? 0.1} maxDistance={controls.maxDistance ?? 500} />}
   </>;
 }

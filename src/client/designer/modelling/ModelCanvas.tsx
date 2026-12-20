@@ -13,8 +13,8 @@ import {
 } from 'three';
 import type { PartDefinition, PartFaceSide, PartMaterial } from '../../../shared/parts/definition.js';
 import {
-  addFaceFromCircle, addFaceFromRect, addSheetFromOutline, alignedSolidAxis, handleLocks, pushPullFace, pushPullNewBody,
-  splitBody, type AddResult, type EditResult, type SelectionTargets,
+  addFaceFromCircle, addFaceFromRect, addSheetFromOutline, handleLocks, pushPullFace, pushPullNewBody,
+  splitBody, type EditResult, type SelectionTargets,
 } from '../../../shared/parts/directEdit.js';
 import { BOX_SIDE_SLOTS, SHEET_SIDE_SLOTS, buildAuthoredGeometry, buildSolidGeometry } from '../../../shared/parts/geometry.js';
 import { handleForGeometryFace, partHandles, type Handle } from '../../../shared/parts/handles.js';
@@ -35,7 +35,7 @@ import { add, boundsOf, cross, dot, length, normalize, quatAxes, rotate, scale, 
 import { solidFace, solidVertices, type ResolvedPart, type ResolvedSolid } from '../../../shared/parts/resolve.js';
 import type { StageBounds } from '../../stage/cameraFraming.js';
 import { stageMaterials } from '../../stage/stageAssets.js';
-import { StageCanvas, type StageCameraMemory } from '../../stage/StageCanvas.js';
+import { StageCanvas, startsCameraGesture, type StageCameraMemory } from '../../stage/StageCanvas.js';
 import { deleteSelection, type DesignerSelection } from '../draft.js';
 import { outlineOnPlate, outlinePushThrough } from '../faceSketchView.js';
 import { resolvedGeometryKey } from '../geometryCache.js';
@@ -744,12 +744,6 @@ function ModelScene(props: ModelCanvasProps & {
       element.dataset.handles = text;
     }
   });
-
-  function result(outcome: EditResult | AddResult): PartDefinition | undefined {
-    if (outcome.ok) return outcome.definition;
-    latest.current.onStatus(outcome.message);
-    return undefined;
-  }
 
   function moveEdit(state: Drag & { kind: 'move' }, delta: Vec3, copy = state.copy): EditResult {
     if (usesEditableGeometry(state.startDefinition)) {
@@ -1465,7 +1459,7 @@ function ModelScene(props: ModelCanvasProps & {
     const target = gl.domElement;
     const wrapper = props.container.current;
     if (!target || !wrapper) return;
-    let down: { x: number; y: number; button: number } | undefined;
+    let down: { x: number; y: number; pointerId: number } | undefined;
 
     function snapFor(
       event: PointerEvent,
@@ -1551,14 +1545,16 @@ function ModelScene(props: ModelCanvasProps & {
     }
 
     function onDown(event: PointerEvent) {
-      if (event.button !== 0) return;
-      down = { x: event.clientX, y: event.clientY, button: event.button };
-      if (latest.current.tool === 'select' && !drag.current) {
+      if (event.button !== 0 || startsCameraGesture(event)) return;
+      down = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+      if (event.pointerType !== 'touch' && latest.current.tool === 'select' && !drag.current) {
         drag.current = { kind: 'window', x0: event.clientX, y0: event.clientY, x1: event.clientX, y1: event.clientY };
       }
     }
 
     function onMove(event: PointerEvent) {
+      // Navigation must not update a latched move, rotation or push/pull preview.
+      if (event.buttons && event.pointerId !== down?.pointerId) return;
       const current = latest.current;
       const state = drag.current;
       if (state?.kind === 'window') {
@@ -1671,9 +1667,6 @@ function ModelScene(props: ModelCanvasProps & {
         });
         return;
       }
-
-      // Middle/right button: orbit/pan — skip hover thrash.
-      if (event.buttons & 6) return;
 
       const active = current.tool;
       const sketch = draw.current;
@@ -1828,13 +1821,14 @@ function ModelScene(props: ModelCanvasProps & {
 
     function onUp(event: PointerEvent) {
       const start = down;
+      if (!start || start.pointerId !== event.pointerId) return;
       down = undefined;
       if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
       const state = drag.current;
       if (state?.kind === 'window') {
         drag.current = undefined;
         latest.current.onMarquee(undefined);
-        if (start && Math.hypot(event.clientX - state.x0, event.clientY - state.y0) > CLICK_PIXELS) {
+        if (Math.hypot(event.clientX - state.x0, event.clientY - state.y0) > CLICK_PIXELS) {
           latest.current.onSelectMany(solidsInWindow(state));
           return;
         }
@@ -1844,7 +1838,7 @@ function ModelScene(props: ModelCanvasProps & {
         click(event);
         return;
       }
-      if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > TOOL_CLICK_PIXELS) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > TOOL_CLICK_PIXELS) return;
       click(event);
     }
 
