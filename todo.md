@@ -16,9 +16,9 @@
 
 ## Custom measurements
 
-**Shipped:** `measureLines` on layout; Maß tool adds a line; drawn on the plan.
+**Shipped:** The Maß tool snaps to two points and places an offset dimension with a third click. The plan and PDF dimensions layer also show saved `measureLines` with their labels or measured lengths.
 
-**Still open:** two-click draw + drag endpoints; include on PDF dimensions layer.
+**Still open:** direct creation and endpoint dragging for free-form `measureLines`.
 
 ## Bilder an der Wand
 
@@ -40,6 +40,5 @@
 
 ## Related polish (optional)
 
-- Notebook-friendly 3D orbit without middle button
 - Layers / object hierarchy in the editor
 - Broader 3D snap for non-wall objects

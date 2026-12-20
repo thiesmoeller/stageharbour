@@ -4,7 +4,6 @@ import type { Me } from '../../shared/contracts.js';
 import { createVenueSchema, renameVenueSchema, venueListSchema, venueRecordSchema, type VenueRecord } from '../../shared/venueLibrary.js';
 import { ApiError, request } from '../api.js';
 import { askConfirm } from '../ConfirmDialog.js';
-import { ToolIcon } from './ToolIcon.js';
 import { VenuePanel } from './VenuePanel.js';
 import { PlanPreview } from './PlanPreview.js';
 import { can } from '../../shared/permissions.js';

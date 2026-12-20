@@ -13,6 +13,7 @@ export type StageHarnessApi = {
   /** Renders a frame and reads the RGBA pixel under the client point. */
   sample(id: CanvasId, x: number, y: number): [number, number, number, number];
   project(id: CanvasId, point: Vec3): { x: number; y: number };
+  camera(id: CanvasId): { position: Vec3; direction: Vec3 };
   shadows(id: CanvasId): boolean;
 };
 
@@ -36,6 +37,7 @@ export function StageCanvasHarness() {
   const [previewMounted, setPreviewMounted] = useState(true);
   const [mounts, setMounts] = useState(1);
   const [missed, setMissed] = useState({ a: 0, b: 0 });
+  const [fixed, setFixed] = useState(false);
   const [hits, setHits] = useState(0);
   useEffect(() => {
     const handle = (id: CanvasId) => {
@@ -61,6 +63,10 @@ export function StageCanvasHarness() {
         const ndc = new Vector3(...point).project(camera);
         return { x: rect.left + (ndc.x + 1) / 2 * rect.width, y: rect.top + (1 - ndc.y) / 2 * rect.height };
       },
+      camera: id => {
+        const { camera } = handle(id);
+        return { position: camera.position.toArray(), direction: camera.getWorldDirection(new Vector3()).toArray() };
+      },
       shadows: id => handle(id).gl.shadowMap.enabled,
     };
     return () => { delete window.__stageHarness; };
@@ -75,7 +81,7 @@ export function StageCanvasHarness() {
       </div>
       <div style={frame}>
         <StageCanvas ref={value => { handles.current.a = value; }} data-testid="stage-canvas-a" aria-label="Bühne"
-          theme={theme} quality={quality} bounds={STAGE_BOUNDS} camera={STAGE_CAMERA} controls={{ buttons: 'editor' }}
+          theme={theme} quality={quality} bounds={STAGE_BOUNDS} camera={STAGE_CAMERA} controls={{ buttons: 'editor', enableRotate: !fixed, enableDamping: false }}
           ground="solid" preserveDrawingBuffer onPointerMissed={() => setMissed(value => ({ ...value, a: value.a + 1 }))}>
           <mesh name="harness-box" position={[0, 0.5, 0]} castShadow receiveShadow onClick={event => { event.stopPropagation(); setHits(value => value + 1); }}>
             <boxGeometry args={[1, 1, 1]} />
@@ -87,6 +93,7 @@ export function StageCanvasHarness() {
           </mesh>
         </StageCanvas>
       </div>
+      <label><input type="checkbox" checked={fixed} onChange={event => setFixed(event.target.checked)} />Fixed view</label>
       <p>Treffer <output data-testid="hits-a">{hits}</output> · Leerklicks <output data-testid="missed-a">{missed.a}</output></p>
     </section>
     <section>
@@ -96,7 +103,7 @@ export function StageCanvasHarness() {
       </div>
       <div style={frame}>
         {previewMounted && <StageCanvas key={mounts} ref={value => { handles.current.b = value; }} data-testid="stage-canvas-b" aria-label="Teilvorschau"
-          theme="sunset" quality="enhanced" bounds={PART_BOUNDS} camera={PART_CAMERA} controls={{ buttons: 'preview' }}
+          theme="sunset" quality="enhanced" bounds={PART_BOUNDS} camera={PART_CAMERA} controls={{ buttons: 'preview', enableDamping: false }}
           ground="shadow" onPointerMissed={() => setMissed(value => ({ ...value, b: value.b + 1 }))}>
           <mesh name="harness-part" position={[0, 0.6, 0]} castShadow>
             <boxGeometry args={[0.8, 1.2, 0.4]} />

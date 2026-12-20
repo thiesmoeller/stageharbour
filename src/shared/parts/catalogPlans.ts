@@ -3,7 +3,6 @@ import type { CatalogIssue, PartDetail, PartRevisionInfo, PartSummary } from './
 import {
   inlineGroup, partRefKey, type PartContext, type PartDefinition, type PartMaterial, type PartRef, type StockMode,
 } from './definition.js';
-import { hasErrors } from './issues.js';
 import { validateDefinition } from './validate.js';
 
 /**

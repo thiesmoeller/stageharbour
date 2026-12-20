@@ -52,6 +52,23 @@ test('the default launch opens the v3 workspace and navigates to a scoped editor
   await expect(page.getByRole('navigation', { name: 'Offene Dokumente' })).toBeVisible();
 });
 
+test.describe('English plan tools', () => {
+  test.use({ locale: 'en-GB' });
+
+  test('measurement instructions appear without loading Solidcore', async ({ page, context }) => {
+    test.skip(baseline, 'Requires the bilingual workbench.');
+    const kernelRequests: string[] = [];
+    context.on('request', request => {
+      if (request.url().includes('solidcore')) kernelRequests.push(request.url());
+    });
+    await page.goto(`${localUrl}#${scene}`);
+    await expect(page.getByTestId('plan-canvas')).toBeVisible();
+    await page.getByRole('button', { name: 'Measure between two points', exact: true }).click();
+    await expect(page.locator('.status-hint')).toContainText('Choose the first point');
+    expect(kernelRequests).toEqual([]);
+  });
+});
+
 test('narrow workspaces keep material tables, planning tabs and editor controls reachable', async ({ page }) => {
   test.skip(baseline, 'Requires the v3 build.');
   const workspace = page.locator('main.workspace');

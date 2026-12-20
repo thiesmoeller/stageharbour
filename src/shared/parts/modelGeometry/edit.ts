@@ -2,7 +2,7 @@ import {
   add, boundsOf, cross, dot, length, normalize, quatFromAxisAngle, rotate as rotateVec, scale, sub, type Vec3,
 } from '../math.js';
 import {
-  allocId, bodyEdges, bodyFaces, cloneDocument,
+  allocId, bodyFaces, cloneDocument,
   type GeometryBody, type GeometryDocument, type GeometryEdge, type GeometryFace, type GeometryId,
   type GeometryVertex, type WorkPlane,
 } from './document.js';

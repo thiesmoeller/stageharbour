@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   BODY_MATERIAL_KINDS, BUILT_IN_CONNECTOR_KINDS, CONNECTOR_KINDS, PART_FACE_SIDES, SHEET_ANCHORS, faceSidesOf, inlineGroup,
-  type BeamBody, type BoxBody, type FormulaVec2, type PartBody, type PartChild, type PartConnector, type PartDefinition,
+  type BeamBody, type FormulaVec2, type PartBody, type PartChild, type PartConnector, type PartDefinition,
   type PartHardware, type PartMaterial, type PartRepeat, type PartRepeatLevel, type PartTraits, type SheetBody, type SheetHole,
 } from '../../shared/parts/definition.js';
 import type { Formula } from '../../shared/parts/formula.js';

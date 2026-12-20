@@ -2,7 +2,7 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import { createRoot } from 'react-dom/client';
 import { useEffect, useState, type FormEvent } from 'react';
 import { z } from 'zod';
-import { emptyProductionPlan, productionPlanSchema, type ProductionPlan } from '../../shared/productionPlanning.js';
+import { MAX_VENUE_TEMPLATES, emptyProductionPlan, productionPlanSchema, type ProductionPlan } from '../../shared/productionPlanning.js';
 import { LanguageSelect, LocaleProvider, useLocale } from '../i18n.js';
 import { PlanningWorkspace } from './PlanningWorkspace.js';
 import '../style.css';
@@ -48,6 +48,13 @@ function App() {
   const [error, setError] = useState('');
   const [create, setCreate] = useState(false);
 
+  function clearWorkspace() {
+    setList([]);
+    setCreate(false);
+    setDraft(undefined);
+    setDirty(false);
+  }
+
   useEffect(() => {
     if (!dirty) return;
     function leave(event: BeforeUnloadEvent) { event.preventDefault(); }
@@ -60,10 +67,7 @@ function App() {
     let timer: ReturnType<typeof setTimeout>;
     function idle() {
       setIdentity(undefined);
-      setDraft(undefined);
-      setList([]);
-      setDirty(false);
-      setCreate(false);
+      clearWorkspace();
       setMessage('');
       setError(t('The view locked after inactivity. Unsaved changes were discarded.',
         'Die Ansicht wurde wegen Inaktivität gesperrt. Ungespeicherte Änderungen wurden verworfen.'));
@@ -113,20 +117,15 @@ function App() {
       try { current = sessionSchema.parse(await request('planning-session')); }
       catch (error) {
         setIdentity(undefined);
-        setDraft(undefined);
-        setList([]);
-        setCreate(false);
-        setDirty(false);
+        clearWorkspace();
         throw error;
       }
-      if (identity?.actorId !== current.actorId || identity.workspaceId !== current.workspaceId) {
-        setDraft(undefined);
-        setDirty(false);
-      }
+      const sameSessionOwner = identity?.actorId === current.actorId && identity.workspaceId === current.workspaceId;
+      if (!sameSessionOwner) clearWorkspace();
       setIdentity(current);
       setList(summaries.parse(await request('productions')).productions);
       const target = location.hash.match(/^#\/(?:production|produktion)\/([0-9a-f-]{36})$/i)?.[1];
-      if (!draft && target && z.guid().safeParse(target).success) {
+      if ((!sameSessionOwner || !draft) && target && z.guid().safeParse(target).success) {
         const id = target.toLowerCase();
         const loaded = savedPlan.parse(await request('productions/' + id));
         setDraft({ id, revision: loaded.revision, plan: loaded.plan ?? emptyProductionPlan('') });
@@ -192,10 +191,7 @@ function App() {
         void run(async () => {
           await request('logout', 'POST');
           setIdentity(undefined);
-          setDraft(undefined);
-          setList([]);
-          setCreate(false);
-          setDirty(false);
+          clearWorkspace();
         });
       }}>{t('Sign out', 'Abmelden')}</button>}
     </div>
@@ -230,7 +226,14 @@ function App() {
               const copies = source.plan.venues.filter(v => !draft.plan.venues.some(own => own.name === v.name && own.venueId === v.venueId))
                 .map(v => ({ ...v, id: crypto.randomUUID() }));
               if (copies.length) {
-                if (draft.plan.venues.length + copies.length > 50) throw new Error('Too many templates');
+                const available = MAX_VENUE_TEMPLATES - draft.plan.venues.length;
+                if (copies.length > available) {
+                  setError(t(
+                    `No templates copied. New templates: ${copies.length}. Free slots: ${available} of ${MAX_VENUE_TEMPLATES}. Remove some templates and try again.`,
+                    `Keine Vorlagen kopiert. Neue Vorlagen: ${copies.length}. Freie Plätze: ${available} von ${MAX_VENUE_TEMPLATES}. Entfernen Sie einige Vorlagen und versuchen Sie es erneut.`,
+                  ));
+                  return;
+                }
                 setDraft({ ...draft, plan: { ...draft.plan, venues: [...draft.plan.venues, ...copies] } });
                 setDirty(true);
               }

@@ -5,7 +5,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorSchema, workspaceParamsSchema } from '../../shared/contracts.js';
 import { exportRevisionSchema, freezeSnapshot } from '../../shared/export.js';
-import { documentDraftSchema, exportDocumentSpecSchema, prepareDocumentBodySchema, decodeViewImages, type ExportDocumentSpec, type FrozenScene } from '../../shared/exportDocument.js';
+import { documentDraftSchema, exportDocumentSpecSchema, prepareDocumentBodySchema, decodeViewImages } from '../../shared/exportDocument.js';
 import { sceneSchema, type Scene } from '../../shared/layout.js';
 import { migrateLayout } from '../../shared/layoutMigrate.js';
 import type { Database } from '../db/connection.js';

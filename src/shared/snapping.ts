@@ -1,4 +1,4 @@
-import { groupOf, groupPivot, membersPivot, transformGroup, transformMembers, type Group, type GroupPose } from './groups.js';
+import { groupOf, membersPivot, transformMembers, type Group, type GroupPose } from './groups.js';
 import { polygonsInteriorOverlap } from './overlap.js';
 import { type StageCentreline } from './centreline.js';
 import { halfDepthOf, hingeEdgeMatePoint, planBack } from './hingeCorner.js';
@@ -17,7 +17,6 @@ export const GUIDE_PADDING_MM = 500;
 export const SNAP_EDGE_FRACTIONS = [0, 1 / 3, 1 / 2, 2 / 3, 1] as const;
 /** Common layout-design angles in degrees. Mirroring is out of scope. */
 export const COMMON_LAYOUT_ANGLES_DEG = Array.from({ length: 49 }, (_, i) => -360 + i * 15);
-export const SNAP_NOTICE = `Einrasttoleranz ${SNAP_DISTANCE_MM} mm · Vorderseite bei ⅓·½·⅔, Stirnseiten an Enden, Mittellinie und 15°-Winkel. Alt umgeht. Objektüberschneidungen werden angezeigt.`;
 
 type BracePose = {
   id: string; label: string;
@@ -121,25 +120,6 @@ export function rotationHandlePoint(item: { x: number; y: number; rotation: numb
   const angle = item.rotation * Math.PI / 180;
   const reach = item.width / 2 + reachBeyond;
   return { x: item.x + Math.cos(angle) * reach, y: item.y + Math.sin(angle) * reach };
-}
-
-export function snapStatusText(input: {
-  guides?: SnapGuide[];
-  rotation?: number;
-  angleSnapped?: boolean;
-}) {
-  const parts: string[] = [];
-  if (input.angleSnapped && input.rotation !== undefined) {
-    const rounded = Math.round(input.rotation * 10) / 10;
-    parts.push(`${Number.isInteger(rounded) ? String(rounded) : String(rounded).replace('.', ',')}°`);
-  }
-  const kinds = new Set((input.guides ?? []).map(guide => guide.kind));
-  if (kinds.has('wall-edge')) parts.push('Wandkante');
-  if (kinds.has('wall-anchor')) parts.push('Teilung ⅓·½·⅔');
-  if (kinds.has('connector')) parts.push('Verbinder');
-  if (kinds.has('centreline')) parts.push('Mittellinie');
-  if (!parts.length) return undefined;
-  return `Eingerastet · ${parts.join(' · ')}`;
 }
 
 export function snapWallPose(wall: SnapWall, others: SnapWall[], centreline: StageCentreline | undefined, options?: SnapOptions) {

@@ -19,7 +19,7 @@ import { defaultPlanDisplay } from '../../shared/planDisplay.js';
 import type { HangPlan } from '../../shared/hangPlan.js';
 
 import type { Asset } from '../../shared/assets.js';
-import type { StageViewPreset as StageCameraView } from '../stage/cameraFraming.js';
+import { isOrthographicPreset, type StageViewPreset as StageCameraView } from '../stage/cameraFraming.js';
 import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
 import { useStageCameraMemory } from '../workbench/stageCameraMemory.js';
 import type { StageEditing } from './StageEditing.js';
@@ -174,7 +174,7 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
           }
         }}
         title={t("Lighting console below the 3D view", "Lichtpult unter der Raumsicht")} aria-label={t("Lighting console", "Lichtpult")}>{t("Lighting console", "Lichtpult")}</button>}
-      {!exportAim && <button type="button" className="quiet renderer-toggle" onClick={() => { setEnhanced(value => !value); chooseView('orbit'); }} title={enhanced ? t("Simple rendering", "Einfache Darstellung") : t("Enhanced rendering", "Erweiterte Darstellung")} aria-label={enhanced ? t("Simple rendering", "Einfache Darstellung") : t("Enhanced rendering", "Erweiterte Darstellung")}><ToolIcon name="settings" /></button>}
+      {!exportAim && <button type="button" className="quiet renderer-toggle" onClick={() => setEnhanced(value => !value)} title={enhanced ? t("Simple rendering", "Einfache Darstellung") : t("Enhanced rendering", "Erweiterte Darstellung")} aria-label={enhanced ? t("Simple rendering", "Einfache Darstellung") : t("Enhanced rendering", "Erweiterte Darstellung")}><ToolIcon name="settings" /></button>}
       {viewportAction}
     </div>
     {glBroken && <p className="error" role="alert">
@@ -226,12 +226,15 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
       {t("Stage lighting is off. Previewing fixtures requires permission to change the stage lighting.", "Bühnenlicht aus · nur Ansicht. Scheinwerfer-Vorschau braucht Bearbeitungsrecht für Bühnenlicht.")}
     </p>}
     <DockPortal panel="properties"><p className="muted">{audience
-      ? t("Audience view uses the venue’s audience viewpoint. Use the middle mouse button to look around. Left in the plan is left here. Front faces are dark.", "Publikumssicht · Blick vom Zuschauer-Blickpunkt der Spielstätte · Mittelklick dreht den Blick · links im Grundriss = links hier · Vorderseite dunkel")
+      ? t("Audience view uses the venue’s audience viewpoint. Left in the plan is left here. Front faces are dark.", "Publikumssicht · Blick vom Zuschauer-Blickpunkt der Spielstätte · links im Grundriss = links hier · Vorderseite dunkel")
       : focusAimMode
         ? t("Click the floor, a wall, or a stage object to aim.", "Zielpunkt: auf Boden, Wand oder Bühnenobjekt klicken")
         : hasHangFixtures && boardOpen
           ? t("Lighting console · Master, base lighting, blackout, and faders. Load or save a look, or aim a hung fixture.", "Lichtpult · Master / Grundlicht / Blackout / Fader · Look laden oder speichern · Ausrichtung am Hang")
-          : t("Dark plywood fronts, light wood frame backs, and triangular braces. Drag to orbit. Left and right match the floor plan.", "Vorderseite (Sperrholz, dunkel) · Rückseite (Holzrahmen, hell) · Stützen als Dreieckskörper · Ziehen zum Drehen · links/rechts wie im Grundriss")}</p>
+          : t("Dark plywood fronts, light wood frame backs, and triangular braces. Left and right match the floor plan.", "Vorderseite (Sperrholz, dunkel) · Rückseite (Holzrahmen, hell) · Stützen als Dreieckskörper · links/rechts wie im Grundriss")}</p>
+    <p className="muted">{isOrthographicPreset(view)
+      ? t('Fixed view. Middle or right drag or Alt + left drag to pan. Scroll to zoom.', 'Fester Blickwinkel. Mit mittlerer oder rechter Maustaste oder Alt + links ziehen zum Verschieben. Scrollen zoomt.')
+      : t('Middle drag or Alt + left drag to orbit. Right drag to pan. Scroll to zoom.', 'Mit mittlerer Maustaste oder Alt + links ziehen zum Drehen. Rechts ziehen verschiebt. Scrollen zoomt.')}</p>
     {!exportAim && <details className="stage-measurements"><summary>{t("Object dimensions and orientation", "Objektmaße und Ausrichtung")}</summary>
     <ul aria-label={t("Walls in the 3D view", "Wände in der Raumsicht")}>{model.walls.map(wall => <li key={wall.id} data-testid={`stage-wall-${wall.id}`}
       data-x={wall.center.x} data-y={wall.center.y} data-z={wall.center.z}

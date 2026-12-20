@@ -41,6 +41,11 @@ test('generic part editor keeps plan, dock and 3D usable across viewport sizes',
   for (const [label, view] of [['Von oben', 'top'], ['Von vorne', 'front'], ['Von der Seite', 'side'], ['Publikumssicht', 'audience'], ['Umlaufansicht', 'orbit']] as const) {
     await page.getByRole('button', { name: label, exact: true }).click({ force: true });
     await expect(page.getByTestId('stage-view')).toHaveAttribute('data-view', view);
+    if (view === 'front') {
+      await page.getByRole('button', { name: 'Einfache Darstellung', exact: true }).click();
+      await expect(page.getByTestId('stage-view')).toHaveAttribute('data-view', 'front');
+      await page.getByRole('button', { name: 'Erweiterte Darstellung', exact: true }).click();
+    }
   }
 
   await revealEditorCommand(page, 'Geteilt');

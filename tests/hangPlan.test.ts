@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import {
   barnDoorCookieMask, barnDoorFloorOutline, barnDoorSpotCookie, clippedBeamDegrees, defaultFocusTowardCentre, emptyHangPlan, fixtureAimPoint, fixtureFloorPool, focusTowardPoint, hangPlanFitsTrusses, hangPlanSchema, lightLookSchema,
-  newLightLook, newLightingFixture, nextFixtureLabel, openBarnDoors, patchFixtureLabel, patchFixtureType, planMmToViewMetres, resolveFixtureAim,
+  newLightLook, newLightingFixture, nextFixtureLabel, openBarnDoors, patchFixtureLabel, patchFixtureType, resolveFixtureAim,
 } from '../src/shared/hangPlan.js';
 import { layoutSchema, venueGeometrySchema } from '../src/shared/layout.js';
 import { defaultPlanDisplay } from '../src/shared/planDisplay.js';

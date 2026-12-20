@@ -119,3 +119,66 @@ test('StageCanvas renders independent canvases with themes, quality, pointer mis
 
   expect(errors).toEqual([]);
 });
+
+test('editor and preview share orbit, pan and zoom without consuming editor clicks', async ({ page }) => {
+  await openHarness(page);
+  const camera = (id: CanvasId) => page.evaluate(id => window.__stageHarness!.camera(id), id);
+  const directionChange = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  async function drag(id: CanvasId, button: 'middle' | 'left' | 'right', alt = false) {
+    const { x, y } = await corner(page, id);
+    await page.mouse.move(x + 150, y + 100);
+    if (alt) await page.keyboard.down('Alt');
+    await page.mouse.down({ button });
+    await page.mouse.move(x + 190, y + 100, { steps: 5 });
+    await page.mouse.up({ button });
+    if (alt) await page.keyboard.up('Alt');
+  }
+  for (const id of ['a', 'b'] as const) {
+    const before = await camera(id);
+    await drag(id, 'left');
+    const left = await camera(id);
+    if (id === 'a') expect(left).toEqual(before);
+    else expect(left.direction).not.toEqual(before.direction);
+    await drag(id, 'middle');
+    const orbit = await camera(id);
+    expect(directionChange(orbit.direction, left.direction)).toBeGreaterThan(0.1);
+    await drag(id, 'left', true);
+    const alt = await camera(id);
+    expect(directionChange(alt.direction, orbit.direction)).toBeCloseTo(directionChange(orbit.direction, left.direction), 4);
+    await drag(id, 'right');
+    const pan = await camera(id);
+    expect(pan.position).not.toEqual(alt.position);
+    pan.direction.forEach((value, i) => expect(value).toBeCloseTo(alt.direction[i]!, 5));
+    await page.mouse.wheel(0, -100);
+    await expect.poll(async () => (await camera(id)).position).not.toEqual(pan.position);
+    await expect(page.getByTestId(`missed-${id}`)).toHaveText('0');
+  }
+  await page.getByLabel('Fixed view').check();
+  const fixed = await camera('a');
+  await drag('a', 'middle');
+  const moved = await camera('a');
+  expect(moved.position).not.toEqual(fixed.position);
+  moved.direction.forEach((value, i) => expect(value).toBeCloseTo(fixed.direction[i]!, 5));
+});
+
+test('one finger orbits and a two-finger pinch zooms both canvases', async ({ page }) => {
+  await openHarness(page);
+  const input = await page.context().newCDPSession(page);
+  for (const id of ['a', 'b'] as const) {
+    const camera = () => page.evaluate(id => window.__stageHarness!.camera(id), id);
+    const { x, y } = await corner(page, id);
+    const finger = (offset: number, id = 1) => ({ x: x + 180 + offset, y: y + 100, id });
+    const before = await camera();
+    await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger(0)] });
+    await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [finger(40)] });
+    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const turned = await camera();
+    expect(turned.direction).not.toEqual(before.direction);
+    await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger(-35), finger(35, 2)] });
+    await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [finger(-70), finger(70, 2)] });
+    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const zoomed = await camera();
+    expect(Math.hypot(...zoomed.position)).toBeLessThan(Math.hypot(...turned.position));
+    zoomed.direction.forEach((value, i) => expect(value).toBeCloseTo(turned.direction[i]!, 5));
+  }
+});

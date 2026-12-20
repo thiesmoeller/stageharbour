@@ -75,7 +75,7 @@ export function HelpEnglish() {
       <ul>
         <li>In a 2D editor, drag an object to move it. Drag with the middle mouse button or scroll to pan. Use Ctrl/Cmd+scroll to zoom. The grid uses 1 m or 50 cm spacing.</li>
         <li>With the selection tool active, move two fingers together to pan or pinch to zoom. In crew view, zoom in and drag with one finger. Fit to view restores the whole plan.</li>
-        <li>In a 3D editor, drag with the middle mouse button to orbit or the right button to pan. In a part preview, drag with the left button to orbit.</li>
+        <li>In 3D, drag with the middle button or hold Alt and drag with the left button to orbit. Right-drag to pan and scroll to zoom. Previews also allow left-drag to orbit. On touchscreens, drag with one finger to orbit and use two fingers to pan or pinch to zoom. In top, front and side views, orbit gestures pan instead.</li>
         <li>Use the orange ↻ handle to rotate a selected object.</li>
         <li>Snap to front-face positions at ⅓, ½, and ⅔, end faces, centrelines, or 15° angles. Hold <kbd>Alt</kbd> to bypass snapping.</li>
         <li>Press Escape or click empty space to cancel placement. Overlaps appear red in the plan.</li>

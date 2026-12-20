@@ -44,7 +44,7 @@ import { LibrarySidebar } from './LibrarySidebar.js';
 import { PartEditor, type InspectorTab } from './PartEditor.js';
 import { previewBounds } from './PartPreview3D.js';
 import { deleteSelection, firstMaterialKey, newChild, newPartDefinition, type DesignerSelection } from './draft.js';
-import { childFrame, solidOfChild } from './modelling/childFrame.js';
+import { childFrame } from './modelling/childFrame.js';
 import { emptyHistory, record, redo, undo, type History } from './modelling/history.js';
 import { ModelCanvas, type ModelEdit, type ToolController, type ValueReadout } from './modelling/ModelCanvas.js';
 import { ToolRail } from './modelling/ToolRail.js';

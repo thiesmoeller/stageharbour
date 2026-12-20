@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  blankTerms, bookingTransportSummary, forecastBooking, performancePaidCount, reconcileProduction,
+  MAX_VENUE_TEMPLATES, blankTerms, bookingTransportSummary, forecastBooking, performancePaidCount, reconcileProduction,
   summarizeTourLogistics, vehicleRentalCost, type Booking, type ForecastScenario, type ProductionPlan,
 } from '../../shared/productionPlanning.js';
 import {
@@ -599,7 +599,7 @@ export function PlanningWorkspace({ plan, onChange, productionId, transferId = p
         <section className="production-plan-card production-plan-editor">
           <div className="section-heading">
             <h3>{t('Venue terms templates', 'Vorlagen für Spielstättenkonditionen')}</h3>
-            <button type="button" disabled={plan.venues.length >= 50} onClick={addTemplate}>
+            <button type="button" disabled={plan.venues.length >= MAX_VENUE_TEMPLATES} onClick={addTemplate}>
               {t('Add template', 'Vorlage hinzufügen')}
             </button>
           </div>

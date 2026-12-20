@@ -5,9 +5,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorSchema, workspaceParamsSchema } from '../../shared/contracts.js';
-import { assignPanelSchema, createPanelSchema, finishWorkListSchema, snapshotPanelAssignments, inventoryPanelSchema, inventorySchema, sameGeometry, typesCompatible, updatePanelSchema, upsertInventoryTypeSchema, placementType } from '../../shared/inventory.js';
+import { assignPanelSchema, createPanelSchema, finishWorkListSchema, inventoryPanelSchema, inventorySchema, sameGeometry, updatePanelSchema, upsertInventoryTypeSchema } from '../../shared/inventory.js';
 import { leaseHolderSchema } from '../../shared/leases.js';
-import { typesOf, wallTypeSchema, type WallElementType } from '../../shared/wall-types.js';
+import { wallTypeSchema, type WallElementType } from '../../shared/wall-types.js';
 import type { Database } from '../db/connection.js';
 import { inventoryBallast, inventoryPanel, inventoryWallType, scene } from '../db/schema.js';
 import { AccessError, type createAccess } from '../identity/access.js';
@@ -156,7 +156,7 @@ export function registerInventoryRoutes(app: FastifyInstance, db: Database, acce
   api.post(`${path}/panels/:panelId/finish-complete`, {
     schema: { params: panelParams, body: z.strictObject({ sceneId: z.uuid(), wallId: z.uuid(), assignmentId: z.uuid() }), response: { 200: inventoryPanelSchema, ...errors } },
   }, async request => {
-    const { workspaceId, panelId } = request.params;
+    const { workspaceId } = request.params;
     const { user } = await requireEditor(request, workspaceId);
     return db.transaction(async tx => {
       await leases.requireHeld(tx, workspaceId, 'inventory', workspaceId, user.id);

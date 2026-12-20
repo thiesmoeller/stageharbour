@@ -14,10 +14,10 @@ import { defaultPlanDisplay } from '../../shared/planDisplay.js';
 import type { SurfaceFinish } from '../../shared/surfaces.js';
 import type { StageModel } from '../../shared/transforms.js';
 import { trussHangWorld } from '../../shared/truss.js';
-import { stageViewCamera, stageViewEye, type StageBounds, type StageViewPreset, type Vec3, type Viewport } from '../stage/cameraFraming.js';
+import { isOrthographicPreset, stageViewCamera, stageViewEye, type StageBounds, type StageViewPreset, type Vec3, type Viewport } from '../stage/cameraFraming.js';
 import { LIGHT_THEME_IDS, lightTheme, type LightThemeId } from '../stage/lightThemes.js';
 import type { StageQuality } from '../stage/renderer.js';
-import { StageCanvas, type StageCameraInput, type StageCameraMemory } from '../stage/StageCanvas.js';
+import { StageCanvas, startsCameraGesture, type StageCameraInput, type StageCameraMemory } from '../stage/StageCanvas.js';
 import { StageInstanceBatches, StageInstances } from '../stage/StageInstances.js';
 import type { SurfaceDisplay } from '../stage/surfaceMaterials.js';
 import { readStoredTheme, storeTheme } from '../stage/themePreference.js';
@@ -60,7 +60,9 @@ function ClearSelectionOnMiss({ onClear, onFixtureClear, focusAimMode }: {
     if (!target) return;
     const ndc = new Vector2();
     let origin: { x: number; y: number } | undefined;
-    const onDown = (event: PointerEvent) => { origin = { x: event.clientX, y: event.clientY }; };
+    const onDown = (event: PointerEvent) => {
+      origin = startsCameraGesture(event) ? undefined : { x: event.clientX, y: event.clientY };
+    };
     const onUp = (event: PointerEvent) => {
       if (!origin) return;
       const dx = event.clientX - origin.x, dy = event.clientY - origin.y;
@@ -114,7 +116,9 @@ function FocusAimOnSurface({ enabled, mirrorWidth, selectedFixtureId, hangPlan, 
     if (!target) return;
     const ndc = new Vector2();
     let origin: { x: number; y: number } | undefined;
-    const onDown = (event: PointerEvent) => { origin = { x: event.clientX, y: event.clientY }; };
+    const onDown = (event: PointerEvent) => {
+      origin = startsCameraGesture(event) ? undefined : { x: event.clientX, y: event.clientY };
+    };
     const onUp = (event: PointerEvent) => {
       if (!origin) return;
       const dx = event.clientX - origin.x, dy = event.clientY - origin.y;
@@ -345,12 +349,7 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
       {paintMode && <PaintPalette brush={paintBrush} status={paintStatus} onBrushChange={next => { setPaintBrush(next); setPaintStatus(''); }} onClose={() => setMode('select')} />}
       <WebGlBoundary fallback={t("The 3D view could not start because WebGL is unavailable.", "Die 3D-Ansicht konnte nicht gestartet werden: Dieser Browser stellt kein WebGL bereit.")}>
         <StageCanvas theme={theme} quality={quality} lights={false} camera={camera} cameraRevision={frameRevision} cameraMemory={cameraMemory}
-          controls={{
-            buttons: 'editor',
-            enableRotate: view === 'orbit' || view === 'audience' || aimOnly,
-            // Past the horizon so the underside of a wall can be grabbed for bottomClearance.
-            maxPolarAngle: Math.PI - 0.05,
-          }}>
+          controls={{ buttons: aimOnly ? 'preview' : 'editor', enableRotate: !isOrthographicPreset(view) }}>
           <StageDisplay.Provider value={enhanced ? RENDERED_DISPLAY : SOLID_DISPLAY}>
             <StageInstances>
               {onCaptureReady && <CaptureBridge onCaptureReady={onCaptureReady} mirrorWidth={mirrorWidth} />}

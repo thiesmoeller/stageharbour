@@ -89,6 +89,8 @@ test('designer draws a rectangle, pulls it to height, undoes and saves (editable
     const top = await point(page, id => id.includes(':face:'));
     await page.mouse.move(top.x, top.y);
     await page.mouse.click(top.x, top.y);
+    // Releasing the camera button must not commit the pending pull.
+    await page.mouse.click(top.x, top.y, { button: 'middle' });
     await page.mouse.move(top.x, top.y - 80, { steps: 8 });
     await page.mouse.click(top.x, top.y - 80);
     await expect.poll(() => height(page)).toBeGreaterThan(0);

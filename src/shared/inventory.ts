@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { type Layout, type Wall } from './layout.js';
 import { finishAssignmentSchema, physicalFinishSchema, wallSurfacesSchema } from './surfaces.js';
 import { leaseHolderSchema } from './leases.js';
-import { openingSchema, resolveWall, typesOf, wallTypeSchema, type Opening, type WallElementType } from './wall-types.js';
+import { openingSchema, resolveWall, wallTypeSchema, type Opening, type WallElementType } from './wall-types.js';
 
 const name = z.string().trim().min(1).max(120);
 const note = z.string().trim().max(500);
@@ -105,10 +105,6 @@ export type InventoryWarning = {
 function openingKey(opening: Pick<Opening, 'left' | 'sill' | 'width' | 'height' | 'hinge' | 'profile'>) {
   return `${opening.left}|${opening.sill}|${opening.width}|${opening.height}|${opening.hinge ?? ''}|${opening.profile ?? 'rectangle'}`;
 }
-function geometryKey(type: PlacementType) {
-  return `${type.width}|${type.height}|${type.thickness}|${[...type.openings].map(openingKey).sort().join(';')}`;
-}
-
 /** Compatible when type ids match, or when outer dimensions and openings match. Opening ids are ignored. */
 export function sameGeometry(panelType: Pick<WallElementType, 'width' | 'height' | 'thickness' | 'openings'>, placement: PlacementType): boolean {
   return panelType.width === placement.width && panelType.height === placement.height && panelType.thickness === placement.thickness
