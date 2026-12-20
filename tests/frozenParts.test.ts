@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { elevationFaces } from '../src/shared/elevations.js';
 import { constructionSnapshotSchema, freezeSnapshot } from '../src/shared/export.js';
-import { composeDocument, type DocumentLayout } from '../src/shared/exportDocument.js';
+import { composeDocument, contentBounds, type DocumentLayout } from '../src/shared/exportDocument.js';
 import { frozenLists, resolveFrozen } from '../src/shared/frozenParts.js';
 import type { Layout, LayoutObject, Scene } from '../src/shared/layout.js';
 import { createLayoutPartIndex, resolveLayoutObjects } from '../src/shared/layoutObjects.js';
@@ -240,4 +240,31 @@ test('technical documents list parts, cuts, stock demand and the assembly order'
   assert.match(titles.text, /Montagefolge Verbund 1: 1 A → 2 B/);
   assert.match(titles.text, /Beton Gehwegplatte 400 × 400 × 50 mm: 2 gebraucht, 1 im Bestand – es fehlen 1\./);
   assert.match(titles.text, /Gesamtgewicht/);
+});
+
+test('saved measurements affect plan bounds and captions only on the dimensions layer', () => {
+  const frozen = scene({ schemaVersion: 2, objects: [], joints: [], measureLines: [
+    { id: randomUUID(), x1: -2000, y1: 0, x2: 1600, y2: 0, label: 'Frontbreite' },
+    { id: randomUUID(), x1: 0, y1: 0, x2: 3000, y2: 4000 },
+  ] });
+  const snapshot = freezeSnapshot(frozen, { id: randomUUID(), name: 'Fassung', issuedAt: new Date() }, { index: freshIndex() });
+  const render = (dimensions: boolean) => studioTitles(composeDocument({
+    spec: {
+      schemaVersion: 1, preset: 'construction', purpose: 'technical', revisionName: 'Fassung', paper: 'A4', orientation: 'auto',
+      scale: 50, kind: 'scene', scenes: [{ sceneId: frozen.id, elevationGroupIds: [] }],
+      sections: ['dimensionedPlan'], layers: { dimensions },
+    },
+    scenes: [{ sceneId: frozen.id, sceneName: frozen.name, venueName: frozen.venueName, snapshot }],
+    productionName: 'Produktion', issuedAtLabel: '01.11.2026',
+  })).text;
+  assert.equal(contentBounds(snapshot, { dimensions: true }).minX, -2000);
+  assert.equal(contentBounds(snapshot, { dimensions: false }).minX, 0);
+  const visible = render(true);
+  assert.match(visible, /Frontbreite/);
+  assert.match(visible, /5000 mm/);
+  assert.doesNotMatch(render(false), /Frontbreite|5000 mm/);
+
+  const horizontal = { ...snapshot, layout: { ...snapshot.layout, measureLines: frozen.layout.measureLines!.slice(0, 1) } };
+  const bounds = contentBounds(horizontal, { dimensions: true });
+  assert.ok(bounds.minX <= -2000 && bounds.maxX >= 1600 && bounds.maxY > bounds.minY);
 });

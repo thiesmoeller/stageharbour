@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CONNECTION_COMPATIBILITY_NOTICE } from './assembly.js';
+import { measureLineCaption, measureLineMidpoint } from './measurements.js';
 import { dimensionFigure, resolveDimension } from './dimensions.js';
 import { elevationFaces, type ElevationFace } from './elevations.js';
 import {
@@ -22,7 +23,6 @@ import { centrelineSpan } from './snapping.js';
 import { CABLE_PURPOSE_LABELS, requiredCableLengthMm, type CableRun } from './infrastructure.js';
 
 const name = z.string().trim().min(1).max(120);
-const point = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
 const point3 = z.strictObject({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() });
 
 export const sheetOrientationSchema = z.enum(['portrait', 'landscape']);
@@ -323,12 +323,16 @@ function boxOf(points: readonly { x: number; y: number }[]): Box | undefined {
   };
 }
 
-function union(boxes: Box[]): Box | undefined {
-  return boxOf(boxes.flatMap(box => [{ x: box.minX, y: box.minY }, { x: box.maxX, y: box.maxY }]));
-}
-
-function expand(box: Box, pad: number): Box {
-  return { minX: box.minX - pad, minY: box.minY - pad, maxX: box.maxX + pad, maxY: box.maxY + pad };
+function* planDimensions(snapshot: ConstructionSnapshot) {
+  for (const item of snapshot.layout.dimensions ?? []) {
+    const dimension = resolveDimension(item, snapshot.venue, snapshot.layout);
+    if (!dimension) continue;
+    const figure = dimensionFigure(dimension);
+    yield { ...figure, caption: `${Math.round(figure.valueMm)} mm` };
+  }
+  for (const line of snapshot.layout.measureLines ?? []) {
+    yield { line, extensions: [], ticks: [], label: measureLineMidpoint(line), caption: measureLineCaption(line) };
+  }
 }
 
 export function contentBounds(snapshot: ConstructionSnapshot, partial: Partial<ExportLayers>, scope: 'scenery' | 'venue' = 'scenery'): Box {
@@ -348,15 +352,16 @@ export function contentBounds(snapshot: ConstructionSnapshot, partial: Partial<E
     }
   }
   for (const feature of planFeatures(snapshot, layers)) points.push(...feature.points);
-  if (layers.dimensions) for (const item of snapshot.layout.dimensions ?? []) {
-    const dimension = resolveDimension(item, snapshot.venue, snapshot.layout);
-    if (!dimension) continue;
-    const figure = dimensionFigure(dimension);
+  if (layers.dimensions) for (const figure of planDimensions(snapshot)) {
     for (const segment of [...figure.extensions, figure.line, ...figure.ticks]) points.push({ x: segment.x1, y: segment.y1 }, { x: segment.x2, y: segment.y2 });
     points.push(figure.label);
   }
   const box = boxOf(points);
   if (box && box.maxX > box.minX && box.maxY > box.minY) return box;
+  // A single horizontal or vertical measurement still needs a non-empty drawing area.
+  if (box && layers.dimensions && snapshot.layout.measureLines?.length) {
+    return { minX: box.minX - 100, minY: box.minY - 100, maxX: box.maxX + 100, maxY: box.maxY + 100 };
+  }
   return { minX: 0, minY: 0, maxX: Math.max(snapshot.venue.width, 1), maxY: Math.max(snapshot.venue.depth, 1) };
 }
 
@@ -663,16 +668,13 @@ function planPaint(
   }
 
   // 9. Dimensions
-  if (layers.dimensions) for (const item of snapshot.layout.dimensions ?? []) {
-    const dimension = resolveDimension(item, snapshot.venue, snapshot.layout);
-    if (!dimension) continue;
-    const figure = dimensionFigure(dimension);
+  if (layers.dimensions) for (const figure of planDimensions(snapshot)) {
     for (const segment of [...figure.extensions, figure.line, ...figure.ticks]) {
       const from = toPage(segment.x1, segment.y1, frame, view);
       const to = toPage(segment.x2, segment.y2, frame, view);
       paint.push({ op: 'line', x1: from.x, y1: from.y, x2: to.x, y2: to.y, stroke: '#173c36', line: segment === figure.line ? 0.35 : 0.25 });
     }
-    const caption = `${Math.round(figure.valueMm)} mm`;
+    const { caption } = figure;
     const label = toPage(figure.label.x, figure.label.y, frame, view);
     const width = measure(caption, 11, true);
     paint.push({ op: 'text', x: label.x - width / 2, y: label.y - 4, text: caption, size: 11, color: '#173c36', bold: true, height: 4, width });
