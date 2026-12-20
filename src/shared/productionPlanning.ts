@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const MAX_VENUE_TEMPLATES = 50;
+
 const cents = z.int().min(0).max(100_000_000);
 const label = z.string().trim().min(1).max(160).refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value));
 const id = z.guid();
@@ -52,7 +54,7 @@ export const productionPlanSchema = z.strictObject({
   name: label,
   tasks: z.array(z.strictObject({ id, area: z.enum(['artistic', 'construction']), label, done: z.boolean() })).max(150),
   costs: z.array(costSchema).max(100),
-  venues: z.array(z.strictObject({ id, name: label, venueId: id.optional(), terms: termsSchema })).max(50),
+  venues: z.array(z.strictObject({ id, name: label, venueId: id.optional(), terms: termsSchema })).max(MAX_VENUE_TEMPLATES),
   bookings: z.array(bookingSchema).max(50),
   actuals: z.array(actualEntrySchema).max(500).optional(),
 }).refine(plan => {

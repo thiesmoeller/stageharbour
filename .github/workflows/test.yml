@@ -79,7 +79,10 @@ jobs:
             sudo apt-get install -y postgresql
           fi
           bash finance/test-journal-adapter.sh
+      - run: npm run build:private-planning
       - run: npm run check:ci
+        env:
+          PRIVATE_PLANNING_BUILD: dist/private-planning
       - name: Browser-only workbench under a static preview path
         env:
           VITE_LOCAL_MODE: '1'
