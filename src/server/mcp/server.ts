@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { McpToolContext } from './context.js';
+import { registerFinanceTools } from './tools/finance.js';
 import { registerInventoryTools } from './tools/inventory.js';
 import { registerManagementTools } from './tools/management.js';
 import { registerPartTools } from './tools/parts.js';
@@ -48,6 +49,7 @@ export function createStageHarbourMcpServer(ctx: McpToolContext, version: string
   registerManagementTools(server, ctx);
   registerInventoryTools(server, ctx);
   registerPartTools(server, ctx);
+  registerFinanceTools(server, ctx);
 
   return server;
 }

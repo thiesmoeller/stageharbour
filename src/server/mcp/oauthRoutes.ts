@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import type { ApiTokenScope } from '../../shared/apiTokens.js';
+import type { ApiTokenFinanceScope, ApiTokenScope } from '../../shared/apiTokens.js';
 import type { Database } from '../db/connection.js';
 import {
   membership,
@@ -71,8 +71,19 @@ function safeEqualHex(aHex: string, bHex: string): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function normalizeScopeString(scope: ApiTokenScope): string {
-  return scope === 'write' ? 'mcp:write mcp:read' : 'mcp:read';
+function normalizeScopeString(scope: ApiTokenScope, financeScope: ApiTokenFinanceScope = 'none'): string {
+  const parts = scope === 'write' ? ['mcp:write', 'mcp:read'] : ['mcp:read'];
+  if (financeScope === 'write') parts.push('finance:write', 'finance:read');
+  else if (financeScope === 'read') parts.push('finance:read');
+  return parts.join(' ');
+}
+
+function requestedFinanceScope(raw: string | undefined): ApiTokenFinanceScope {
+  if (!raw) return 'none';
+  const parts = raw.trim().split(/\s+/).filter(Boolean);
+  if (parts.includes('finance:write')) return 'write';
+  if (parts.includes('finance:read')) return 'read';
+  return 'none';
 }
 
 function requestedScopeToApiScope(raw: string | undefined): ApiTokenScope {
@@ -211,7 +222,7 @@ export function registerMcpOAuthRoutes(
     resource: mcpResource,
     authorization_servers: [normalizedOrigin],
     bearer_methods_supported: ['header'],
-    scopes_supported: ['mcp:read', 'mcp:write'],
+    scopes_supported: ['mcp:read', 'mcp:write', 'finance:read', 'finance:write'],
     resource_name: 'StageHarbour MCP',
   });
 
@@ -230,7 +241,7 @@ export function registerMcpOAuthRoutes(
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
-    scopes_supported: ['mcp:read', 'mcp:write'],
+    scopes_supported: ['mcp:read', 'mcp:write', 'finance:read', 'finance:write'],
   }));
 
   // RFC 7591 Dynamic Client Registration
@@ -366,6 +377,19 @@ export function registerMcpOAuthRoutes(
            <input type="radio" name="scope" value="read" ${!defaultWrite ? 'checked' : ''} />
            <span><strong>Read-only (<code>mcp:read</code>)</strong><span class="muted">Inspect productions, venues, schedule, bookings, and parts without making changes.</span></span>
          </label>
+         <label class="field">Group finance access (opt-in)</label>
+         <label class="scope-opt">
+           <input type="radio" name="finance_scope" value="none" ${requestedFinanceScope(scopeParam) === 'none' ? 'checked' : ''} />
+           <span><strong>No finance access (default)</strong><span class="muted">Client cannot view or modify group finances, receipts, or audit logs.</span></span>
+         </label>
+         <label class="scope-opt">
+           <input type="radio" name="finance_scope" value="read" ${requestedFinanceScope(scopeParam) === 'read' ? 'checked' : ''} />
+           <span><strong>Finance read-only (<code>finance:read</code>)</strong><span class="muted">Inspect balances, dues, recurring costs, ledger entries, and audit trail within your finance role.</span></span>
+         </label>
+         <label class="scope-opt">
+           <input type="radio" name="finance_scope" value="write" ${requestedFinanceScope(scopeParam) === 'write' ? 'checked' : ''} />
+           <span><strong>Finance read &amp; write (<code>finance:write</code>)</strong><span class="muted">Record entries, upload receipts, approve/reverse within your workspace finance role (all actions audited).</span></span>
+         </label>
          <div class="actions">
            <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
            <button type="submit" name="decision" value="allow" class="primary">Allow access</button>
@@ -427,6 +451,8 @@ export function registerMcpOAuthRoutes(
 
     const requestedScope: ApiTokenScope = form.scope === 'read' ? 'read' : 'write';
     const effectiveScope: ApiTokenScope = member.role === 'viewer' ? 'read' : requestedScope;
+    const effectiveFinanceScope: ApiTokenFinanceScope =
+      form.finance_scope === 'write' ? 'write' : form.finance_scope === 'read' ? 'read' : 'none';
     const rawCode = `sh_code_${crypto.randomBytes(32).toString('base64url')}`;
     const now = clock();
 
@@ -437,6 +463,7 @@ export function registerMcpOAuthRoutes(
       userId: session.user.id,
       redirectUri,
       scope: effectiveScope,
+      financeScope: effectiveFinanceScope,
       codeChallenge,
       resource: resource || mcpResource,
       expiresAt: new Date(now.getTime() + AUTH_CODE_TTL_MS),
@@ -514,6 +541,7 @@ export function registerMcpOAuthRoutes(
         workspaceId: consumed.workspaceId,
         userId: consumed.userId,
         scope: consumed.scope,
+        financeScope: consumed.financeScope,
         accessTokenHash: hashApiToken(accessToken),
         refreshTokenHash: hashApiToken(refreshToken),
         accessExpiresAt: new Date(now.getTime() + ACCESS_TOKEN_TTL_SEC * 1000),
@@ -526,7 +554,7 @@ export function registerMcpOAuthRoutes(
         token_type: 'Bearer',
         expires_in: ACCESS_TOKEN_TTL_SEC,
         refresh_token: refreshToken,
-        scope: normalizeScopeString(consumed.scope),
+        scope: normalizeScopeString(consumed.scope, consumed.financeScope),
       });
     }
 
@@ -571,6 +599,7 @@ export function registerMcpOAuthRoutes(
         workspaceId: rotated.workspaceId,
         userId: rotated.userId,
         scope,
+        financeScope: rotated.financeScope,
         accessTokenHash: hashApiToken(accessToken),
         refreshTokenHash: hashApiToken(refreshToken),
         accessExpiresAt: new Date(now.getTime() + ACCESS_TOKEN_TTL_SEC * 1000),
@@ -583,7 +612,7 @@ export function registerMcpOAuthRoutes(
         token_type: 'Bearer',
         expires_in: ACCESS_TOKEN_TTL_SEC,
         refresh_token: refreshToken,
-        scope: normalizeScopeString(scope),
+        scope: normalizeScopeString(scope, rotated.financeScope),
       });
     }
 

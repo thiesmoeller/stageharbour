@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { pgTable, text, timestamp, boolean, uuid, pgEnum, primaryKey, index, uniqueIndex, integer, jsonb, foreignKey, check } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, boolean, uuid, pgEnum, primaryKey, index, uniqueIndex, integer, bigserial, jsonb, foreignKey, check } from 'drizzle-orm/pg-core';
 import type { ManagementRecord } from '../../shared/management.js';
 import type { ConstructionSnapshot } from '../../shared/export.js';
 import type { ConstructionPackage } from '../../shared/package.js';
@@ -460,6 +460,7 @@ export const apiToken = pgTable('api_token', {
   tokenPrefix: text('token_prefix').notNull(),
   tokenHash: text('token_hash').notNull(),
   scope: text('scope').notNull().$type<'read' | 'write'>().default('write'),
+  financeScope: text('finance_scope').notNull().$type<'none' | 'read' | 'write'>().default('none'),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
@@ -468,6 +469,7 @@ export const apiToken = pgTable('api_token', {
   uniqueIndex('api_token_hash_idx').on(t.tokenHash),
   index('api_token_workspace_user_idx').on(t.workspaceId, t.userId, t.revokedAt),
   check('api_token_scope_valid', sql`${t.scope} in ('read', 'write')`),
+  check('api_token_finance_scope_valid', sql`${t.financeScope} in ('none', 'read', 'write')`),
 ]);
 
 /** Dynamically registered OAuth 2.1 clients for MCP (RFC 7591). */
@@ -488,6 +490,7 @@ export const oauthAuthorizationCode = pgTable('oauth_authorization_code', {
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
   redirectUri: text('redirect_uri').notNull(),
   scope: text('scope').notNull().$type<'read' | 'write'>().default('write'),
+  financeScope: text('finance_scope').notNull().$type<'none' | 'read' | 'write'>().default('none'),
   codeChallenge: text('code_challenge').notNull(),
   resource: text('resource'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -496,6 +499,7 @@ export const oauthAuthorizationCode = pgTable('oauth_authorization_code', {
 }, t => [
   index('oauth_auth_code_expires_idx').on(t.expiresAt),
   check('oauth_auth_code_scope_valid', sql`${t.scope} in ('read', 'write')`),
+  check('oauth_auth_code_finance_scope_valid', sql`${t.financeScope} in ('none', 'read', 'write')`),
 ]);
 
 /** OAuth 2.1 access + refresh token pairs issued for MCP clients (only SHA-256 hashes stored). */
@@ -505,6 +509,7 @@ export const oauthToken = pgTable('oauth_token', {
   workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
   scope: text('scope').notNull().$type<'read' | 'write'>().default('write'),
+  financeScope: text('finance_scope').notNull().$type<'none' | 'read' | 'write'>().default('none'),
   accessTokenHash: text('access_token_hash').notNull(),
   refreshTokenHash: text('refresh_token_hash').notNull(),
   accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }).notNull(),
@@ -517,5 +522,150 @@ export const oauthToken = pgTable('oauth_token', {
   uniqueIndex('oauth_token_refresh_hash_idx').on(t.refreshTokenHash),
   index('oauth_token_workspace_user_idx').on(t.workspaceId, t.userId, t.revokedAt),
   check('oauth_token_scope_valid', sql`${t.scope} in ('read', 'write')`),
+  check('oauth_token_finance_scope_valid', sql`${t.financeScope} in ('none', 'read', 'write')`),
+]);
+
+/** Integrated workspace group finance (hosted-only, audited, immutable ledger). */
+export const financeRoleAssignment = pgTable('finance_role_assignment', {
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  financeRole: text('finance_role').notNull().$type<'none' | 'member' | 'treasurer' | 'auditor'>().default('none'),
+  updatedByUserId: text('updated_by_user_id').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.userId] }),
+  check('finance_role_valid', sql`${t.financeRole} in ('none', 'member', 'treasurer', 'auditor')`),
+]);
+
+export const financeSettings = pgTable('finance_settings', {
+  workspaceId: uuid('workspace_id').primaryKey().references(() => workspace.id, { onDelete: 'cascade' }),
+  currency: text('currency').notNull().$type<'EUR'>().default('EUR'),
+  treasurerName: text('treasurer_name'),
+  treasurerUserId: text('treasurer_user_id'),
+  approvalThresholdCents: integer('approval_threshold_cents').notNull().default(5000),
+  updatedByUserId: text('updated_by_user_id').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check('finance_settings_currency_eur', sql`${t.currency} = 'EUR'`),
+  check('finance_settings_threshold_nonneg', sql`${t.approvalThresholdCents} >= 0`),
+]);
+
+export const financeMemberDues = pgTable('finance_member_dues', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  userId: text('user_id'),
+  scheduleMemberId: text('schedule_member_id'),
+  monthlyCents: integer('monthly_cents').notNull().default(0),
+  effectiveFrom: text('effective_from').notNull(),
+  effectiveTo: text('effective_to'),
+  notes: text('notes').notNull().default(''),
+  active: boolean('active').notNull().default(true),
+  ...dates(),
+}, t => [
+  uniqueIndex('finance_member_dues_ws_id').on(t.workspaceId, t.id),
+  index('finance_member_dues_ws_idx').on(t.workspaceId, t.active),
+  check('finance_member_dues_cents_nonneg', sql`${t.monthlyCents} >= 0`),
+]);
+
+export const financeRecurringCost = pgTable('finance_recurring_cost', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  payee: text('payee').notNull(),
+  payerName: text('payer_name'),
+  amountCents: integer('amount_cents').notNull(),
+  interval: text('interval').notNull().$type<'monthly' | 'quarterly' | 'yearly'>().default('monthly'),
+  effectiveFrom: text('effective_from').notNull(),
+  effectiveTo: text('effective_to'),
+  category: text('category').notNull().$type<'storage' | 'insurance' | 'software' | 'venue' | 'other'>().default('other'),
+  notes: text('notes').notNull().default(''),
+  active: boolean('active').notNull().default(true),
+  ...dates(),
+}, t => [
+  uniqueIndex('finance_recurring_cost_ws_id').on(t.workspaceId, t.id),
+  index('finance_recurring_cost_ws_idx').on(t.workspaceId, t.active),
+  check('finance_recurring_cost_cents_pos', sql`${t.amountCents} > 0`),
+  check('finance_recurring_cost_interval_valid', sql`${t.interval} in ('monthly', 'quarterly', 'yearly')`),
+  check('finance_recurring_cost_category_valid', sql`${t.category} in ('storage', 'insurance', 'software', 'venue', 'other')`),
+]);
+
+export const financeReceipt = pgTable('finance_receipt', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  uploadedByUserId: text('uploaded_by_user_id').notNull(),
+  filename: text('filename').notNull(),
+  mediaType: text('media_type').notNull().$type<'application/pdf' | 'image/png' | 'image/jpeg'>(),
+  sizeBytes: integer('size_bytes').notNull(),
+  sha256: text('sha256').notNull(),
+  storageKey: text('storage_key').notNull(),
+  encrypted: boolean('encrypted').notNull().default(false),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('finance_receipt_ws_id').on(t.workspaceId, t.id),
+  index('finance_receipt_ws_created_idx').on(t.workspaceId, t.createdAt),
+  check('finance_receipt_size_valid', sql`${t.sizeBytes} > 0 and ${t.sizeBytes} <= 10485760`),
+  check('finance_receipt_media_valid', sql`${t.mediaType} in ('application/pdf', 'image/png', 'image/jpeg')`),
+]);
+
+export const financeEntry = pgTable('finance_entry', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  entryDate: text('entry_date').notNull(),
+  kind: text('kind').notNull().$type<'dues' | 'recurring_cost' | 'reimbursement' | 'production_income' | 'production_expense' | 'settlement' | 'reversal'>(),
+  direction: text('direction').notNull().$type<'in' | 'out'>(),
+  amountCents: integer('amount_cents').notNull(),
+  currency: text('currency').notNull().$type<'EUR'>().default('EUR'),
+  description: text('description').notNull(),
+  counterparty: text('counterparty'),
+  periodMonth: text('period_month'),
+  memberDuesId: uuid('member_dues_id'),
+  recurringCostId: uuid('recurring_cost_id'),
+  productionId: uuid('production_id'),
+  receiptId: uuid('receipt_id'),
+  reversesEntryId: uuid('reverses_entry_id'),
+  status: text('status').notNull().$type<'pending_approval' | 'posted' | 'rejected'>(),
+  submittedByUserId: text('submitted_by_user_id').notNull(),
+  approvedByUserId: text('approved_by_user_id'),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  rejectionReason: text('rejection_reason'),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex('finance_entry_ws_id').on(t.workspaceId, t.id),
+  uniqueIndex('finance_entry_reverses_unique').on(t.workspaceId, t.reversesEntryId).where(sql`${t.reversesEntryId} is not null`),
+  index('finance_entry_ws_date_idx').on(t.workspaceId, t.entryDate, t.createdAt),
+  index('finance_entry_ws_status_idx').on(t.workspaceId, t.status),
+  index('finance_entry_ws_prod_idx').on(t.workspaceId, t.productionId),
+  foreignKey({ name: 'finance_entry_member_dues_fk', columns: [t.workspaceId, t.memberDuesId], foreignColumns: [financeMemberDues.workspaceId, financeMemberDues.id] }),
+  foreignKey({ name: 'finance_entry_recurring_fk', columns: [t.workspaceId, t.recurringCostId], foreignColumns: [financeRecurringCost.workspaceId, financeRecurringCost.id] }),
+  foreignKey({ name: 'finance_entry_production_fk', columns: [t.workspaceId, t.productionId], foreignColumns: [production.workspaceId, production.id] }),
+  foreignKey({ name: 'finance_entry_receipt_fk', columns: [t.workspaceId, t.receiptId], foreignColumns: [financeReceipt.workspaceId, financeReceipt.id] }),
+  check('finance_entry_amount_pos', sql`${t.amountCents} > 0`),
+  check('finance_entry_direction_valid', sql`${t.direction} in ('in', 'out')`),
+  check('finance_entry_status_valid', sql`${t.status} in ('pending_approval', 'posted', 'rejected')`),
+  check('finance_entry_kind_valid', sql`${t.kind} in ('dues', 'recurring_cost', 'reimbursement', 'production_income', 'production_expense', 'settlement', 'reversal')`),
+]);
+
+/** Append-only hash-chained audit trail for all finance writes and sensitive reads (receipts, exports). */
+export const financeAuditEvent = pgTable('finance_audit_event', {
+  seq: bigserial('seq', { mode: 'number' }).primaryKey(),
+  id: uuid('id').notNull().unique(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  actorUserId: text('actor_user_id').notNull(),
+  authChannel: text('auth_channel').notNull().$type<'session' | 'mcp_pat' | 'mcp_oauth'>(),
+  tokenId: uuid('token_id'),
+  action: text('action').notNull(),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id').notNull(),
+  summary: text('summary').notNull(),
+  details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+  prevHash: text('prev_hash').notNull(),
+  entryHash: text('entry_hash').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index('finance_audit_ws_seq_idx').on(t.workspaceId, t.seq),
+  check('finance_audit_channel_valid', sql`${t.authChannel} in ('session', 'mcp_pat', 'mcp_oauth')`),
 ]);
 

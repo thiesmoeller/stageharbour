@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
-import type { ApiTokenScope } from '../../shared/apiTokens.js';
+import type { ApiTokenFinanceScope, ApiTokenScope } from '../../shared/apiTokens.js';
 import type { Role } from '../../shared/contracts.js';
 import { can, type Capability } from '../../shared/permissions.js';
 import type { Database } from '../db/connection.js';
@@ -13,7 +13,9 @@ export const OAUTH_REFRESH_TOKEN_PREFIX = 'sh_ort_';
 export type McpPrincipal = {
   tokenId: string;
   tokenLabel: string;
+  authChannel: 'mcp_pat' | 'mcp_oauth';
   scope: ApiTokenScope;
+  financeScope: ApiTokenFinanceScope;
   user: { id: string; name: string; email: string };
   workspace: { id: string; name: string; role: Role };
 };
@@ -67,6 +69,7 @@ export async function authenticateBearerToken(
       tokenId: oauthToken.id,
       clientName: oauthClient.clientName,
       scope: oauthToken.scope,
+      financeScope: oauthToken.financeScope,
       accessExpiresAt: oauthToken.accessExpiresAt,
       lastUsedAt: oauthToken.lastUsedAt,
       userId: user.id,
@@ -101,7 +104,9 @@ export async function authenticateBearerToken(
     return {
       tokenId: oauthRow.tokenId,
       tokenLabel: `OAuth: ${oauthRow.clientName}`,
+      authChannel: 'mcp_oauth',
       scope: oauthRow.scope,
+      financeScope: oauthRow.financeScope,
       user: { id: oauthRow.userId, name: oauthRow.userName, email: oauthRow.userEmail },
       workspace: { id: oauthRow.workspaceId, name: oauthRow.workspaceName, role: oauthRow.role },
     };
@@ -111,6 +116,7 @@ export async function authenticateBearerToken(
     tokenId: apiToken.id,
     tokenLabel: apiToken.label,
     scope: apiToken.scope,
+    financeScope: apiToken.financeScope,
     expiresAt: apiToken.expiresAt,
     lastUsedAt: apiToken.lastUsedAt,
     userId: user.id,
@@ -144,7 +150,9 @@ export async function authenticateBearerToken(
   return {
     tokenId: row.tokenId,
     tokenLabel: row.tokenLabel,
+    authChannel: 'mcp_pat',
     scope: row.scope,
+    financeScope: row.financeScope,
     user: { id: row.userId, name: row.userName, email: row.userEmail },
     workspace: { id: row.workspaceId, name: row.workspaceName, role: row.role },
   };
