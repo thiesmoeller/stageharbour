@@ -101,8 +101,8 @@ before(async () => {
   remoteState = {
     token: 'test-ext-share-token-12345',
     persons: [
-      { id: 'ext-user-hansi', name: 'Hansi', color: '#1eff00' },
-      { id: 'ext-user-kai', name: 'Kai', color: '#ff1100' },
+      { id: 'ext-user-a', name: 'Member A', color: '#1eff00' },
+      { id: 'ext-user-b', name: 'Member B', color: '#ff1100' },
     ],
     version: 10,
     events: [
@@ -113,7 +113,7 @@ before(async () => {
         allDay: true,
         start: '2026-11-12',
         end: '2026-11-15',
-        person: 'ext-user-hansi',
+        person: 'ext-user-a',
       },
     ],
     postCount: 0,
@@ -267,10 +267,10 @@ test('two-way external calendar sync enforces origin allowlist, encrypts token, 
   assert.equal(synced.json().status.lastStatus, 'ok');
   assert.equal(remoteState.sawRedirectError, true);
 
-  // Verify StageHarbour schedule now contains Hansi & his nicht_da event
+  // Verify StageHarbour schedule now contains Member A & their nicht_da event
   const schedule = await enabledApp.inject({ url: `${base}/schedule`, headers: adminHeaders });
   assert.equal(schedule.statusCode, 200);
-  assert.equal(schedule.json().members.some((m: { name: string }) => m.name === 'Hansi'), true);
+  assert.equal(schedule.json().members.some((m: { name: string }) => m.name === 'Member A'), true);
   assert.equal(schedule.json().events.some((e: { id: string; source: string }) => e.id === 'ext-evt-1' && e.source === 'termin_planer'), true);
 
   // Verify remote calendar now contains: original ext-evt-1 + concurrent remote-concurrent-1 + pushed truck session

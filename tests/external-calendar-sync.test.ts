@@ -13,8 +13,8 @@ import type { ScheduleEvent, ScheduleMember } from '../src/shared/schedule.js';
 const ALLOWED = ['https://calendar.example.test'];
 
 const remotePersons: ExternalCalendarPerson[] = [
-  { id: 'ext-user-hansi', name: 'Hansi', color: '#1eff00' },
-  { id: 'ext-user-kai', name: 'Kai', color: '#ff1100' },
+  { id: 'ext-user-a', name: 'Member A', color: '#1eff00' },
+  { id: 'ext-user-b', name: 'Member B', color: '#ff1100' },
 ];
 
 test('parseExternalCalendarConfigInput enforces allowlist, normalizes URLs, and extracts #share= tokens', () => {
@@ -46,7 +46,7 @@ test('parseExternalCalendarConfigInput enforces allowlist, normalizes URLs, and 
 
 test('reconcilePullFromExternalCalendar maps opaque user IDs to real names/colors, ignores sh-* echoes, and keeps manual events', () => {
   const existingMembers: ScheduleMember[] = [
-    { id: 'm-thies', name: 'Thies', color: '#2563eb' },
+    { id: 'm-alex', name: 'Alex', color: '#2563eb' },
   ];
   const existingEvents: ScheduleEvent[] = [
     {
@@ -66,7 +66,7 @@ test('reconcilePullFromExternalCalendar maps opaque user IDs to real names/color
       start: '2026-11-12',
       end: '2026-11-15',
       allDay: true,
-      person: 'ext-user-hansi',
+      person: 'ext-user-a',
       eventType: 'nicht_da',
       comment: 'Urlaub',
     },
@@ -77,7 +77,7 @@ test('reconcilePullFromExternalCalendar maps opaque user IDs to real names/color
       start: '2026-11-20',
       end: '2026-11-20',
       allDay: true,
-      person: 'ext-user-kai',
+      person: 'ext-user-b',
       eventType: 'nicht_da',
     },
     // Echo of a StageHarbour-pushed event — must be ignored on pull
@@ -99,17 +99,17 @@ test('reconcilePullFromExternalCalendar maps opaque user IDs to real names/color
   assert.deepEqual(
     first.members.map(m => ({ id: m.id, name: m.name, color: m.color })),
     [
-      { id: 'm-thies', name: 'Thies', color: '#2563eb' },
-      { id: 'ext-user-hansi', name: 'Hansi', color: '#1eff00' },
-      { id: 'ext-user-kai', name: 'Kai', color: '#ff1100' },
+      { id: 'm-alex', name: 'Alex', color: '#2563eb' },
+      { id: 'ext-user-a', name: 'Member A', color: '#1eff00' },
+      { id: 'ext-user-b', name: 'Member B', color: '#ff1100' },
     ],
   );
 
   assert.equal(first.events.length, 3);
-  const kaiAbsence = first.events.find(e => e.id === '1752864169908');
-  assert.equal(kaiAbsence?.end, '2026-11-21');
-  assert.equal(kaiAbsence?.personId, 'ext-user-kai');
-  assert.equal(kaiAbsence?.source, 'termin_planer');
+  const memberBAbsence = first.events.find(e => e.id === '1752864169908');
+  assert.equal(memberBAbsence?.end, '2026-11-21');
+  assert.equal(memberBAbsence?.personId, 'ext-user-b');
+  assert.equal(memberBAbsence?.source, 'termin_planer');
 
   // Second pull with identical data is a no-op
   const second = reconcilePullFromExternalCalendar(first.members, first.events, remotePersons, remoteEvents);
@@ -164,7 +164,7 @@ test('buildPushEventsForExternalCalendar pushes truck/travel sessions as probent
       start: '2026-11-12',
       end: '2026-11-15',
       allDay: true,
-      person: 'ext-user-hansi',
+      person: 'ext-user-a',
       eventType: 'nicht_da',
     },
   ];

@@ -8,7 +8,7 @@ test('layout pages, frame positions, one-gesture undo and page order survive dra
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 1600, height: 1000 });
   await signInToPlans(page);
-  await createProduction(page, { productionName: 'RoboGirl · Aufbau', venueName: 'Probebühne', sceneName: 'Erster Akt' });
+  await createProduction(page, { productionName: 'Beispielstück · Aufbau', venueName: 'Probebühne', sceneName: 'Erster Akt' });
   await placeWallAt(page, 2500, 3000);
   await expect(page.locator('.save-status')).toHaveText('Gespeichert');
   await revealEditorCommand(page, 'Ausgabe erstellen'); await page.getByRole('button', { name: 'Ausgabe erstellen' }).click();
