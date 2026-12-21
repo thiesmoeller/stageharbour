@@ -6,6 +6,7 @@ import {
   materialSchema, partDefinitionShapeSchema, partKeySchema, identifierSchema, type PartDefinition, type PartMaterial,
 } from '../../shared/parts/definition.js';
 import { STARTER_LIBRARY } from '../../shared/parts/starter/index.js';
+import { upgradeStarterMaterial } from '../../shared/parts/starter/materials.js';
 import { variantColumn } from '../../shared/parts/stock.js';
 
 /** The part catalog as the browser-local workspace stores it: the tables of the server, as plain lists. */
@@ -134,6 +135,7 @@ export function ensureStarterCatalog(catalog: LocalCatalog, now: Date): LocalCat
     }])),
   });
   const next: LocalCatalog = structuredClone(catalog);
+  next.materials = next.materials.map(item => upgradeStarterMaterial(item) ?? item);
   next.materials.push(...plan.materials);
   for (const { definition, newPart } of plan.parts) {
     if (newPart) {
