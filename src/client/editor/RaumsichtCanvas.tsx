@@ -15,13 +15,11 @@ import type { SurfaceFinish } from '../../shared/surfaces.js';
 import type { StageModel } from '../../shared/transforms.js';
 import { trussHangWorld } from '../../shared/truss.js';
 import { isOrthographicPreset, stageViewCamera, stageViewEye, type StageBounds, type StageViewPreset, type Vec3, type Viewport } from '../stage/cameraFraming.js';
-import { LIGHT_THEME_IDS, lightTheme, type LightThemeId } from '../stage/lightThemes.js';
+import { lightTheme, type LightThemeId } from '../stage/lightThemes.js';
 import type { StageQuality } from '../stage/renderer.js';
 import { StageCanvas, startsCameraGesture, type StageCameraInput, type StageCameraMemory } from '../stage/StageCanvas.js';
 import { StageInstanceBatches, StageInstances } from '../stage/StageInstances.js';
 import type { SurfaceDisplay } from '../stage/surfaceMaterials.js';
-import { readStoredTheme, storeTheme } from '../stage/themePreference.js';
-import { DockPortal } from './EditorDock.js';
 import { FixtureSpotLights } from './FixtureSpotLights.js';
 import type { LightBoardLive } from './lightBoardLive.js';
 import { PushPullControls } from './PushPullControls.js';
@@ -215,7 +213,7 @@ const RENDERED_DISPLAY: SurfaceDisplay = { shading: 'rendered', textures: true }
 
 import { useLocale } from '../i18n.js';
 
-export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects, resolvedJoints = [], audience, view = audience ? 'audience' : 'orbit', assets, workspaceId, materials = [], lighting = defaultLighting, planDisplay = defaultPlanDisplay, onCaptureReady, aimOnly = false, enhanced = true, selectedFixtureId, onFixtureSelect, focusAimMode, onHangPlanChange, lightBoardLive, showFixturePools = false, toolbarHost = null, cameraMemory, ...editing }: {
+export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects, resolvedJoints = [], audience, view = audience ? 'audience' : 'orbit', assets, workspaceId, materials = [], lighting = defaultLighting, planDisplay = defaultPlanDisplay, onCaptureReady, aimOnly = false, enhanced = true, detailed = true, theme = 'studio', selectedFixtureId, onFixtureSelect, focusAimMode, onHangPlanChange, lightBoardLive, showFixturePools = false, toolbarHost = null, cameraMemory, ...editing }: {
   model: StageModel; layout: Layout; venue: VenueGeometry; resolvedObjects: readonly ResolvedLayoutObject[]; resolvedJoints?: readonly ResolvedJointPlacement[]; audience: boolean; view?: StageViewPreset; assets: Asset[]; workspaceId: string;
   /** Catalog materials from `useLayoutParts` — colours for StageParts. */
   materials?: PartMaterial[];
@@ -225,6 +223,10 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   aimOnly?: boolean;
   /** Erweiterte Darstellung: textures and physically based shading. Off is the plain, fast view. */
   enhanced?: boolean;
+  /** Hohe Renderqualität: soft shadows from the key light and sharper HiDPI output. */
+  detailed?: boolean;
+  /** Environment lighting mood (Studio / Warm / Evening). */
+  theme?: LightThemeId;
   selectedFixtureId?: string | null;
   onFixtureSelect?: (id: string | null) => void;
   focusAimMode?: boolean;
@@ -245,9 +247,6 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   const [mode, setMode] = useState<StageViewTool>('select');
   const [paintBrush, setPaintBrush] = useState<SurfaceFinish | undefined>({ kind: 'paint', ral: '9010' });
   const [paintStatus, setPaintStatus] = useState('');
-  const [detailed, setDetailed] = useState(true);
-  const [theme, setThemeState] = useState<LightThemeId>(readStoredTheme);
-  function setTheme(next: LightThemeId) { setThemeState(next); storeTheme(next); }
   const span = Math.max(model.floor.width, model.floor.depth) / 1000;
   const focus = focusSelection && !!editing.pivot;
   const target = focus && editing.pivot ? { x: editing.pivot.x, y: 0, z: editing.pivot.y } : audience ? model.audience.target : model.orbitTarget;
@@ -336,11 +335,6 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
     </>}
     {editing.onPushPull && <button type="button" className="quiet" aria-pressed={mode === 'pushPull'} onClick={() => setMode('pushPull')} title={t("Drag to resize (P)", "Größe ziehen (P)")} aria-label={t("Drag to resize", "Größe ziehen")} aria-keyshortcuts="P"><ToolIcon name="pushPull" /></button>}
     {editing.onPaintFace && <button type="button" className="quiet" aria-pressed={mode === 'paint'} onClick={() => setMode(current => current === 'paint' ? 'select' : 'paint')} title={t("Paint & wallpaper (B)", "Material & Tapete (B)")} aria-label={t("Paint & wallpaper", "Material & Tapete")} aria-keyshortcuts="B"><ToolIcon name="paint" /></button>}
-    <DockPortal panel="display"><details className="render-settings" open><summary>{t("Rendering", "Darstellung")}</summary><div className="render-settings-body"><label>{t("Environment", "Umgebung")} <select value={theme} onChange={event => setTheme(lightTheme(event.target.value).id)}>
-      {LIGHT_THEME_IDS.map(id => <option key={id} value={id}>{id === "sunset" ? t("Evening", "Abend") : lightTheme(id).label}</option>)}
-    </select></label>
-    <label title={t("Adds soft shadows from the main light and sharper output on high-resolution displays. Available in enhanced rendering.", "Weiche Schatten des Hauptlichts und höhere Auflösung auf hochauflösenden Bildschirmen. Nur in der erweiterten Darstellung.")}>
-      <input type="checkbox" checked={detailed && enhanced} disabled={!enhanced} onChange={event => setDetailed(event.target.checked)} /> {t("High render quality", "Hohe Renderqualität")}</label></div></details></DockPortal>
   </> : null;
   return <StageInteraction.Provider value={interaction}>
     {tools && (toolbarHost ? createPortal(tools, toolbarHost) : <div className="render-toolbar">{tools}</div>)}

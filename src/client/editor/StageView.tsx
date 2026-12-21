@@ -20,6 +20,8 @@ import type { HangPlan } from '../../shared/hangPlan.js';
 
 import type { Asset } from '../../shared/assets.js';
 import { isOrthographicPreset, type StageViewPreset as StageCameraView } from '../stage/cameraFraming.js';
+import { LIGHT_THEME_IDS, lightTheme, type LightThemeId } from '../stage/lightThemes.js';
+import { readStoredTheme, storeTheme } from '../stage/themePreference.js';
 import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
 import { useStageCameraMemory } from '../workbench/stageCameraMemory.js';
 import type { StageEditing } from './StageEditing.js';
@@ -131,8 +133,11 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
   }
   const audience = view === 'audience';
   const exportAim = !!onCaptureReady;
-  const [enhanced, setEnhanced] = useState(true);
-  const simple = !exportAim && !enhanced;
+  const [renderMode, setRenderMode] = useState<'simple' | 'standard' | 'high'>('high');
+  const [theme, setThemeState] = useState<LightThemeId>(readStoredTheme);
+  function chooseTheme(next: LightThemeId) { setThemeState(next); storeTheme(next); }
+  const simple = !exportAim && renderMode === 'simple';
+  const detailed = exportAim || renderMode === 'high';
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [glBroken, setGlBroken] = useState(false);
   useEffect(() => {
@@ -174,7 +179,35 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
           }
         }}
         title={t("Lighting console below the 3D view", "Lichtpult unter der Raumsicht")} aria-label={t("Lighting console", "Lichtpult")}>{t("Lighting console", "Lichtpult")}</button>}
-      {!exportAim && <button type="button" className="quiet renderer-toggle" onClick={() => setEnhanced(value => !value)} title={enhanced ? t("Simple rendering", "Einfache Darstellung") : t("Enhanced rendering", "Erweiterte Darstellung")} aria-label={enhanced ? t("Simple rendering", "Einfache Darstellung") : t("Enhanced rendering", "Erweiterte Darstellung")}><ToolIcon name="settings" /></button>}
+      {!exportAim && <div className="stage-render-controls">
+        <div className="stage-segmented" role="group" aria-label={t("Environment", "Umgebung")}>
+          {LIGHT_THEME_IDS.map(id => {
+            const label = id === 'sunset' ? t("Evening", "Abend") : lightTheme(id).label;
+            return <button key={id} type="button" className="quiet" aria-pressed={theme === id}
+              onClick={() => chooseTheme(id)} title={t(`Environment: ${label}`, `Umgebung: ${label}`)}>{label}</button>;
+          })}
+        </div>
+        <div className="stage-segmented" role="group" aria-label={t("Render quality", "Renderqualität")}>
+          <button type="button" className="quiet" aria-pressed={renderMode === 'simple'}
+            onClick={() => setRenderMode('simple')}
+            aria-label={t("Simple rendering", "Einfache Darstellung")}
+            title={t("Simple rendering — flat shading without textures or shadows (fastest)", "Einfache Darstellung — Farbflächen ohne Texturen und Schatten (am schnellsten)")}>
+            {t("Fast", "Einfach")}
+          </button>
+          <button type="button" className="quiet" aria-pressed={renderMode === 'standard'}
+            onClick={() => setRenderMode('standard')}
+            aria-label={t("Standard rendering", "Standard-Darstellung")}
+            title={t("Standard rendering — PBR textures and environment light without shadows", "Standard-Darstellung — PBR-Texturen und Umgebungslicht ohne Schatten")}>
+            {t("Standard", "Standard")}
+          </button>
+          <button type="button" className="quiet" aria-pressed={renderMode === 'high'}
+            onClick={() => setRenderMode('high')}
+            aria-label={t("High render quality", "Hohe Renderqualität")}
+            title={t("High render quality — PBR textures, soft shadows, and crisp high-DPI output", "Hohe Renderqualität — PBR-Texturen, weiche Schatten und scharfe HiDPI-Ausgabe")}>
+            {t("High", "Hoch")}
+          </button>
+        </div>
+      </div>}
       {viewportAction}
     </div>
     {glBroken && <p className="error" role="alert">
@@ -203,6 +236,8 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
     <span data-testid="stage-mesh-solids" data-count={meshSolidCount} hidden />
     <Suspense fallback={<p role="status">{t("Loading 3D view…", "Raumsicht wird geladen …")}</p>}><RaumsichtCanvas model={model} layout={layout} venue={venue} resolvedObjects={resolvedObjects} resolvedJoints={resolvedJoints} audience={audience} view={view} assets={assets} workspaceId={workspaceId} materials={catalog.materials} lighting={lighting} planDisplay={planDisplay} onCaptureReady={onCaptureReady ?? onFeedbackCaptureReady} aimOnly={exportAim}
       enhanced={!simple}
+      detailed={detailed}
+      theme={theme}
       selectedFixtureId={boardOpen ? selectedFixtureId : null}
       onFixtureSelect={boardOpen ? id => selectFixture(id) : undefined}
       focusAimMode={boardOpen && focusAimMode}

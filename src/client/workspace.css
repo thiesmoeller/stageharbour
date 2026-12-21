@@ -486,14 +486,11 @@ body:has(.workspace) { background: var(--ui-bg); color: var(--ui-ink); }
 .editor .camera-presets button { min-width: 29px; min-height: 29px; padding: 4px; }
 .editor .camera-presets button[aria-pressed=true] { background: #fff; border-color: #b9d5ce; box-shadow: 0 1px 3px #22334414; }
 .camera-projection { color: var(--ui-muted); font-size: 9px; }
-.editor .renderer-toggle { margin-left: auto; }
+.stage-render-controls { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.stage-segmented { display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: #f0f3f5; border: 1px solid var(--ui-line); border-radius: 6px; }
+.editor .stage-segmented button { min-height: 23px; padding: 2px 7px; font-size: 11px; font-weight: 500; color: #465763; border-radius: 4px; white-space: nowrap; }
+.editor .stage-segmented button[aria-pressed=true] { background: #fff; color: #1f2e3a; border-color: #b9d5ce; box-shadow: 0 1px 3px #22334414; }
 .render-toolbar .tool-icon { width: 15px; height: 15px; }
-.render-settings { position: relative; margin-left: auto; font-size: 10px; z-index: 5; }
-.render-settings > summary { cursor: pointer; padding: 6px; border-radius: 4px; }
-.render-settings[open] > summary, .render-settings > summary:hover { background: #e8edef; }
-.render-settings-body { position: absolute; right: 0; top: 100%; display: grid; gap: 14px; width: 215px; padding: 16px; background: #fff; border: 1px solid var(--ui-line); border-radius: 6px; box-shadow: 0 8px 24px #20304026; }
-.editor .render-settings-body label { font-size: 12px; justify-content: space-between; }
-.editor .render-settings-body select { font-size: 12px; padding: 4px; }
 @media (max-width: 1100px) { .camera-projection { display: none; } }
 
 .underlay-dropzone { margin: 0 0 12px; padding: 10px 12px; border: 1px dashed #b7c4bb; border-radius: 8px; background: #f7faf8; }
@@ -725,8 +722,6 @@ body:has(.workspace) { background: var(--ui-bg); color: var(--ui-ink); }
 .dock-pane .plan-display-toggles { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 16px; }
 .dock-pane .plan-display-toggle { font-size: 13px; }
 .dock-pane .lighting-controls { max-height: none; overflow: visible; }
-.dock-pane .render-settings { margin: 0; padding: 8px; font-size: 13px; }
-.dock-pane .render-settings-body { position: static; width: auto; box-shadow: none; border: 0; padding: 8px; }
 .dock-pane .fixture-desk { margin: 12px 8px; }
 .dock-pane .stage-measurements { font-size: 12px; }
 .dock-pane > div > .muted { padding: 12px; font-size: 12px; }
