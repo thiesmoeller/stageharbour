@@ -40,6 +40,7 @@ import { registerScheduleRoutes } from './schedule/routes.js';
 import { createExternalCalendarSync } from './schedule/externalCalendarService.js';
 import { registerManagementRoutes } from './management/routes.js';
 import { registerGroupFinanceRoutes } from './finance/groupRoutes.js';
+import { registerGastspielRoutes } from './finance/gastspielRoutes.js';
 import { registerMcpCors } from './mcp/cors.js';
 import { registerApiTokenRoutes } from './mcp/tokenRoutes.js';
 import { registerMcpOAuthRoutes } from './mcp/oauthRoutes.js';
@@ -101,6 +102,7 @@ export async function createApp(db: Database, config: Config, options: {
     externalCalendarSync.scheduleSync(workspaceId);
   });
   registerGroupFinanceRoutes(app, db, access, config.APP_ORIGIN, storage, clock, config.FINANCE_RECEIPT_KEY);
+  registerGastspielRoutes(app, db, access, config.APP_ORIGIN, clock);
   registerApiTokenRoutes(app, db, access, config.APP_ORIGIN, clock);
   registerMcpOAuthRoutes(app, db, auth, config.APP_ORIGIN, clock);
   registerMcpRoutes(app, db, config.APP_ORIGIN, config.APP_VERSION, leases, storage, clock, externalCalendarSync, config.FINANCE_RECEIPT_KEY);

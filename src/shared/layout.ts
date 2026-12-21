@@ -237,6 +237,8 @@ const venueGeometryObject = z.strictObject({
   stairs: z.array(stairSchema).max(250).optional(),
   placeholders: placeholdersSchema.optional(),
   ceilingHeight: ceilingHeightSchema.optional(),
+  /** Maximum audience seating capacity for this venue (used by Gastspiel financial planning). */
+  maxSeats: z.number().int().min(1).max(20_000).optional(),
   overheadBoxes: overheadBoxesSchema.optional(),
   trusses: trussesSchema.optional(),
   /** Scheinwerfer on Traverse hang points (ADR 0007 hang plan). */

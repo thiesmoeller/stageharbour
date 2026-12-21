@@ -186,6 +186,7 @@ export function registerWorkspaceTools(server: McpServer, ctx: McpToolContext) {
           return {
             id: v.id,
             name: v.name,
+            maxSeats: geom?.maxSeats ?? null,
             stageDimensionsMeters: bounds ? {
               width: Number(bounds.width.toFixed(2)),
               depth: Number(bounds.depth.toFixed(2)),
@@ -240,6 +241,7 @@ export function registerWorkspaceTools(server: McpServer, ctx: McpToolContext) {
         venue: {
           id: v.id,
           name: v.name,
+          maxSeats: geom?.maxSeats ?? null,
           latestVersionId: latest?.id ?? null,
           stageDimensionsMeters: bounds ? {
             width: Number(bounds.width.toFixed(2)),
