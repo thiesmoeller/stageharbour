@@ -600,15 +600,42 @@ export function snapObjectConnectors(
         const outTarget = connectorOutwardXZ(other.object, target.position);
         if (outMoving && outTarget && (outMoving.x * outTarget.x + outMoving.z * outTarget.z) > 0.7) continue;
         // Hinge edges meet at the back corner of the stile, not on the centreline.
-        // A 300 mm wall and a 33 mm flat then snap in the Innenwinkel; equal flats are unchanged.
+        // A 300 mm wall and a 33 mm flat can mate either at their back corners (Innenwinkel) or
+        // flush-front (thin flat's back corner against thick wall's front corner).
         const mateHinges = connector.kind === 'hinge-edge' && target.kind === 'hinge-edge';
-        const movingPoint = mateHinges ? hingeMate(moving, connector.position) : { x: connector.position.x, y: connector.position.z };
-        const targetPoint = mateHinges ? hingeMate(other, target.position) : { x: target.position.x, y: target.position.z };
-        const dx = targetPoint.x - movingPoint.x;
-        const dy = targetPoint.y - movingPoint.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance > maxDistance || best && best.distance <= distance) continue;
-        best = { dx, dy, distance, moving: connector, target, guideA: movingPoint, guideB: targetPoint };
+        const pairs: Array<{ movingPoint: { x: number; y: number }; targetPoint: { x: number; y: number } }> = [{
+          movingPoint: mateHinges ? hingeMate(moving, connector.position) : { x: connector.position.x, y: connector.position.z },
+          targetPoint: mateHinges ? hingeMate(other, target.position) : { x: target.position.x, y: target.position.z },
+        }];
+        if (mateHinges) {
+          const halfM = halfDepthOf(moving.resolved);
+          const halfO = halfDepthOf(other.resolved);
+          const backM = planBack(moving.transform.rotation);
+          const backO = planBack(other.transform.rotation);
+          const backDot = backM.x * backO.x + backM.y * backO.y;
+          if (Math.abs(halfM - halfO) > 10 && Math.abs(backDot) < 0.7) {
+            const thinIsMoving = halfM < halfO;
+            const thinBack = thinIsMoving ? backM : backO;
+            const thickOut = thinIsMoving ? outTarget : outMoving;
+            if (thickOut && (thinBack.x * thickOut.x + thinBack.y * thickOut.z) < -0.2) {
+              pairs.push({
+                movingPoint: thinIsMoving
+                  ? hingeEdgeMatePoint(connector.position, backM, halfM)
+                  : hingeEdgeMatePoint(connector.position, backM, -halfM),
+                targetPoint: thinIsMoving
+                  ? hingeEdgeMatePoint(target.position, backO, -halfO)
+                  : hingeEdgeMatePoint(target.position, backO, halfO),
+              });
+            }
+          }
+        }
+        for (const { movingPoint, targetPoint } of pairs) {
+          const dx = targetPoint.x - movingPoint.x;
+          const dy = targetPoint.y - movingPoint.y;
+          const distance = Math.hypot(dx, dy);
+          if (distance > maxDistance || best && best.distance <= distance) continue;
+          best = { dx, dy, distance, moving: connector, target, guideA: movingPoint, guideB: targetPoint };
+        }
       }
     }
   }

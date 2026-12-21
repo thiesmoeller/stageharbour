@@ -66,10 +66,12 @@ export function hingeKnuckleXZ(
     x: (rhsA * backB.y - backA.y * rhsB) / det,
     y: (backA.x * rhsB - rhsA * backB.x) / det,
   };
-  const limit = Math.max(halfA, halfB) + Math.min(halfA, halfB) + clearance + 40;
+  // Allow up to the full depth of the deeper wall (e.g. a 33 mm flat aligned flush with the
+  // front face of a 300 mm Rundbogenwand, where the back-face crease is ~305 mm from the thin end).
+  const limit = 2 * Math.max(halfA, halfB) + Math.min(halfA, halfB) + clearance + 60;
   const nearA = Math.hypot(point.x - connA.x, point.y - connA.y);
   const nearB = Math.hypot(point.x - connB.x, point.y - connB.y);
-  if (nearA > limit || nearB > limit) return inline();
+  if (nearA > limit && nearB > limit) return inline();
   const sideA = dot2({ x: point.x - connA.x, y: point.y - connA.y }, backA);
   const sideB = dot2({ x: point.x - connB.x, y: point.y - connB.y }, backB);
   if (sideA < halfA * 0.5 || sideB < halfB * 0.5) return inline();
