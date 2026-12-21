@@ -99,7 +99,7 @@ type VenueDraft = {
   placeholders: Placeholder[];
   /** Hallenschale (ADR 0016); empty document until the first freehand body. */
   shell: GeometryDocument;
-  ceilingHeight: number | ''; overheadBoxes: OverheadBox[]; trusses: Truss[]; curtains: Curtain[];
+  ceilingHeight: number | ''; maxSeats: number | ''; overheadBoxes: OverheadBox[]; trusses: Truss[]; curtains: Curtain[];
   hangPlan: HangPlan;
   fileId: string | undefined; page: number; rotationDeg: number; calibration: Calibration;
   pins: ConnectionPoint[]; corridors: CableRoutingCorridor[]; zones: KeepClearZone[]; centreline: StageCentreline;
@@ -172,7 +172,9 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
     walls: venue.walls ?? [], wallTypes: typesOf(venue), vertices: measuredOutline(venue), platforms: venue.platforms ?? [], stairs: venue.stairs ?? [],
     placeholders: venue.placeholders ?? [],
     shell: venue.shell ?? emptyGeometryDocument(),
-    ceilingHeight: (venue.ceilingHeight ?? '') as number | '', overheadBoxes: venue.overheadBoxes ?? [], trusses: venue.trusses ?? [],
+    ceilingHeight: (venue.ceilingHeight ?? '') as number | '',
+    maxSeats: (venue.maxSeats ?? '') as number | '',
+    overheadBoxes: venue.overheadBoxes ?? [], trusses: venue.trusses ?? [],
     curtains: venue.curtains ?? [],
     hangPlan: venue.hangPlan ?? emptyHangPlan,
     fileId: venue.trace?.fileId, page: venue.trace?.page ?? 1,
@@ -193,6 +195,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
   const [placeholders, setPlaceholders] = draft.field('placeholders');
   const [shell, setShell] = draft.field('shell');
   const [ceilingHeight, setCeilingHeight] = draft.field('ceilingHeight');
+  const [maxSeats, setMaxSeats] = draft.field('maxSeats');
   const [overheadBoxes, setOverheadBoxes] = draft.field('overheadBoxes');
   const [trusses, setTrusses] = draft.field('trusses');
   const [curtains, setCurtains] = draft.field('curtains');
@@ -698,6 +701,7 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
       walls, wallTypes, platforms, stairs, placeholders, lighting,
       ...(shell.bodies.length ? { shell } : {}),
       ...(ceilingHeight === '' ? {} : { ceilingHeight }),
+      ...(maxSeats === '' ? {} : { maxSeats }),
       overheadBoxes, trusses, curtains, keepClearZones: zones, stageCentreline: centreline,
       audienceViewpoint,
       hangPlan,
@@ -760,7 +764,9 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
   const candidate = venueGeometrySchema.safeParse({ ...venue, lighting, outline: vertices, walls, wallTypes, platforms, stairs, placeholders, overheadBoxes, trusses, curtains,
     hangPlan,
     ...(shell.bodies.length ? { shell } : { shell: undefined }),
-    ceilingHeight: ceilingHeight === '' ? undefined : ceilingHeight, keepClearZones: zones, connectionPoints: pins, cableRoutingCorridors: corridors, stageCentreline: centreline,
+    ceilingHeight: ceilingHeight === '' ? undefined : ceilingHeight,
+    maxSeats: maxSeats === '' ? undefined : maxSeats,
+    keepClearZones: zones, connectionPoints: pins, cableRoutingCorridors: corridors, stageCentreline: centreline,
     audienceViewpoint,
     ...(floorFinish ? { floorFinish } : { floorFinish: undefined }),
     reportTemplates,
@@ -2267,6 +2273,27 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
         <details className="inspector-section"><summary>Überbauung</summary><div className="inspector-section-body">
           <VenueOverhead venue={venue} ceilingHeight={ceilingHeight} boxes={overheadBoxes} readOnly={readOnly}
             onCeilingHeight={setCeilingHeight} onBoxes={setOverheadBoxes} />
+        </div></details>
+        <details className="inspector-section"><summary>Kapazität &amp; Sitzplätze</summary><div className="inspector-section-body">
+          <fieldset disabled={readOnly || busy || busyGesture()}>
+            <label htmlFor="venue-max-seats">Maximale Sitzplätze</label>
+            <input
+              id="venue-max-seats"
+              type="number"
+              min={1}
+              max={20000}
+              step={1}
+              placeholder="z. B. 120"
+              value={maxSeats}
+              onChange={event => {
+                const raw = event.target.value.trim();
+                if (!raw) { setMaxSeats(''); return; }
+                const parsedSeats = Math.round(Number(raw));
+                if (Number.isFinite(parsedSeats) && parsedSeats >= 1 && parsedSeats <= 20000) setMaxSeats(parsedSeats);
+              }}
+            />
+            <p className="muted">Wird automatisch im Gastspiel-Finanzplaner für Auslastung und Break-even verwendet.</p>
+          </fieldset>
         </div></details>
         <details className="inspector-section"><summary>Freihaltezonen</summary><div className="inspector-section-body">
           <KeepClearZones venue={venue} zones={zones} click={click} readOnly={readOnly} onClick={value => setClick(value)} onZones={setZones} />

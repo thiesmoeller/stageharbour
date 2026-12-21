@@ -13,6 +13,7 @@ import type { SurfaceDefinition } from '../../shared/surfaceRegistry.js';
 import type { DocumentDraft } from '../../shared/exportDocument.js';
 import type { PartDefinition, PartMaterial } from '../../shared/parts/definition.js';
 import type { HolidayCalendar, ScheduleEvent, ScheduleMember } from '../../shared/schedule.js';
+import type { RoyaltyTermsSnapshot, VenueTermsSnapshot } from '../../shared/gastspielPlanning.js';
 
 const dates = () => ({
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -667,5 +668,63 @@ export const financeAuditEvent = pgTable('finance_audit_event', {
 }, t => [
   index('finance_audit_ws_seq_idx').on(t.workspaceId, t.seq),
   check('finance_audit_channel_valid', sql`${t.authChannel} in ('session', 'mcp_pat', 'mcp_oauth')`),
+]);
+
+/** Per-venue financial conditions (rent, split, guarantee, tech hours, optional maxSeats override). */
+export const venueFinancialConditions = pgTable('venue_financial_conditions', {
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  venueId: uuid('venue_id').notNull(),
+  maxSeatsOverride: integer('max_seats_override'),
+  terms: jsonb('terms').$type<VenueTermsSnapshot>().notNull(),
+  notes: text('notes').notNull().default(''),
+  updatedByUserId: text('updated_by_user_id').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.venueId] }),
+  foreignKey({ name: 'venue_fin_cond_venue_fk', columns: [t.workspaceId, t.venueId], foreignColumns: [venue.workspaceId, venue.id] }).onDelete('cascade'),
+  check('venue_fin_cond_seats_pos', sql`${t.maxSeatsOverride} is null or (${t.maxSeatsOverride} >= 1 and ${t.maxSeatsOverride} <= 20000)`),
+]);
+
+/** Per-production text rights / Tantiemen terms (e.g. 10% of gross ticket sales, min 75 EUR/show). */
+export const productionRoyaltyTerms = pgTable('production_royalty_terms', {
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  productionId: uuid('production_id').notNull(),
+  royalty: jsonb('royalty').$type<RoyaltyTermsSnapshot>().notNull(),
+  notes: text('notes').notNull().default(''),
+  updatedByUserId: text('updated_by_user_id').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.workspaceId, t.productionId] }),
+  foreignKey({ name: 'prod_royalty_prod_fk', columns: [t.workspaceId, t.productionId], foreignColumns: [production.workspaceId, production.id] }).onDelete('cascade'),
+]);
+
+/** Saved Gastspiel financial planning scenarios per production & venue. */
+export const gastspielScenario = pgTable('gastspiel_scenario', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  productionId: uuid('production_id').notNull(),
+  venueId: uuid('venue_id'),
+  venueName: text('venue_name').notNull(),
+  title: text('title').notNull(),
+  status: text('status').notNull().$type<'draft' | 'evaluating' | 'viable' | 'declined' | 'confirmed'>().default('evaluating'),
+  performancesCount: integer('performances_count').notNull().default(1),
+  rentalDays: integer('rental_days').notNull().default(1),
+  maxSeats: integer('max_seats').notNull(),
+  complimentarySeatsPerShow: integer('complimentary_seats_per_show').notNull().default(0),
+  expectedPaidPerShow: integer('expected_paid_per_show').notNull(),
+  ticketPriceCents: integer('ticket_price_cents').notNull(),
+  terms: jsonb('terms').$type<VenueTermsSnapshot>().notNull(),
+  royalty: jsonb('royalty').$type<RoyaltyTermsSnapshot>().notNull(),
+  transportCents: integer('transport_cents').notNull().default(0),
+  extraCostsCents: integer('extra_costs_cents').notNull().default(0),
+  notes: text('notes').notNull().default(''),
+  updatedByUserId: text('updated_by_user_id').notNull(),
+  ...dates(),
+}, t => [
+  index('gastspiel_scenario_ws_prod_idx').on(t.workspaceId, t.productionId),
+  foreignKey({ name: 'gastspiel_prod_fk', columns: [t.workspaceId, t.productionId], foreignColumns: [production.workspaceId, production.id] }).onDelete('cascade'),
+  foreignKey({ name: 'gastspiel_venue_fk', columns: [t.workspaceId, t.venueId], foreignColumns: [venue.workspaceId, venue.id] }).onDelete('set null'),
+  check('gastspiel_status_valid', sql`${t.status} in ('draft', 'evaluating', 'viable', 'declined', 'confirmed')`),
+  check('gastspiel_seats_pos', sql`${t.maxSeats} >= 1 and ${t.maxSeats} <= 20000`),
 ]);
 
