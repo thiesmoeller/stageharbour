@@ -1,5 +1,5 @@
 import { useLocale } from '../i18n.js';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { can } from '../../shared/permissions.js';
 import type { Me } from '../../shared/contracts.js';
 import type { PartSummary, StockItem } from '../../shared/parts/catalog.js';
@@ -8,17 +8,22 @@ import {
 } from '../partsApi.js';
 import { BallastStock } from './BallastStock.js';
 import { StockCounts } from './StockCounts.js';
+import { SortableHeader, sortByColumn, toggleSort, type SortState } from './tableSort.js';
 import { workspaceHash } from '../workspaceRoutes.js';
 
 type BestandTab = 'items' | 'counts' | 'parts' | 'hardware';
+type ItemSortColumn = 'label' | 'partName' | 'variantLabel' | 'usable';
+type PartSortColumn = 'name' | 'category' | 'latestRevision' | 'stock';
 
 /** Workspace stock is catalog based: a physical item references one stable part and optional variant. */
 export function Bestand({ me, initialTab = 'items', workbench = false }: { me: Me; initialTab?: BestandTab; workbench?: boolean }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [tab, setTab] = useState<BestandTab>(initialTab);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   const [parts, setParts] = useState<PartSummary[]>([]);
   const [items, setItems] = useState<StockItem[]>([]);
+  const [itemSort, setItemSort] = useState<SortState<ItemSortColumn>>({ column: 'label', direction: 'asc' });
+  const [partSort, setPartSort] = useState<SortState<PartSortColumn>>({ column: 'name', direction: 'asc' });
   const [createPartId, setCreatePartId] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -70,6 +75,38 @@ export function Bestand({ me, initialTab = 'items', workbench = false }: { me: M
       setBusy(false);
     }
   }
+  const sortedItems = useMemo(() => {
+    const active = items.filter(item => !item.archived);
+    return sortByColumn(
+      active,
+      itemSort,
+      (item, col) => {
+        if (col === 'label') return item.label;
+        if (col === 'partName') return item.partName;
+        if (col === 'variantLabel') return item.variantLabel ?? t('Default', 'Standard');
+        return item.usable;
+      },
+      locale,
+      (a, b) => a.label.localeCompare(b.label, locale, { numeric: true, sensitivity: 'base' }),
+    );
+  }, [items, itemSort, locale, t]);
+  const sortedParts = useMemo(() => {
+    const active = parts.filter(part => !part.archived);
+    const stockLabel = (stock: PartSummary['stock']) =>
+      stock === 'item' ? 'Bestandsstück' : stock === 'count' ? 'Stückzahl' : 'ohne Bestand';
+    return sortByColumn(
+      active,
+      partSort,
+      (part, col) => {
+        if (col === 'name') return part.name;
+        if (col === 'category') return part.category;
+        if (col === 'latestRevision') return part.latestRevision;
+        return stockLabel(part.stock);
+      },
+      locale,
+      (a, b) => a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: 'base' }),
+    );
+  }, [parts, partSort, locale]);
   return <section className="plans venue-library" aria-label={t("Inventory", "Bestand")} data-testid="bestand-page">
     <div className="section-heading"><div><h2>{t("Inventory", "Bestand")}</h2>
       <p className="muted">{t("Physical stock items and parts in your workspace.", "Physische Bestandsstücke und Bauteile des Arbeitsbereichs.")}</p></div></div>
@@ -100,8 +137,13 @@ export function Bestand({ me, initialTab = 'items', workbench = false }: { me: M
         </div>}
         <div className="form-actions"><button type="submit">{t("Add stock item", "Bestandsstück anlegen")}</button></div>
       </fieldset></form>}
-      <table><thead><tr><th>{t("Label", "Etikett")}</th><th>{t("Part", "Bauteil")}</th><th>{t("Variant", "Variante")}</th><th>Status</th></tr></thead><tbody>
-        {items.filter(item => !item.archived).map(item => <tr key={item.id}>
+      <table><thead><tr>
+        <SortableHeader column="label" label={t("Label", "Etikett")} sort={itemSort} onSort={col => setItemSort(s => toggleSort(s, col))} />
+        <SortableHeader column="partName" label={t("Part", "Bauteil")} sort={itemSort} onSort={col => setItemSort(s => toggleSort(s, col))} />
+        <SortableHeader column="variantLabel" label={t("Variant", "Variante")} sort={itemSort} onSort={col => setItemSort(s => toggleSort(s, col))} />
+        <SortableHeader column="usable" label="Status" sort={itemSort} onSort={col => setItemSort(s => toggleSort(s, col))} />
+      </tr></thead><tbody>
+        {sortedItems.map(item => <tr key={item.id}>
           <td>{item.label}</td><td>{item.partName}</td><td>{item.variantLabel ?? t("Default", "Standard")}</td>
           <td><label><input type="checkbox" checked={item.usable} disabled={readOnly || busy}
             onChange={event => void usable(item, event.target.checked)} /> verwendbar</label></td>
@@ -111,8 +153,13 @@ export function Bestand({ me, initialTab = 'items', workbench = false }: { me: M
     </div>}
     {tab === 'parts' && <div className="inventory-panel" data-testid="bestand-parts">
       <p className="muted">Bauteile werden im Bauteildesigner gepflegt; Starterteile sind in jedem Arbeitsbereich verfügbar.</p>
-      <table><thead><tr><th>{t("Part", "Bauteil")}</th><th>Kategorie</th><th>Revision</th><th>Bestandsart</th></tr></thead><tbody>
-        {parts.filter(part => !part.archived).map(part => <tr key={part.id}>
+      <table><thead><tr>
+        <SortableHeader column="name" label={t("Part", "Bauteil")} sort={partSort} onSort={col => setPartSort(s => toggleSort(s, col))} />
+        <SortableHeader column="category" label={t("Category", "Kategorie")} sort={partSort} onSort={col => setPartSort(s => toggleSort(s, col))} />
+        <SortableHeader column="latestRevision" label="Revision" sort={partSort} onSort={col => setPartSort(s => toggleSort(s, col))} />
+        <SortableHeader column="stock" label={t("Stock type", "Bestandsart")} sort={partSort} onSort={col => setPartSort(s => toggleSort(s, col))} />
+      </tr></thead><tbody>
+        {sortedParts.map(part => <tr key={part.id}>
           <td>{part.favourite ? '★ ' : ''}<a href={workspaceHash({ section: 'designer', partId: part.id, fromStock: true, ...(workbench ? { workbench: true } : {}) })}>{part.name}</a></td><td>{part.category}</td><td>{part.latestRevision}</td>
           <td>{part.stock === 'item' ? 'Bestandsstück' : part.stock === 'count' ? 'Stückzahl' : 'ohne Bestand'}</td>
         </tr>)}

@@ -53,6 +53,10 @@ g.plan-overlap text { fill: #7a2a1c; }
 .inventory-panel input[type=checkbox] { width: auto; }
 .inventory-panel .inline-form fieldset { display: flex; gap: 8px; align-items: center; margin: 0; padding: 0; border: 0; }
 .inventory-panel .inline-form input[type=number] { width: 7em; }
+.table-sort-btn { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.table-sort-btn:hover { background: rgba(46, 107, 94, 0.08); }
+.table-sort-indicator { font-size: 0.72em; opacity: 0.45; }
+.table-sort-btn.is-active .table-sort-indicator { opacity: 1; color: var(--accent, #2e6b5e); }
 .stock-demand .shortage { color: #a3341f; font-weight: 600; }
 .assembly-panel { margin: 0 0 22px; padding: 0 0 18px; border-bottom: 1px solid #e0e5d8; }
 .assembly-panel ul { list-style: none; padding-left: 0; font-size: .78rem; }
