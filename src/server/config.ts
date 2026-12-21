@@ -29,6 +29,11 @@ const schema = z.object({
   MAIL_PASS: z.preprocess(blank, z.string().min(1).optional()),
   BREVO_API_KEY: z.preprocess(blank, z.string().min(1).optional()),
   STORAGE_DIR: z.string().min(1).default('data/storage'),
+  /** Optional 64-hex-char (32-byte) AES-256-GCM key for encrypting uploaded finance receipts at rest. */
+  FINANCE_RECEIPT_KEY: z.preprocess(
+    blank,
+    z.string().regex(/^[0-9a-fA-F]{64}$/, 'Use a 64-hex-character (32-byte) key').optional(),
+  ),
   /** Optional comma-separated list of allowed external calendar origins (opt-in; empty = feature disabled). */
   EXTERNAL_CALENDAR_ALLOWED_ORIGINS: z.preprocess(
     value => {

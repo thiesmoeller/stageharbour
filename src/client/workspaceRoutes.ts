@@ -9,6 +9,7 @@ export type WorkspaceLocation =
   | { section: 'designer'; partId?: string; fromStock?: true; workbench?: true }
   | { section: 'schedule' }
   | { section: 'myWork' }
+  | { section: 'finance' }
   | { section: 'treasuryDemo' }
   | { section: 'account' }
   | { section: 'admin' }
@@ -98,6 +99,7 @@ export function parseWorkspaceLocation(raw: string): WorkspaceLocation | undefin
     } catch { return undefined; }
   }
   if (path === '/next/schedule' || path === '/next/termine') return { section: 'schedule' };
+  if (path === '/next/finance' || path === '/next/finanzen') return { section: 'finance' };
   if (path === '/next/treasury' || path === '/next/theaterkasse') return { section: 'treasuryDemo' };
   if (path === '/account' || path === '/konto') return { section: 'account' };
   if (path === '/administration' || path === '/verwaltung') return { section: 'admin' };
@@ -135,6 +137,7 @@ export function workspaceHash(location: WorkspaceLocation): string {
   }
   if (location.section === 'myWork') return '#/next/my-work';
   if (location.section === 'schedule') return '#/next/schedule';
+  if (location.section === 'finance') return '#/next/finance';
   if (location.section === 'treasuryDemo') return '#/next/treasury';
   if (location.section === 'account') return '#/account';
   if (location.section === 'admin') return '#/administration';

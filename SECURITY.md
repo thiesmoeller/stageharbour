@@ -1,6 +1,17 @@
 # StageHarbour security boundaries
 
-**Finance release status — synthetic data only.** The local browser demo models five fictional members in memory. Its Theaterkasse view discards changes on navigation or reload and never writes to the planner snapshot. The hosted planner excludes both finance demo bundles. The private production planning UI keeps drafts in memory and clears them after 15 minutes without interaction. Neither planner nor calendar has finance API credentials. The separate finance service is constructed in tests. The private production planning API can persist budgets in the dedicated PostgreSQL database when explicitly configured. The test service uses fictional data. Production enrollment, hosting and database connections require deployment configuration. Do not mount it under the planner, attach the planner database, or import genuine receipts.
+## Integrated Group Finance (hosted workspace)
+
+StageHarbour includes a hosted-only **Group Finance** module (`/api/workspaces/:workspaceId/finance/*`, `#/next/finance`, and opt-in MCP finance tools) sized for small amateur theatre groups:
+- **Never exposed in local/public demo mode:** Group Finance is excluded from `VITE_LOCAL_MODE`, workspace exchange/backup bundles, and public feedback telemetry.
+- **Explicit roles & least-privilege MCP:** Access requires an explicit per-workspace finance role (`member`, `treasurer`, `auditor`) managed by workspace administrators. MCP tokens (PAT and OAuth) default to `financeScope = 'none'` and must explicitly opt in to `finance:read` or `finance:write`.
+- **Immutable ledger & pragmatic 4-eyes:** Posted ledger entries are never updated or deleted; corrections use linked `reversal` (Storno) entries. Reimbursements submitted by non-treasurers or above the configured threshold require approval by a different person (`approvedByUserId !== submittedByUserId`).
+- **Receipts (Kassenzettel):** PDF, PNG, and JPEG uploads (up to 10 MiB) are validated by magic bytes, hashed with SHA-256, stored privately outside public routes, optionally encrypted at rest with AES-256-GCM when `FINANCE_RECEIPT_KEY` (64 hex chars) is set, verified on download, and served with `Cache-Control: no-store` and `Content-Disposition: attachment`.
+- **Hash-chained audit trail:** Every finance write (roles, settings, dues, recurring costs, entries, approvals, rejections, reversals, receipt uploads) and every receipt download is appended to `finance_audit_event` with actor, channel (`session` / `mcp_pat` / `mcp_oauth`), token ID, structured payload, and a per-workspace SHA-256 hash chain verifiable from the Audit Trail tab and `list_finance_audit`.
+
+## Legacy isolated finance service & local Theaterkasse demo
+
+**Local demo — synthetic data only.** The local browser demo models fictional members in memory. Its Theaterkasse view discards changes on navigation or reload and never writes to the planner snapshot. The hosted planner excludes both finance demo bundles. The optional standalone finance service (`src/server/finance/service.ts`, `finance/001..003_*.sql`) remains available for deployments requiring a separate PostgreSQL cluster and WebAuthn-only origin.
 
 ## What changes for planner operators
 

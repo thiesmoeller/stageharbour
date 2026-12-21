@@ -1,6 +1,7 @@
 import type { Capability } from '../../shared/permissions.js';
 import { audit } from '../audit.js';
 import type { Database } from '../db/connection.js';
+import type { FileStorage } from '../exports/storage.js';
 import type { Leases } from '../productions/leases.js';
 import type { ExternalCalendarSyncService } from '../schedule/externalCalendarService.js';
 import { canMcpWrite, type McpPrincipal } from './tokens.js';
@@ -9,6 +10,8 @@ export type McpToolContext = {
   db: Database;
   principal: McpPrincipal;
   leases: Leases;
+  storage: FileStorage;
+  financeReceiptKey?: string;
   clock: () => Date;
   externalCalendarSync?: ExternalCalendarSyncService;
   onManagementChanged: (workspaceId: string) => void;

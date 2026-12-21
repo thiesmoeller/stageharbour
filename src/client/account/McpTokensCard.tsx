@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   apiTokenListSchema,
   createdApiTokenSchema,
+  type ApiTokenFinanceScope,
   type ApiTokenScope,
   type ApiTokenSummary,
   type CreatedApiToken,
@@ -31,6 +32,7 @@ export function McpTokensCard({ me }: { me: Me }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [label, setLabel] = useState('');
   const [scope, setScope] = useState<ApiTokenScope>(me.workspace.role === 'viewer' ? 'read' : 'write');
+  const [financeScope, setFinanceScope] = useState<ApiTokenFinanceScope>('none');
   const [expiresInDays, setExpiresInDays] = useState<string>('90');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -74,6 +76,7 @@ export function McpTokensCard({ me }: { me: Me }) {
       const result = createdApiTokenSchema.parse(await request(base, {
         label: trimmed,
         scope,
+        financeScope,
         expiresInDays: days,
       }, 'POST'));
       setCreated(result);
@@ -83,6 +86,7 @@ export function McpTokensCard({ me }: { me: Me }) {
         label: result.label,
         tokenPrefix: result.tokenPrefix,
         scope: result.scope,
+        financeScope: result.financeScope,
         expiresAt: result.expiresAt,
         lastUsedAt: result.lastUsedAt,
         createdAt: result.createdAt,
@@ -244,6 +248,14 @@ export function McpTokensCard({ me }: { me: Me }) {
             </select>
           </label>
           <label>
+            {t('Finance scope (opt-in)', 'Finanz-Zugriff (Opt-in)')}
+            <select value={financeScope} onChange={event => setFinanceScope(event.target.value as ApiTokenFinanceScope)}>
+              <option value="none">{t('None (default)', 'Keiner (Standard)')}</option>
+              <option value="read">{t('Finance read-only', 'Finanzen nur Lesen')}</option>
+              <option value="write">{t('Finance read & write', 'Finanzen Lesen & Schreiben')}</option>
+            </select>
+          </label>
+          <label>
             {t('Expiration', 'Gültigkeit')}
             <select value={expiresInDays} onChange={event => setExpiresInDays(event.target.value)}>
               <option value="30">{t('30 days', '30 Tage')}</option>
@@ -292,7 +304,12 @@ export function McpTokensCard({ me }: { me: Me }) {
               <tr key={item.id}>
                 <td>{item.label}</td>
                 <td><code>{item.tokenPrefix}…</code></td>
-                <td>{item.scope === 'write' ? t('Read & write', 'Lesen & Schreiben') : t('Read-only', 'Nur Lesen')}</td>
+                <td>
+                  {item.scope === 'write' ? t('Read & write', 'Lesen & Schreiben') : t('Read-only', 'Nur Lesen')}
+                  {item.financeScope !== 'none' && (
+                    <> · <code>finance:{item.financeScope}</code></>
+                  )}
+                </td>
                 <td>{formatDate(item.lastUsedAt, language)}</td>
                 <td>{item.expiresAt ? formatDate(item.expiresAt, language) : t('Never', 'Nie')}</td>
                 <td>

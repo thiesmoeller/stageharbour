@@ -1,0 +1,22 @@
+---
+description: Strict rule forbidding real theatre group internals in code, demos, tests, placeholders, docs, or git history
+alwaysApply: true
+---
+
+# Synthetic Data Only (No Real Group Internals)
+
+This repository is public and ships a public/local demo (`VITE_LOCAL_MODE`). **Never** commit or include any real internal data from the user's theatre group or live StageHarbour workspace.
+
+**Strictly forbidden in code, demos, UI placeholders, MCP tool descriptions, tests, fixtures, docs, commit messages, and PR bodies:**
+- Real member names, roles, email addresses, or phone numbers
+- Real financial figures (exact dues, rents, fees, balances, settlements, or exemptions)
+- Real landlords, venues, organizations, or contact names from the user's live workspace
+- Real production titles, schedules, or workspace/entity UUIDs from live MCP sessions
+
+**Required practice:**
+- Use obviously synthetic, generic placeholders everywhere:
+  - People: `Member A`, `Treasurer`, `Auditor`, `Example Contact`
+  - Organizations & venues: `Example Venue`, `Landlord Org`, `Hardware Store`, `Municipal Hall`
+  - Costs & placeholders: generic labels (`Storage rent`, `Monthly dues`) and arbitrary round test figures unrelated to real group numbers
+- Keep real group data strictly in the live hosted workspace (via authenticated UI or live MCP calls), never in git or public demo seed data.
+- Before pushing or opening a PR, scan `git diff` and commit messages to verify no real names, organizations, workspace IDs, or real amounts slipped into placeholders, tool descriptions, or tests.

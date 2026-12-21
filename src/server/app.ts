@@ -39,6 +39,7 @@ import { registerBrandingRoutes } from './branding/routes.js';
 import { registerScheduleRoutes } from './schedule/routes.js';
 import { createExternalCalendarSync } from './schedule/externalCalendarService.js';
 import { registerManagementRoutes } from './management/routes.js';
+import { registerGroupFinanceRoutes } from './finance/groupRoutes.js';
 import { registerMcpCors } from './mcp/cors.js';
 import { registerApiTokenRoutes } from './mcp/tokenRoutes.js';
 import { registerMcpOAuthRoutes } from './mcp/oauthRoutes.js';
@@ -99,9 +100,10 @@ export async function createApp(db: Database, config: Config, options: {
   registerManagementRoutes(app, db, access, config.APP_ORIGIN, leases, clock, workspaceId => {
     externalCalendarSync.scheduleSync(workspaceId);
   });
+  registerGroupFinanceRoutes(app, db, access, config.APP_ORIGIN, storage, clock, config.FINANCE_RECEIPT_KEY);
   registerApiTokenRoutes(app, db, access, config.APP_ORIGIN, clock);
   registerMcpOAuthRoutes(app, db, auth, config.APP_ORIGIN, clock);
-  registerMcpRoutes(app, db, config.APP_ORIGIN, config.APP_VERSION, leases, clock, externalCalendarSync);
+  registerMcpRoutes(app, db, config.APP_ORIGIN, config.APP_VERSION, leases, storage, clock, externalCalendarSync, config.FINANCE_RECEIPT_KEY);
   const externalCalendarPollTimer = (!externalCalendarSync.featureEnabled || config.NODE_ENV === 'test')
     ? undefined
     : setInterval(() => { void externalCalendarSync.syncAllEnabled(); }, 3 * 60 * 1000);

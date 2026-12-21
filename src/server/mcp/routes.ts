@@ -1,6 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { FastifyInstance } from 'fastify';
 import type { Database } from '../db/connection.js';
+import type { FileStorage } from '../exports/storage.js';
 import type { Leases } from '../productions/leases.js';
 import type { ExternalCalendarSyncService } from '../schedule/externalCalendarService.js';
 import { createStageHarbourMcpServer } from './server.js';
@@ -12,13 +13,15 @@ export function registerMcpRoutes(
   origin: string,
   version: string,
   leases: Leases,
+  storage: FileStorage,
   clock: () => Date,
   externalCalendarSync?: ExternalCalendarSyncService,
+  financeReceiptKey?: string,
 ) {
   app.route({
     method: ['GET', 'POST', 'DELETE'],
     url: '/mcp',
-    bodyLimit: 256 * 1024,
+    bodyLimit: 16 * 1024 * 1024,
     schema: { hide: true },
     config: { audit: false },
     handler: async (request, reply) => {
@@ -54,6 +57,8 @@ export function registerMcpRoutes(
         db,
         principal,
         leases,
+        storage,
+        financeReceiptKey,
         clock,
         externalCalendarSync,
         onManagementChanged: workspaceId => {

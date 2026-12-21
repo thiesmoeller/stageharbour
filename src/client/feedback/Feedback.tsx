@@ -72,13 +72,13 @@ export function FeedbackProvider({ me, children }: { me?: Me; children: ReactNod
   }, [me?.user.id, me?.workspace.id]);
   useEffect(() => {
     if (!enabled) return;
-    const record = () => { const page = parseWorkspaceLocation(location.hash); if (page && page.section !== 'treasuryDemo') recordFeedbackActivity({ action: 'navigation', area: page.section }); };
+    const record = () => { const page = parseWorkspaceLocation(location.hash); if (page && page.section !== 'treasuryDemo' && page.section !== 'finance') recordFeedbackActivity({ action: 'navigation', area: page.section }); };
     record(); window.addEventListener('hashchange', record); return () => window.removeEventListener('hashchange', record);
   }, [enabled]);
   function show() {
     if (!enabled || !me) return;
     const page = parseWorkspaceLocation(location.hash) ?? { section: 'plans' as const };
-    if (page.section === 'treasuryDemo') return;
+    if (page.section === 'treasuryDemo' || page.section === 'finance') return;
     setOpen(true); setSuccess(false);
     if (draft) return;
     setError(''); setNotice('');
