@@ -188,3 +188,22 @@ test('a brace still snaps cleanly to the back brace-mount connector of a wall', 
   const snappedLeft = transformLayoutGesture(layout, venue, [member(ids.brace)], { x: dxL, y: dyL, rotation: 0 }, 'translate', false, resolved);
   assert.deepEqual(snappedLeft.connection, { moving: 'wand', targetObject: ids.wallA, target: 'stuetze-links' });
 });
+
+test('any wall corner snaps to another wall back midpoint or thick end midpoint', () => {
+  // Wall A: horizontal at (2000, 2500), width 1200, depth 33 -> back midpoint at (2000, 2516.5).
+  // Wall B: vertical (rot 90°, width 1200, depth 33) -> front corner near (2000, 2516.5) when B center is at (2016.5, 3116.5).
+  const tLayout = layoutOf(wall(ids.wallA, 2000, 2500, 0), wall(ids.wallB, 2028, 3130, 90));
+  const tSnapped = transformLayoutGesture(tLayout, venue, [member(ids.wallB)], { x: 0, y: 0, rotation: 0 }, 'translate', false, resolve(tLayout));
+  const movedT = objectOf(tSnapped.layout, ids.wallB);
+  assert.equal(movedT.x, 2016.5);
+  assert.equal(movedT.y, 3116.5);
+
+  // Thick element (table at (2000, 2500), 1200×800): left end midpoint is at (1400, 2500).
+  const tableA = part(ids.table, STARTER_PART_IDS.table, 2000, 2500);
+  // Vertical wall B (rot -90°, back faces +X) with corner near (1400, 2500) -> center at (1383.5, 3100).
+  const endMidLayout = layoutOf(tableA, wall(ids.wallB, 1370, 3112, -90));
+  const endMidSnapped = transformLayoutGesture(endMidLayout, venue, [member(ids.wallB)], { x: 0, y: 0, rotation: 0 }, 'translate', false, resolve(endMidLayout));
+  const movedEnd = objectOf(endMidSnapped.layout, ids.wallB);
+  assert.equal(movedEnd.x, 1383.5);
+  assert.equal(movedEnd.y, 3100);
+});
