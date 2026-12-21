@@ -1,4 +1,5 @@
-import type { PartDefinition } from '../definition.js';
+import type { PartBody, PartDefinition, PartFaceSide } from '../definition.js';
+import type { SurfaceFinish } from '../../surfaces.js';
 import type { Handle } from '../handles.js';
 import type { InferenceCandidates } from '../inference.js';
 import { add, cross, dot, length, normalize, scale, sub, type Vec3 } from '../math.js';
@@ -419,6 +420,34 @@ export function setGeometryBodyMaterial(
   return { ok: true, definition: withGeometry(definition, doc), parameters: [] };
 }
 
+/** Assign or clear a surface finish (PBR library, RAL paint, or workspace surface) on a geometry body. */
+export function setGeometryBodyFinish(
+  definition: PartDefinition,
+  bodyId: string,
+  finish: import('../../surfaces.js').SurfaceFinish | undefined,
+): GeometryPushPullResult {
+  const doc = structuredClone(geometryOf(definition));
+  const body = doc.bodies.find(item => item.id === bodyId);
+  if (!body) return { ok: false, reason: 'missing', message: 'Körper nicht gefunden.' };
+  if (finish === undefined) delete body.finish;
+  else body.finish = finish;
+  return { ok: true, definition: withGeometry(definition, doc), parameters: [] };
+}
+
+/** Assign or clear a surface finish override on a single geometry face. */
+export function setGeometryFaceFinish(
+  definition: PartDefinition,
+  faceId: string,
+  finish: import('../../surfaces.js').SurfaceFinish | undefined,
+): GeometryPushPullResult {
+  const doc = structuredClone(geometryOf(definition));
+  const face = doc.faces.find(item => item.id === faceId);
+  if (!face) return { ok: false, reason: 'missing', message: 'Fläche nicht gefunden.' };
+  if (finish === undefined) delete face.finish;
+  else face.finish = finish;
+  return { ok: true, definition: withGeometry(definition, doc), parameters: [] };
+}
+
 /** Face meshes for ray picking: one triangle fan per face, `userData.solidId` = face or body id. */
 export function geometryPickSolids(definition: PartDefinition): {
   id: string;
@@ -459,4 +488,71 @@ export function geometryPickSolids(definition: PartDefinition): {
     });
   }
   return solids;
+}
+
+export type PartPaintTarget = {
+  bodyKey: string;
+  side?: PartFaceSide;
+  faceId?: string;
+  wholeBody?: boolean;
+};
+
+/**
+ * Paint-bucket edit for both editable-geometry B-rep parts (any face or whole body)
+ * and parametric bodies (`box`, `beam`, `sheet` per-side `faceFinishes` or whole-body `finish`).
+ * Passing `finish: undefined` erases/clears the finish back to the inherited default.
+ */
+export function applyPartPaint(
+  definition: PartDefinition,
+  target: PartPaintTarget,
+  finish: SurfaceFinish | undefined,
+): { ok: true; definition: PartDefinition; label: string } | { ok: false; message: string } {
+  const doc = definition.geometry;
+  if (doc) {
+    const body = doc.bodies.find(item => item.id === target.bodyKey)
+      ?? (target.faceId ? doc.bodies.find(item => item.faceIds.includes(target.faceId!)) : undefined);
+    if (!target.wholeBody && target.faceId && doc.faces.some(item => item.id === target.faceId)) {
+      const res = setGeometryFaceFinish(definition, target.faceId, finish);
+      if (!res.ok) return res;
+      return { ok: true, definition: res.definition, label: finish ? 'Fläche angestrichen' : 'Flächen-Oberfläche entfernt' };
+    }
+    if (body) {
+      const nextDoc = structuredClone(doc);
+      const nextBody = nextDoc.bodies.find(item => item.id === body.id)!;
+      if (finish) nextBody.finish = finish;
+      else delete nextBody.finish;
+      // Painting the whole body clears per-face overrides on that body so the whole body updates uniformly.
+      for (const face of nextDoc.faces) {
+        if (nextBody.faceIds.includes(face.id)) delete face.finish;
+      }
+      return {
+        ok: true,
+        definition: withGeometry(definition, nextDoc),
+        label: finish ? 'Körper angestrichen' : 'Körper-Oberfläche entfernt',
+      };
+    }
+  }
+  const idx = definition.bodies.findIndex(item => item.key === target.bodyKey);
+  if (idx < 0) return { ok: false, message: 'Körper nicht gefunden.' };
+  const body = definition.bodies[idx]!;
+  if (body.kind === 'mesh') return { ok: false, message: 'Importierte 3D-Meshes behalten ihre eigene Textur.' };
+  let nextBody: PartBody;
+  if (target.wholeBody || !target.side) {
+    const { finish: _oldFinish, faceFinishes: _oldFaceFinishes, ...rest } = body;
+    nextBody = (finish ? { ...rest, finish } : rest) as PartBody;
+  } else {
+    const nextFaces: Partial<Record<PartFaceSide, SurfaceFinish>> = { ...(body.faceFinishes ?? {}) };
+    if (finish) nextFaces[target.side] = finish;
+    else delete nextFaces[target.side];
+    const { faceFinishes: _oldFaceFinishes, ...rest } = body;
+    nextBody = (Object.keys(nextFaces).length > 0 ? { ...rest, faceFinishes: nextFaces } : rest) as PartBody;
+  }
+  const nextBodies = definition.bodies.map((item, i) => (i === idx ? nextBody : item));
+  return {
+    ok: true,
+    definition: { ...definition, bodies: nextBodies },
+    label: target.wholeBody
+      ? (finish ? 'Körper angestrichen' : 'Körper-Oberfläche entfernt')
+      : (finish ? 'Fläche angestrichen' : 'Flächen-Oberfläche entfernt'),
+  };
 }

@@ -519331,7 +519331,7 @@
     "request": "GET /api/schemas/part-library.schema.json",
     "status": 200,
     "body": {
-      "sha256": "341a97173f37bc2faa4d9af33ee63d1c24c4de4659be914cfda847195188fc2d"
+      "sha256": "989bfdccdbc32dfe9439ff6a252af905863ef7d51d08c6af820ae7dbb2e0e47f"
     }
   },
   {

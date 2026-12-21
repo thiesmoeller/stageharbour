@@ -115,6 +115,9 @@ export {
   pushPullGeometryFace,
   rotateGeometrySelection,
   setGeometryBodyMaterial,
+  setGeometryBodyFinish,
+  setGeometryFaceFinish,
+  applyPartPaint,
   splitGeometryBodyAt,
   splitGeometryFaceByPolyline,
   usesEditableGeometry,
@@ -122,4 +125,5 @@ export {
   type GeometryDrawResult,
   type GeometryPushPullResult,
   type GeometrySplitBodyResult,
+  type PartPaintTarget,
 } from './designerBridge.js';

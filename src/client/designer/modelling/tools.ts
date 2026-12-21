@@ -8,6 +8,7 @@ export const MODEL_TOOLS = [
   { id: 'rotate', label: ["Rotate", "Drehen"], key: "q", keyLabel: ["Q", "Q"], hint: ["Select a body. Choose an inference point such as a midpoint or corner for the pivot. Then click a start and end point. Use the arrow keys to select the red X, green Y, or blue Z axis, or type the angle. Hold Ctrl to copy.", "Körper wählen. Drehpunkt aus der Inferenz (Mittelpunkt/Ecke — Label erscheint). Dann Hebel: Start- und Endpunkt. Pfeiltasten = Achse (rot X, grün Y, blau Z). Winkel eintippen geht auch. Strg kopiert."] },
   { id: 'pushpull', label: ["Push/Pull", "Drücken/Ziehen"], key: "p", keyLabel: ["P", "P"], hint: ["Click a face or a drawn region, then click the new position. On a region, a positive distance pulls out and a negative distance pushes in. Double-click to repeat the last distance. Hold Ctrl to create a new body from the face.", "Fläche oder gezeichneten Bereich anklicken, dann die neue Lage. Auf einem Bereich: positives Maß zieht heraus, negatives Maß drückt hinein. Doppelklick wiederholt den letzten Abstand. Strg erzeugt einen neuen Körper von der Fläche."] },
   { id: 'split', label: ["Split", "Teilen"], key: "k", keyLabel: ["K", "K"], hint: ["Click a body. Use the arrow keys to cycle through cut directions. Click the cut position or type a distance. To split a face instead of a body, draw a line from edge to edge.", "Körper anklicken. Pfeiltasten blättern durch die Schnittrichtungen. Lage klicken oder Abstand eintippen. Zum Teilen einer Fläche statt des Körpers: Linie von Kante zu Kante."] },
+  { id: 'paint', label: ["Paint", "Anstreichen"], key: "b", keyLabel: ["B", "B"], hint: ["Click any face to paint it with the active material. Hold Shift to paint the whole body. Choose Erase in the palette to clear a face finish.", "Beliebige Fläche anklicken, um sie mit dem aktiven Material anzustreichen. Umschalt streicht den ganzen Körper. „Entfernen“ in der Palette setzt die Fläche zurück."] },
   { id: 'rect', label: ["Rectangle", "Rechteck"], key: "r", keyLabel: ["R", "R"], hint: ["Click two corners. Lock the plane with an arrow key, even before the first click: Right for red X, Left for blue Z, Up for green Y. This keeps the drawing on that plane. Draw a profile on a panel, then push it inward to cut a hole. Enter dimensions such as 1200;600. Hold Shift for a square.", "Zwei Ecken. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick): Rechts = rot/X, Links = blau/Z, Hoch = grün/Y — so bleibt die Zeichnung in der Luft statt am Boden. Auf einer Platte bleibt es ein Umriss, bis Drücken/Ziehen nach hinten das Loch schneidet. „1200;600“ und Enter. Umschalt = Quadrat."] },
   { id: 'line', label: ["Line", "Linie"], key: "l", keyLabel: ["L", "L"], hint: ["Click points in sequence. Press B to switch between straight lines and arcs. Starting on a face keeps the drawing in its plane. Use the arrow keys to lock the plane and Shift to lock an axis. Earlier vertices provide endpoint and height hints. Click the starting point to close the profile. Push a closed profile inward to cut a hole. Backspace removes the last segment.", "Punkte nacheinander (B schaltet zwischen Gerade und Bogen). Erster Klick auf eine Fläche hält die Zeichnung in deren Ebene. Pfeiltasten sperren die Ebene (auch vor dem ersten Klick). Umschalt sperrt die Achsen-Inferenz (rot/grün/blau). Frühere Eckpunkte der Linie liefern Endpunkt- und Höhen-Hinweise. Zum Startpunkt (Schließen-Markierung) schließt. Auf einer Platte: schließen ergibt einen Umriss, Drücken/Ziehen nach hinten schneidet das Loch. Rücktaste nimmt den letzten Abschnitt zurück."] },
   { id: 'circle', label: ["Circle", "Kreis"], key: "c", keyLabel: ["C", "C"], hint: ["Click the centre, then the radius. Use the arrow keys to lock the plane. On a panel, push the profile inward to cut a hole. You can enter a radius and segment count separated by a semicolon.", "Mittelpunkt, dann Radius. Pfeiltasten sperren die Ebene. Auf einer Platte bleibt er ein Umriss, bis Drücken/Ziehen nach hinten das Loch schneidet. Optional „Radius;Segmente“."] },
@@ -25,6 +26,7 @@ export const TOUCH_TOOL_HINTS: Record<ModelToolId, readonly [string, string]> = 
   rotate: ['Tap the pivot, then the start and end.', 'Drehpunkt, Start und Ende antippen.'],
   pushpull: ['Tap a face, then the new position.', 'Fläche und neue Lage antippen.'],
   split: ['Tap a body, then the cut position.', 'Körper und Schnittposition antippen.'],
+  paint: ['Tap any face to paint it.', 'Beliebige Fläche zum Anstreichen antippen.'],
   rect: ['Tap two opposite corners.', 'Zwei Gegenecken antippen.'],
   line: ['Tap points in sequence.', 'Punkte nacheinander antippen.'],
   circle: ['Tap the centre, then the radius.', 'Mittelpunkt und Radius antippen.'],
@@ -33,11 +35,11 @@ export const TOUCH_TOOL_HINTS: Record<ModelToolId, readonly [string, string]> = 
   interact: ['Tap a part to try it out.', 'Zum Ausprobieren Bauteil antippen.'],
 };
 
-export const DRAWING_TOOLS: readonly ModelToolId[] = ['move', 'rotate', 'pushpull', 'split', 'rect', 'line', 'circle', 'polygon'];
+export const DRAWING_TOOLS: readonly ModelToolId[] = ['move', 'rotate', 'pushpull', 'split', 'paint', 'rect', 'line', 'circle', 'polygon'];
 
 /** Icons shared by the tool rail and the Ctrl+RMB pie menu. */
 export const MODEL_TOOL_ICONS: Record<ModelToolId, ComponentProps<typeof ToolIcon>['name']> = {
-  select: 'select', move: 'move', rotate: 'rotate', pushpull: 'pushPull', split: 'split',
+  select: 'select', move: 'move', rotate: 'rotate', pushpull: 'pushPull', split: 'split', paint: 'paint',
   rect: 'rectangle', line: 'line', circle: 'circle', polygon: 'polygon', tape: 'measure', interact: 'audience',
 };
 
@@ -46,7 +48,7 @@ export const MODEL_TOOL_ICONS: Record<ModelToolId, ComponentProps<typeof ToolIco
  * Drücken/Ziehen sit next to each other for fast Ctrl+RMB flicks.
  */
 export const PIE_TOOLS: readonly ModelToolId[] = [
-  'select', 'move', 'rotate', 'pushpull', 'split', 'rect', 'line', 'circle', 'polygon', 'tape', 'interact',
+  'select', 'move', 'rotate', 'pushpull', 'split', 'paint', 'rect', 'line', 'circle', 'polygon', 'tape', 'interact',
 ];
 
 /** Short labels on the pie where the full tool name would wrap into neighbours. */

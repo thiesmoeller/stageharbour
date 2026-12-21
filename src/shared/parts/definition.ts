@@ -132,6 +132,10 @@ const bodyBase = {
   label: label.optional(),
   /** Key of the stock material: hardware for a box, a profile for a beam, a sheet material for a sheet. */
   material: partKeySchema,
+  /** Optional surface finish (PBR library, RAL paint, or custom workspace surface) for the whole body. */
+  finish: surfaceFinishSchema.optional(),
+  /** Optional per-side surface finish overrides (`front`, `back`, `edge`, `top`, `bottom`, `left`, `right`). */
+  faceFinishes: z.partialRecord(z.enum(['front', 'back', 'edge', 'left', 'right', 'top', 'bottom', 'all']), surfaceFinishSchema).optional(),
   /** The body exists when this is non-zero. */
   when: formulaSchema.optional(),
   repeat: repeatSchema.optional(),

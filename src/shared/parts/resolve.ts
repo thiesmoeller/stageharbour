@@ -49,6 +49,10 @@ type SolidBase = {
   label?: string;
   /** „Nur Darstellung“: drawn, not cut, counted or weighed. */
   displayOnly?: true;
+  /** Optional body-level surface finish override. */
+  finish?: import('../surfaces.js').SurfaceFinish;
+  /** Optional per-side surface finish overrides. */
+  faceFinishes?: Partial<Record<PartFaceSide, import('../surfaces.js').SurfaceFinish>>;
 };
 
 /** Oriented box: `size` lies along the axes of `rotation`, centred on `center`. */
@@ -707,9 +711,12 @@ function materialFor(
 
 function solidBase(node: NodeBuilder, body: PartBody, index: number[]): SolidBase {
   const { id, revision } = node.definition;
+  const finish = 'finish' in body ? body.finish : undefined;
+  const faceFinishes = 'faceFinishes' in body ? body.faceFinishes : undefined;
   return {
     id: instanceId(body.key, index), path: [], body: body.key, index, part: { id, revision },
     material: body.material, ...(body.label ? { label: body.label } : {}), ...(body.displayOnly ? { displayOnly: true as const } : {}),
+    ...(finish ? { finish } : {}), ...(faceFinishes && Object.keys(faceFinishes).length ? { faceFinishes } : {}),
   };
 }
 

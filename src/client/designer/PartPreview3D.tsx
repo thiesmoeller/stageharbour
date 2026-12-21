@@ -49,8 +49,9 @@ function PartMesh({ resolved, materials, selection }: { resolved: ResolvedPart; 
   const surfaces = useMemo(() => (slots ?? []).map((slot, index) => {
     const stock = materials.find(item => item.key === slot.material);
     const size = sizes?.[index];
-    const finished = stock?.finish
-      ? stageMaterials.createSurfaceMaterial(stock.finish, {
+    const finish = slot.finish ?? stock?.finish;
+    const finished = finish
+      ? stageMaterials.createSurfaceMaterial(finish, {
         faceWidthMm: size?.widthMm ?? 1000,
         faceHeightMm: size?.heightMm ?? 1000,
       })

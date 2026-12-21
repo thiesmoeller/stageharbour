@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newPartDefinition } from '../src/client/designer/draft.js';
-import { createPartContext } from '../src/shared/parts/definition.js';
+import { createPartContext, partDefinitionSchema } from '../src/shared/parts/definition.js';
+import { buildAuthoredGeometry } from '../src/shared/parts/geometry.js';
 import { handleForGeometryFace, handleForPick } from '../src/shared/parts/handles.js';
 import {
-  addGeometryOutline, addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceBoundaryCandidates,
+  addGeometryOutline, addGeometryRect, applyPartPaint, geometryDrawableCount, geometryExtrudePreview, geometryFaceBoundaryCandidates,
   geometryFaceLoop, geometryHandles, geometryInferenceCandidates, geometryPickSolids, imprintGeometryOutline,
-  moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection, setGeometryBodyMaterial,
-  splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
+  moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection, setGeometryBodyFinish,
+  setGeometryBodyMaterial, setGeometryFaceFinish, splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
 } from '../src/shared/parts/modelGeometry/designerBridge.js';
 import { resolvePart } from '../src/shared/parts/resolve.js';
 import { fixtureId } from './helpers/partsFixtures.js';
@@ -401,4 +402,113 @@ test('a circular region can be raised, recessed, or cut through according to sig
   const cut = pushPullGeometryFace(circle.definition, region, -18);
   assert.ok(cut.ok, cut.ok ? '' : cut.message);
   assert.equal(underside(cut.definition)?.holes.length, 1);
+});
+
+test('geometry bodies and individual faces support full PBR/RAL finishes and round-trip through schema', () => {
+  const part = newPartDefinition(fixtureId(1461), []);
+  const rect = addGeometryRect(part, {
+    corner: { x: 0, y: 0, z: 0 }, opposite: { x: 800, y: 0, z: 400 },
+    u: { x: 1, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(rect.ok);
+  const pulled = pushPullGeometryFace(rect.definition, geometryHandles(rect.definition)[0]!, 300);
+  assert.ok(pulled.ok);
+  const body = pulled.definition.geometry!.bodies[0]!;
+  const topFace = pulled.definition.geometry!.faces.find(f => f.normal.y > 0.99)!;
+
+  const bodyFinish = { kind: 'library' as const, ref: 'library:wood-oak-natural', scaleMm: 1000, rotationDeg: 90 as const };
+  const topFinish = { kind: 'paint' as const, ral: '3000' };
+
+  const withBodyFinish = setGeometryBodyFinish(pulled.definition, body.id, bodyFinish);
+  assert.ok(withBodyFinish.ok);
+  const withFaceFinish = setGeometryFaceFinish(withBodyFinish.definition, topFace.id, topFinish);
+  assert.ok(withFaceFinish.ok);
+
+  const parsed = partDefinitionSchema.parse(withFaceFinish.definition);
+  assert.deepEqual(parsed.geometry!.bodies[0]!.finish, bodyFinish);
+  assert.deepEqual(parsed.geometry!.faces.find(f => f.id === topFace.id)?.finish, topFinish);
+
+  const resolved = resolvePart(parsed, {}, createPartContext({ materials: [] }));
+  assert.ok(resolved.placementMesh);
+  const built = buildAuthoredGeometry(resolved.placementMesh);
+  assert.ok(built);
+  assert.equal(built.slots.length, 6, 'all 6 faces of the prism have material slots');
+  assert.equal(built.slots.filter(s => s.finish?.kind === 'library' && s.finish.ref === 'library:wood-oak-natural').length, 5);
+  assert.equal(built.slots.filter(s => s.finish?.kind === 'paint' && s.finish.ral === '3000').length, 1);
+
+  const cleared = setGeometryFaceFinish(parsed, topFace.id, undefined);
+  assert.ok(cleared.ok);
+  const resolvedCleared = resolvePart(cleared.definition, {}, createPartContext({ materials: [] }));
+  assert.ok(resolvedCleared.placementMesh);
+  const builtCleared = buildAuthoredGeometry(resolvedCleared.placementMesh);
+  assert.ok(builtCleared);
+  assert.equal(builtCleared.slots.length, 6);
+  assert.equal(builtCleared.slots.filter(s => s.finish?.kind === 'library' && s.finish.ref === 'library:wood-oak-natural').length, 6);
+});
+
+test('applyPartPaint paints individual non-cube split faces, whole bodies, and parametric sides (plus erase)', () => {
+  // 1. Editable geometry with a split face (7 faces, not a 6-face cube!)
+  const base = addGeometryRect(newPartDefinition(fixtureId(1462), []), {
+    corner: { x: 0, y: 0, z: 0 }, opposite: { x: 1000, y: 0, z: 500 },
+    u: { x: 1, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(base.ok);
+  const prism = pushPullGeometryFace(base.definition, geometryHandles(base.definition)[0]!, 300);
+  assert.ok(prism.ok);
+  const topFace = prism.definition.geometry!.faces.find(f => f.normal.y > 0.99)!;
+  const split = splitGeometryFaceByPolyline(prism.definition, {
+    hostFaceId: topFace.id,
+    points: [
+      { x: 500, y: 300, z: 0 },
+      { x: 500, y: 300, z: 500 },
+    ],
+  });
+  assert.ok(split.ok);
+  assert.equal(split.definition.geometry!.faces.length, 7, 'split top yields a 7-face body');
+
+  const bodyId = split.definition.geometry!.bodies[0]!.id;
+  const topHalves = split.definition.geometry!.faces.filter(f => f.normal.y > 0.99);
+  assert.equal(topHalves.length, 2);
+
+  const red = { kind: 'paint' as const, ral: '3000' };
+  const oak = { kind: 'library' as const, ref: 'library:wood-oak-natural' };
+
+  // Paint only one half of the split top face
+  const paintedHalf = applyPartPaint(split.definition, { bodyKey: bodyId, faceId: topHalves[0]!.id }, red);
+  assert.ok(paintedHalf.ok);
+  assert.deepEqual(paintedHalf.definition.geometry!.faces.find(f => f.id === topHalves[0]!.id)?.finish, red);
+  assert.equal(paintedHalf.definition.geometry!.faces.find(f => f.id === topHalves[1]!.id)?.finish, undefined);
+
+  // Shift+Click whole-body paint sets body finish and clears per-face overrides
+  const paintedBody = applyPartPaint(paintedHalf.definition, { bodyKey: bodyId, faceId: topHalves[0]!.id, wholeBody: true }, oak);
+  assert.ok(paintedBody.ok);
+  assert.deepEqual(paintedBody.definition.geometry!.bodies[0]!.finish, oak);
+  assert.equal(paintedBody.definition.geometry!.faces.some(f => f.finish !== undefined), false);
+
+  // 2. Parametric sheet body: single side paint, erase, and whole-body paint
+  const sheetPart = {
+    ...newPartDefinition(fixtureId(1463), []),
+    geometry: undefined,
+    bodies: [{
+      kind: 'sheet' as const,
+      key: 'platte',
+      material: 'birch-12',
+      plane: 'xy' as const,
+      thickness: 12,
+      outline: { shape: 'circle' as const, cx: 0, cy: 0, r: 400 },
+      at: [0, 0, 0] as [number, number, number],
+    }],
+  };
+  const paintedFront = applyPartPaint(sheetPart, { bodyKey: 'platte', side: 'front' }, red);
+  assert.ok(paintedFront.ok);
+  assert.deepEqual(paintedFront.definition.bodies[0]!.faceFinishes, { front: red });
+
+  const erasedFront = applyPartPaint(paintedFront.definition, { bodyKey: 'platte', side: 'front' }, undefined);
+  assert.ok(erasedFront.ok);
+  assert.equal(erasedFront.definition.bodies[0]!.faceFinishes, undefined);
+
+  const paintedWholeSheet = applyPartPaint(paintedFront.definition, { bodyKey: 'platte', side: 'front', wholeBody: true }, oak);
+  assert.ok(paintedWholeSheet.ok);
+  assert.deepEqual(paintedWholeSheet.definition.bodies[0]!.finish, oak);
+  assert.equal(paintedWholeSheet.definition.bodies[0]!.faceFinishes, undefined);
 });
