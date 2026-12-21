@@ -6,34 +6,34 @@ import { StageInteraction } from './StageElements.js';
 
 const UNIT_BOX = new BoxGeometry(1, 1, 1);
 const UNIT_CYLINDER = new CylinderGeometry(0.5, 0.5, 1, 12);
-const PIN_RING = new TorusGeometry(8, 2.2, 8, 16);
+const PIN_RING = new TorusGeometry(10, 2.8, 10, 18);
 
 const STEEL_MATERIAL = new MeshStandardMaterial({
-  color: '#2d3740',
-  roughness: 0.34,
-  metalness: 0.68,
+  color: '#4a5562',
+  roughness: 0.28,
+  metalness: 0.82,
 });
 
 const STEEL_SELECTED_MATERIAL = new MeshStandardMaterial({
-  color: '#1f2933',
-  roughness: 0.28,
-  metalness: 0.72,
+  color: '#6b7c8f',
+  roughness: 0.24,
+  metalness: 0.85,
   emissive: '#3b4a59',
-  emissiveIntensity: 0.35,
+  emissiveIntensity: 0.4,
 });
 
 const RING_MATERIAL = new MeshStandardMaterial({
-  color: '#e58e1a',
-  roughness: 0.3,
-  metalness: 0.5,
-  emissive: '#8f4f05',
-  emissiveIntensity: 0.3,
+  color: '#f59e0b',
+  roughness: 0.26,
+  metalness: 0.55,
+  emissive: '#92400e',
+  emissiveIntensity: 0.35,
 });
 
 const RING_SELECTED_MATERIAL = new MeshStandardMaterial({
   color: '#fbbf24',
-  roughness: 0.25,
-  metalness: 0.5,
+  roughness: 0.22,
+  metalness: 0.55,
   emissive: '#f59e0b',
   emissiveIntensity: 0.75,
 });
@@ -43,6 +43,7 @@ function HingeMesh({ hinge, selected }: { hinge: PlacedHinge; selected: boolean 
   const { length, leafWidth, leafThickness, knuckleDiameter, pinDiameter } = dimensions;
   const knuckleR = knuckleDiameter / 2;
   const leafOffset = knuckleR + leafWidth / 2;
+  const visibleLeafThickness = Math.max(leafThickness, 4);
 
   const angleA = Math.atan2(-leafADir.y, leafADir.x);
   const angleB = Math.atan2(-leafBDir.y, leafBDir.x);
@@ -56,7 +57,7 @@ function HingeMesh({ hinge, selected }: { hinge: PlacedHinge; selected: boolean 
       material={steelMat}
       position={[leafADir.x * leafOffset, 0, leafADir.y * leafOffset]}
       rotation={[0, angleA, 0]}
-      scale={[leafWidth, length, leafThickness]}
+      scale={[leafWidth, length, visibleLeafThickness]}
       castShadow
       receiveShadow
       dispose={null}
@@ -67,7 +68,7 @@ function HingeMesh({ hinge, selected }: { hinge: PlacedHinge; selected: boolean 
       material={steelMat}
       position={[leafBDir.x * leafOffset, 0, leafBDir.y * leafOffset]}
       rotation={[0, angleB, 0]}
-      scale={[leafWidth, length, leafThickness]}
+      scale={[leafWidth, length, visibleLeafThickness]}
       castShadow
       receiveShadow
       dispose={null}

@@ -84,7 +84,7 @@ test('floor finishes repeat per metre of floor', () => {
   assert.deepEqual(libraryFloorTiling({ repeat: [1, 1], tileWidthMm: 1000, tileHeightMm: 1000 }, { faceWidthMm: 2000, faceHeightMm: 2000 }), { repeatX: 2, repeatY: 2, rotation: 0 });
 });
 
-test('RAL paint is a matte standard material in the swatch colour and needs no texture', () => {
+test('RAL paint is a matte standard material in the swatch colour and needs no network texture', () => {
   const { factory, cache } = harness();
   const swatch = RAL_PAINT_SWATCHES[0]!;
   const material = factory.createSurfaceMaterial({ kind: 'paint', ral: swatch.code }, face);
@@ -93,7 +93,12 @@ test('RAL paint is a matte standard material in the swatch colour and needs no t
   assert.equal(material.roughness, WALL_PAINT_ROUGHNESS);
   assert.equal(material.metalness, WALL_PAINT_METALNESS);
   assert.equal(material.side, DoubleSide);
+  assert.ok(material.normalMap, 'rendered RAL paint includes subtle procedural micro-grain');
   assert.equal(cache.size(), 0);
+  const solid = factory.createSurfaceMaterial({ kind: 'paint', ral: swatch.code }, { ...face, shading: 'solid', textures: false });
+  assert.ok(solid instanceof MeshLambertMaterial);
+  material.dispose();
+  solid.dispose();
 });
 
 test('missing and unknown finishes give null so the caller keeps its default look', () => {

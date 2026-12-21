@@ -1,15 +1,16 @@
 import { useLayoutEffect, useState } from 'react';
-import { Shape, ShapeGeometry, type Material } from 'three';
+import { DoubleSide, MeshStandardMaterial, RepeatWrapping, Shape, ShapeGeometry, type Material } from 'three';
 import type { VenueGeometry } from '../../shared/layout.js';
 import { measuredOutline } from '../../shared/venue.js';
 import { geometryKey } from '../stage/geometryCache.js';
 import { libraryMaterial } from '../stage/materialLibrary.js';
 import { useCachedGeometry } from '../stage/StageInstances.js';
 import { stageMaterials } from '../stage/stageAssets.js';
-import { libraryFloorTiling } from '../stage/surfaceMaterials.js';
+import { libraryFloorTiling, proceduralPaintNormalMap } from '../stage/surfaceMaterials.js';
 import { useFlatMaterial, useStageDisplay } from './stageMaterialHooks.js';
 
-const DEFAULT_FLOOR = { color: '#dce4d4', roughness: 0.9, doubleSided: true } as const;
+const DEFAULT_FLOOR = { color: '#dfded9', roughness: 0.84, doubleSided: true } as const;
+const DEFAULT_FLOOR_GRAIN_TILE_MM = 600;
 
 /** The floor outline as a flat mesh; texture coordinates run 0..1 across its bounding rectangle. */
 function buildFloor(points: readonly { x: number; y: number }[]) {
@@ -41,10 +42,32 @@ export function VenueFloor({ venue, onClearSelection }: { venue: VenueGeometry; 
   const [finish, setFinish] = useState<Material | null>(null);
   useLayoutEffect(() => {
     const source = libraryMaterial(venue.floorFinish);
-    if (!source) { setFinish(null); return; }
-    const created = stageMaterials.createLibraryMaterial(source, libraryFloorTiling(source, { faceWidthMm: width, faceHeightMm: depth }), display);
-    setFinish(created);
-    return () => stageMaterials.disposeSurfaceMaterial(created);
+    if (source) {
+      const created = stageMaterials.createLibraryMaterial(source, libraryFloorTiling(source, { faceWidthMm: width, faceHeightMm: depth }), display);
+      setFinish(created);
+      return () => stageMaterials.disposeSurfaceMaterial(created);
+    }
+    if (display.shading === 'rendered' && display.textures) {
+      const normal = proceduralPaintNormalMap().clone();
+      normal.wrapS = normal.wrapT = RepeatWrapping;
+      normal.repeat.set(Math.max(1, width / DEFAULT_FLOOR_GRAIN_TILE_MM), Math.max(1, depth / DEFAULT_FLOOR_GRAIN_TILE_MM));
+      normal.needsUpdate = true;
+      const matte = new MeshStandardMaterial({
+        color: DEFAULT_FLOOR.color,
+        roughness: DEFAULT_FLOOR.roughness,
+        metalness: 0,
+        side: DoubleSide,
+        normalMap: normal,
+      });
+      matte.normalScale.set(0.12, 0.12);
+      setFinish(matte);
+      return () => {
+        normal.dispose();
+        matte.dispose();
+      };
+    }
+    setFinish(null);
+    return undefined;
   }, [venue.floorFinish, width, depth, display]);
   return <mesh name="venue-floor" geometry={geometry} material={finish ?? fallback} dispose={null} position={[0, -1, 0]} receiveShadow
     onClick={event => { event.stopPropagation(); onClearSelection?.(); }} />;

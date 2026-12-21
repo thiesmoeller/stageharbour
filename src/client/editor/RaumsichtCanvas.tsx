@@ -245,7 +245,7 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
   const [mode, setMode] = useState<StageViewTool>('select');
   const [paintBrush, setPaintBrush] = useState<SurfaceFinish | undefined>({ kind: 'paint', ral: '9010' });
   const [paintStatus, setPaintStatus] = useState('');
-  const [detailed, setDetailed] = useState(false);
+  const [detailed, setDetailed] = useState(true);
   const [theme, setThemeState] = useState<LightThemeId>(readStoredTheme);
   function setTheme(next: LightThemeId) { setThemeState(next); storeTheme(next); }
   const span = Math.max(model.floor.width, model.floor.depth) / 1000;
@@ -358,7 +358,7 @@ export default function RaumsichtCanvas({ model, layout, venue, resolvedObjects,
                 hangPlan={hangPlan} trusses={venue.trusses} onHangPlanChange={onHangPlanChange} />}
               <StageLighting settings={lighting} width={venue.width} depth={venue.depth}
                 lightBoardLive={hangLit ? lightBoardLive : undefined} keyShadows={quality === 'enhanced'} bounds={bounds}
-                backdrop={lightTheme(theme).background} />
+                backdrop={lightTheme(theme).background} theme={lightTheme(theme)} />
               <FixtureSpotLights hangPlan={hangPlan} trusses={venue.trusses ?? []} stageWidth={venue.width} stageDepth={venue.depth}
                 lightBoardLive={lightBoardLive} enabled={hangLit} />
               <group position={[mirrorWidth / 1000, 0, 0]} scale={[-1, 1, 1]}>

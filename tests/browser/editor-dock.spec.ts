@@ -83,6 +83,8 @@ test('lighting and display settings never reduce 3D canvas height', async ({ pag
   await page.getByRole('button', { name: 'Anzeige', exact: true }).click();
   const highQuality = page.getByLabel('Hohe Renderqualität');
   await expect(highQuality).toBeVisible();
+  await expect(stage).toHaveAttribute('data-quality', 'enhanced');
+  await highQuality.uncheck();
   await expect(stage).toHaveAttribute('data-quality', 'simple');
   await highQuality.check();
   await expect(stage).toHaveAttribute('data-quality', 'enhanced');

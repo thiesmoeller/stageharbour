@@ -74,9 +74,9 @@ test('releasing twice does not dispose a map another user still holds', () => {
 });
 
 test('every light theme sets an IBL intensity that leaves the key lights in charge', () => {
-  assert.equal(LIGHT_THEMES.studio.environmentIntensity, 0.45);
-  assert.equal(LIGHT_THEMES.paper.environmentIntensity, 0.4);
-  assert.equal(LIGHT_THEMES.sunset.environmentIntensity, 0.3);
+  assert.equal(LIGHT_THEMES.studio.environmentIntensity, 0.6);
+  assert.equal(LIGHT_THEMES.paper.environmentIntensity, 0.55);
+  assert.equal(LIGHT_THEMES.sunset.environmentIntensity, 0.45);
   for (const id of LIGHT_THEME_IDS) {
     const intensity = LIGHT_THEMES[id].environmentIntensity;
     assert.ok(intensity > 0 && intensity < 1, id);
