@@ -2,6 +2,8 @@
 
 Deploy **StageHarbour** to CapRover from the GitHub repository. GitHub Actions builds the Docker image on every push to `main` and tells CapRover to run that image. CapRover never needs GitHub repository access.
 
+Before going live, follow the [planner operator security guide](security/operator-guide.md) for HTTPS, session, storage and logging requirements.
+
 **Ops names (keep):** CapRover app `stageplanner`, Postgres app `stageplanner-db`, and historically `stageplanner.example.org`. These are technical fallbacks, not the public product name. Change CapRover app names only if you prefer other ids; keep the GitHub `CAPROVER_APP` secret in sync.
 
 **Public hostname (target):** `https://stageharbour.example.org`. Until you complete [Hostname cutover to StageHarbour](#hostname-cutover-to-stageharbour), the live origin may still be `https://stageplanner.example.org`.
