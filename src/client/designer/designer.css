@@ -470,3 +470,5 @@
 .face-finishes-details { width: 100%; }
 .face-finishes-details > summary { cursor: pointer; font-size: 12px; font-weight: 500; color: #2e404d; padding: 2px 0; }
 .face-finishes-list { display: grid; gap: 8px; padding-top: 6px; padding-left: 8px; border-left: 2px solid var(--ui-line); margin-top: 4px; }
+.designer-paint-palette { position: absolute; top: 10px; left: 10px; z-index: 14; }
+.designer-paint-palette .paint-palette { position: static; max-height: calc(100vh - 180px); }

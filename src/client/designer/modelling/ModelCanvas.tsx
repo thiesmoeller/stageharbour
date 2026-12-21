@@ -137,6 +137,7 @@ export type ModelCanvasProps = {
   onReadout: (readout: ValueReadout | undefined) => void;
   onDimension: (handle: Handle) => void;
   onInteract: (solid: ResolvedSolid) => void;
+  onPaintFace?: (target: { bodyKey: string; side?: PartFaceSide; faceId?: string; wholeBody: boolean }) => void;
   defaultMaterials: { box: string; sheet: string };
   /** Variante the 3D hole tool should bind to, when the part has named variants. */
   activeVariant?: string;
@@ -1773,11 +1774,21 @@ function ModelScene(props: ModelCanvasProps & {
         setOverlay(snap ? { snap } : {});
         return;
       }
-      if (active === 'pushpull' || active === 'select' || active === 'interact') {
+      if (active === 'pushpull' || active === 'select' || active === 'interact' || active === 'paint') {
         const hit = pick(event.clientX, event.clientY);
         if (!hit.solid) { updateHover({}); return; }
         const solid = hit.solid;
-        if (active === 'pushpull' && !solid.path.length) {
+        if (active === 'paint' && !solid.path.length) {
+          const handle = hit.side
+            ? handleForGeometryFace(handlesRef.current, solid.id, hit.side, hit.point!, hit.faceId)
+            : undefined;
+          const geometryFace = hit.faceId ?? (handle ? geometryFaceIdOf(handle) : undefined);
+          updateHover({
+            solid: solid.id,
+            ...(geometryFace ? { geometryFace } : {}),
+            ...(hit.side ? { face: { solid, side: hit.side } } : {}),
+          });
+        } else if (active === 'pushpull' && !solid.path.length) {
           const handle = handleForGeometryFace(handlesRef.current, solid.id, hit.side!, hit.point!, hit.faceId);
           const locks = handle && current.resolved ? handleLocks(current.definition, current.resolved, handle) : [];
           const geometryFace = handle ? geometryFaceIdOf(handle) : undefined;
@@ -1846,7 +1857,7 @@ function ModelScene(props: ModelCanvasProps & {
       const touch = event.pointerType === 'touch';
       const current = latest.current;
       const active = current.tool;
-      if (active === 'select' || active === 'move' || active === 'rotate' || active === 'pushpull') {
+      if (active === 'select' || active === 'move' || active === 'rotate' || active === 'pushpull' || active === 'paint') {
         const running = drag.current;
         if (running && running.kind !== 'window') {
           if (active === 'rotate' && running.kind === 'rotate' && running.phase === 'from') {
@@ -1979,6 +1990,25 @@ function ModelScene(props: ModelCanvasProps & {
         const childKey = solid ? childKeyOf(solid) : undefined;
         const exclude = new Set(model.solids.filter(item => solid && (childKey ? childKeyOf(item) === childKey : !item.path.length && item.body === solid.body)).map(item => item.id));
         const pointer = { x: event.clientX, y: event.clientY };
+        if (active === 'paint') {
+          if (!solid || childKey) {
+            current.onStatus(childKey
+              ? ['Double-click a group to open it and paint its faces.', 'Gruppe mit Doppelklick öffnen, um ihre Flächen anzustreichen.']
+              : ['Click a face to paint it. Hold Shift to paint the whole body.', 'Eine Fläche zum Anstreichen anklicken. Umschalt streicht den ganzen Körper.']);
+            return;
+          }
+          const handle = hit.side
+            ? handleForGeometryFace(handlesRef.current, solid.id, hit.side, hit.point!, hit.faceId)
+            : undefined;
+          const faceId = hit.faceId ?? (handle ? geometryFaceIdOf(handle) : undefined);
+          current.onPaintFace?.({
+            bodyKey: solid.body || solid.id,
+            ...(hit.side ? { side: hit.side } : {}),
+            ...(faceId ? { faceId } : {}),
+            wholeBody: event.shiftKey,
+          });
+          return;
+        }
         if (active === 'pushpull') {
           if (!solid || childKey || !hit.side) { current.onStatus(childKey ? ["Double-click a group to open it and pull its faces.", "Gruppe mit Doppelklick öffnen, um ihre Flächen zu ziehen."] : ["Click a face.", "Eine Fläche anklicken."]); return; }
           const copy = copyModifier(event);

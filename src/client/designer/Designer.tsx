@@ -27,7 +27,12 @@ import { ApiError } from '../api.js';
 import { askConfirm } from '../ConfirmDialog.js';
 import { catalogIssues, createPart, duplicatePart, getPart, listMaterials, listParts, resolveParts, savePart, setPartFavourite } from '../partsApi.js';
 import { EditorMenu } from '../editor/EditorMenu.js';
+import { PaintPalette } from '../editor/PaintPalette.js';
+import { SurfaceRegistryProvider } from '../editor/SurfaceRegistryContext.js';
 import { ToolIcon } from '../editor/ToolIcon.js';
+import { MATERIAL_LIBRARY, toLibraryRef } from '../stage/materialLibrary.js';
+import type { SurfaceFinish } from '../../shared/surfaces.js';
+import { applyPartPaint, type PartPaintTarget } from '../../shared/parts/modelGeometry/index.js';
 import { workbenchEditShortcut } from '../editor/interactionKeys.js';
 import { documentSlot, useDocumentMemory } from '../workbench/documentMemory.js';
 import { useStageCameraMemory } from '../workbench/stageCameraMemory.js';
@@ -191,6 +196,10 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
   const [saveIssues, setSaveIssues] = useState<PartIssue[]>();
   const [busy, setBusy] = useState('');
   const [tool, setTool] = useState<ModelToolId>('select');
+  const [paintBrush, setPaintBrush] = useState<SurfaceFinish | undefined>(() => {
+    const first = MATERIAL_LIBRARY[0];
+    return first ? { kind: 'library', ref: toLibraryRef(first.id) } : { kind: 'paint', ral: '9010' };
+  });
   const [tab, setTab] = useState<InspectorTab>('options');
   const [history, setHistory] = useState<History<PartDefinition>>(emptyHistory);
   const [readout, setReadout] = useState<ValueReadout>();
@@ -1020,7 +1029,7 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
     fit();
   }
 
-  return <section
+  return <SurfaceRegistryProvider workspaceId={workspaceId}><section
     ref={editorRoot}
     className={modelling ? 'editor designer-shell designer-page' : 'plans designer-page'}
     aria-label={t("Parts library", "Bühnentechnik")}
@@ -1172,7 +1181,23 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
                 onSelect={select} onSelectMany={selectMany} onEnterChild={key => void enterChild(key)} onPreview={onPreview} onCommit={onCommit} onCancel={onCancel}
                 onStatus={setModelStatus} onReadout={setReadout}
                 onDimension={handle => { setPromote(handle); setSelection({ kind: 'body', key: handle.body }); setMulti([]); setTab('attributes'); }}
-                onInteract={interact} defaultMaterials={defaultMaterials} />
+                onInteract={interact}
+                onPaintFace={(target: PartPaintTarget) => {
+                  const res = applyPartPaint(model, target, paintBrush);
+                  if (!res.ok) { setModelStatus(res.message); return; }
+                  onCommit({ definition: res.definition, label: res.label }, false);
+                }}
+                defaultMaterials={defaultMaterials} />
+              {effectiveTool === 'paint' && !readOnly && (
+                <div className="designer-paint-palette" onPointerDown={event => event.stopPropagation()}>
+                  <PaintPalette
+                    brush={paintBrush}
+                    status={t('Click a face · Shift+Click for whole body', 'Fläche anklicken · Umschalt+Klick für ganzen Körper')}
+                    onBrushChange={setPaintBrush}
+                    onClose={() => setTool('select')}
+                  />
+                </div>
+              )}
               <ToolPieMenu hostRef={modelMainRef} tool={effectiveTool} readOnly={readOnly} onTool={setTool} />
               <div className="designer-model-footer">
                 <ValueBox ref={valueBox} readout={readout} status={modelStatus} disabled={readOnly}
@@ -1206,5 +1231,5 @@ export function Designer({ me, onDirty, partId, fromStock = false, workbench = f
       />}
       <div ref={rightPanelRef} id={workbench ? "designer-properties" : undefined} className="designer-right" hidden={workbench && !inspectorOpen}>{inspector}</div>
     </div>
-  </section>;
+  </section></SurfaceRegistryProvider>;
 }
