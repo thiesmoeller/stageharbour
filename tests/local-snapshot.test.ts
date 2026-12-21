@@ -213,3 +213,25 @@ test('version 2 calendars upgrade once, management and counts restore together, 
   assert.deepEqual(await createLocalTransport(memoryStore(restored)).request(base + '/management'), first);
   assert.throws(() => parseWorkspaceFileText(JSON.stringify({...restored, management: [{...task, revision: 1}]})));
 });
+
+test('local transport duplicates a venue with full geometry independently', async () => {
+  const store = memoryStore(createSeedSnapshot());
+  const client = createLocalTransport(store);
+  const base = `/api/workspaces/${LOCAL_SEED_IDS.workspace}/venues`;
+  const list = await client.request(base) as { id: string; name: string }[];
+  assert.ok(list.length >= 1);
+  const source = await client.request(`${base}/${list[0]!.id}`) as { id: string; name: string; venueVersionId: string; venue: { width: number; depth: number; notes?: string } };
+  const copy = await client.request(`${base}/${source.id}/duplicate`, { name: `${source.name} (Variante B)` }, 'POST') as typeof source;
+  assert.notEqual(copy.id, source.id);
+  assert.notEqual(copy.venueVersionId, source.venueVersionId);
+  assert.equal(copy.name, `${source.name} (Variante B)`);
+  assert.deepEqual(copy.venue, source.venue);
+
+  // Modifying the copy does not affect the source venue.
+  await client.request(`${base}/${copy.id}`, {
+    venueVersionId: copy.venueVersionId,
+    venue: { ...copy.venue, width: source.venue.width + 1500 },
+  }, 'PUT');
+  const sourceAfter = await client.request(`${base}/${source.id}`) as typeof source;
+  assert.equal(sourceAfter.venue.width, source.venue.width);
+});

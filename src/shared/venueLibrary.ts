@@ -11,6 +11,9 @@ export const createVenueSchema = z.strictObject({
 export const renameVenueSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
 });
+export const duplicateVenueSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120).optional(),
+});
 export const venuePlanPreviewSchema = z.object({
   width: z.number(), depth: z.number(),
   outline: z.array(z.object({ x: z.number(), y: z.number() })).min(3).max(64).optional(),
