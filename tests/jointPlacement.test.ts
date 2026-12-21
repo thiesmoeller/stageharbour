@@ -116,12 +116,39 @@ test('resolveJointPlacements keeps a deep wall corner hinge in the back-face cre
   const [p] = resolveJointPlacements(joints, objects);
   assert.ok(p);
   const h = p.hinges[0]!;
-  // Deep back is z = 2650, thin back is x = 2583.5. The pin clears each by a few millimetres,
-  // instead of being pushed 150 mm along the bisector.
-  assert.ok(Math.abs(h.position.z - 2652.925) < 0.2, `expected z at the deep back, got ${h.position.z}`);
-  assert.ok(Math.abs(h.position.x - 2580.575) < 0.2, `expected x at the thin back, got ${h.position.x}`);
+  // Deep back is z = 2650, thin back is x = 2583.5. The pin clears each by a full knuckle radius
+  // (4.5 mm) instead of clipping into the wall or being pushed 150 mm along the bisector.
+  assert.ok(Math.abs(h.position.z - 2654.5) < 0.2, `expected z at the deep back, got ${h.position.z}`);
+  assert.ok(Math.abs(h.position.x - 2579.0) < 0.2, `expected x at the thin back, got ${h.position.x}`);
   const dot = h.leafADir.x * h.leafBDir.x + h.leafADir.y * h.leafBDir.y;
   assert.ok(Math.abs(dot) < 1e-6, `expected perpendicular leaves, dot=${dot}`);
+});
+
+test('resolveJointPlacements keeps hinge leaves flush with each back face on mixed-thickness angled corners', () => {
+  // 300 mm deep wall at 0° joined to a 33 mm flat rotated 45° at its right connector (x = 2600, y = 2500).
+  const deep = wall(uid(1), 2000, 2500, 0);
+  deep.values = { D: 300 };
+  const rad = (45 * Math.PI) / 180;
+  const thin = wall(uid(2), 2600 + 600 * Math.cos(rad), 2500 + 600 * Math.sin(rad), 45);
+  const joints: Joint[] = [{
+    id: uid(14),
+    a: { object: deep.id, connector: 'rechts' },
+    b: { object: thin.id, connector: 'links' },
+    hardware: DEFAULT_JOINT_HARDWARE,
+    variant: DEFAULT_JOINT_HINGE_VARIANT,
+    count: 2,
+  }];
+  const objects = resolveLayoutObjects({ schemaVersion: 2, objects: [deep, thin], joints }, index);
+  const [p] = resolveJointPlacements(joints, objects);
+  assert.ok(p);
+  const h = p.hinges[0]!;
+  // Back normal of deep (rot 0°) is (0, 1); back normal of thin (rot 45°) is (-sin 45°, cos 45°).
+  const dotA = h.leafADir.x * 0 + h.leafADir.y * 1;
+  const dotB = h.leafBDir.x * (-Math.sin(rad)) + h.leafBDir.y * Math.cos(rad);
+  assert.ok(Math.abs(dotA) < 1e-6, `deep wall leaf must lie along its back face, dot=${dotA}`);
+  assert.ok(Math.abs(dotB) < 1e-6, `thin wall leaf must lie along its back face, dot=${dotB}`);
+  // Knuckle must clear deep back (z = 2650) by at least full knuckle radius (4.5 mm).
+  assert.ok(h.position.z >= 2650 + h.dimensions.knuckleDiameter / 2 - 0.01, `knuckle clipped deep back: z=${h.position.z}`);
 });
 
 test('resolveJointPlacements places 90-degree L-hinges on wall-to-Stützdreieck joints, including offset braces', () => {

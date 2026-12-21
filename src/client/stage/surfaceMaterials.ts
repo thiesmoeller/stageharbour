@@ -7,8 +7,8 @@
  * below from millimetre sizes.
  */
 import {
-  DoubleSide, FrontSide, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, RepeatWrapping,
-  SRGBColorSpace, type ColorSpace, type Material, type Texture,
+  DataTexture, DoubleSide, FrontSide, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace,
+  RepeatWrapping, RGBAFormat, SRGBColorSpace, UnsignedByteType, type ColorSpace, type Material, type Texture,
 } from 'three';
 import { ralHex, WALL_PAINT_METALNESS, WALL_PAINT_ROUGHNESS } from '../../shared/ral.js';
 import type { SurfaceFinish } from '../../shared/surfaces.js';
@@ -146,6 +146,66 @@ type TextureRequest = { url: string; slots: MapSlot[] };
 type LitMaterial = MeshStandardMaterial | MeshLambertMaterial;
 
 const TEXTURE_ANISOTROPY = 4;
+const PAINT_GRAIN_TILE_MM = 260;
+
+let cachedPaintNormal: DataTexture | undefined;
+
+/**
+ * Deterministic, seamlessly tileable subtle micro-grain normal map for matte scenic paint and
+ * untextured architectural floors. Needs no network request and works offline / under strict CSP.
+ */
+export function proceduralPaintNormalMap(): DataTexture {
+  if (cachedPaintNormal) return cachedPaintNormal;
+  const size = 128;
+  const heights = new Float32Array(size * size);
+  // Tileable value noise from integer hash at two spatial frequencies (fine roller + broad plaster).
+  const hash = (x: number, y: number, period: number) => {
+    const xi = ((x % period) + period) % period;
+    const yi = ((y % period) + period) % period;
+    const n = Math.sin(xi * 127.1 + yi * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  };
+  const smoothNoise = (u: number, v: number, period: number) => {
+    const x = u * period, y = v * period;
+    const x0 = Math.floor(x), y0 = Math.floor(y);
+    const fx = x - x0, fy = y - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = hash(x0, y0, period), b = hash(x0 + 1, y0, period);
+    const c = hash(x0, y0 + 1, period), d = hash(x0 + 1, y0 + 1, period);
+    return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size, v = y / size;
+      heights[y * size + x] =
+        smoothNoise(u, v, 8) * 0.45 +
+        smoothNoise(u, v, 24) * 0.35 +
+        smoothNoise(u, v, 64) * 0.2;
+    }
+  }
+  const data = new Uint8Array(size * size * 4);
+  const strength = 1.6;
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) % size, yp = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size, xp = (x + 1) % size;
+      const dx = (heights[y * size + xp]! - heights[y * size + xm]!) * strength;
+      const dy = (heights[yp * size + x]! - heights[ym * size + x]!) * strength;
+      const inv = 1 / Math.hypot(dx, dy, 1);
+      const offset = (y * size + x) * 4;
+      data[offset] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+      data[offset + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
+      data[offset + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      data[offset + 3] = 255;
+    }
+  }
+  const texture = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.colorSpace = NoColorSpace;
+  texture.needsUpdate = true;
+  cachedPaintNormal = texture;
+  return texture;
+}
 
 function colorSpaceFor(slots: readonly MapSlot[]): ColorSpace {
   return slots.includes('map') || slots.includes('emissiveMap') ? SRGBColorSpace : NoColorSpace;
@@ -256,7 +316,21 @@ export function createSurfaceMaterialFactory(textures: TextureCache): SurfaceMat
       const display = { shading: options.shading ?? DEFAULT_SURFACE_DISPLAY.shading, textures: options.textures ?? DEFAULT_SURFACE_DISPLAY.textures };
       if (finish.kind === 'paint') {
         const hex = ralHex(finish.ral);
-        return hex ? litMaterial(display, { color: hex, roughness: WALL_PAINT_ROUGHNESS, metalness: WALL_PAINT_METALNESS }) : null;
+        if (!hex) return null;
+        const material = litMaterial(display, { color: hex, roughness: WALL_PAINT_ROUGHNESS, metalness: WALL_PAINT_METALNESS });
+        if (display.shading === 'rendered' && display.textures && material instanceof MeshStandardMaterial) {
+          const normal = proceduralPaintNormalMap().clone();
+          normal.wrapS = normal.wrapT = RepeatWrapping;
+          normal.repeat.set(
+            Math.max(MIN_REPEAT, options.faceWidthMm / PAINT_GRAIN_TILE_MM),
+            Math.max(MIN_REPEAT, options.faceHeightMm / PAINT_GRAIN_TILE_MM),
+          );
+          normal.needsUpdate = true;
+          material.normalMap = normal;
+          material.normalScale.set(0.16, 0.16);
+          cleanups.set(material, () => { normal.dispose(); });
+        }
+        return material;
       }
       if (finish.kind === 'registry') return createRegistryMaterial(finish, options, display);
       const source = libraryMaterial(finish.ref);

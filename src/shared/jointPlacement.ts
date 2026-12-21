@@ -82,6 +82,17 @@ function norm2(x: number, y: number, fallback: Vec2): Vec2 {
   return len > 1e-6 ? { x: x / len, y: y / len } : fallback;
 }
 
+function backFaceLeafDir(item: ResolvedLayoutObject, knuckle: Vec2, back: Vec2, fallback: Vec2): Vec2 {
+  const tangent: Vec2 = { x: back.y, y: -back.x };
+  const toCenterX = item.object.x - knuckle.x;
+  const toCenterZ = item.object.y - knuckle.y;
+  const proj = toCenterX * tangent.x + toCenterZ * tangent.y;
+  if (Math.abs(proj) > 1e-4) {
+    return proj >= 0 ? tangent : { x: -tangent.x, y: -tangent.y };
+  }
+  return norm2(toCenterX, toCenterZ, fallback);
+}
+
 function depthOf(item: ResolvedLayoutObject) {
   return halfDepthOf(item.resolved);
 }
@@ -154,10 +165,10 @@ export function resolveJointPlacements(
       const wallTangent: Vec2 = { x: braceDir.y, y: -braceDir.x };
       const braceHalfW = braceHalfWidthOf(brace);
 
-      // Knuckle sits right in the 90° corner between the wall's back face and the Wandstiel's side.
+      // Knuckle sits tangent to the 90° corner between the wall's back face and the Wandstiel's side.
       const knuckleXZ: Vec2 = {
-        x: contact.x + wallTangent.x * (braceHalfW + knuckleR * 0.5) + braceDir.x * (knuckleR * 0.5),
-        y: contact.y + wallTangent.y * (braceHalfW + knuckleR * 0.5) + braceDir.y * (knuckleR * 0.5),
+        x: contact.x + wallTangent.x * (braceHalfW + knuckleR) + braceDir.x * knuckleR,
+        y: contact.y + wallTangent.y * (braceHalfW + knuckleR) + braceDir.y * knuckleR,
       };
 
       const baseY = Math.max(brace.bounds.min.y, wall.bounds.min.y);
@@ -199,8 +210,8 @@ export function resolveJointPlacements(
       const midCenterZ = (itemA.object.y + itemB.object.y) / 2;
       const outward = norm2(seamXZ.x - midCenterX, seamXZ.y - midCenterZ, { x: 1, y: 0 });
       knuckleXZ = {
-        x: seamXZ.x + outward.x * (knuckleR * 0.65),
-        y: seamXZ.y + outward.y * (knuckleR * 0.65),
+        x: seamXZ.x + outward.x * knuckleR,
+        y: seamXZ.y + outward.y * knuckleR,
       };
       // Leaves span across the side stiles of wall A and wall B (opposite each wall's back normal).
       leafADir = norm2(-backA.x, -backA.y, { x: 0, y: -1 });
@@ -219,10 +230,10 @@ export function resolveJointPlacements(
         backB,
         depthOf(itemA),
         depthOf(itemB),
-        knuckleR * 0.65,
+        knuckleR,
       );
-      leafADir = norm2(itemA.object.x - seamXZ.x, itemA.object.y - seamXZ.y, { x: -1, y: 0 });
-      leafBDir = norm2(itemB.object.x - seamXZ.x, itemB.object.y - seamXZ.y, { x: 1, y: 0 });
+      leafADir = backFaceLeafDir(itemA, knuckleXZ, backA, { x: -1, y: 0 });
+      leafBDir = backFaceLeafDir(itemB, knuckleXZ, backB, { x: 1, y: 0 });
     }
 
     const baseY = Math.max(connA?.position.y ?? itemA.bounds.min.y, connB?.position.y ?? itemB.bounds.min.y);
