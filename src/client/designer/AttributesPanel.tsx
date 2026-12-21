@@ -1,16 +1,19 @@
 import { useState, type ReactNode } from 'react';
-import { BODY_MATERIAL_KINDS, type PartBody, type PartChild, type PartDefinition, type PartMaterial } from '../../shared/parts/definition.js';
+import { BODY_MATERIAL_KINDS, faceSidesOf, type PartBody, type PartChild, type PartDefinition, type PartFaceSide, type PartMaterial } from '../../shared/parts/definition.js';
+import type { SurfaceFinish } from '../../shared/surfaces.js';
 import { applyDynamicMotion, type MotionAxis, type PivotPreset } from '../../shared/parts/dynamicMotion.js';
 import { calculateFormula, type Formula } from '../../shared/parts/formula.js';
 import type { Handle } from '../../shared/parts/handles.js';
 import { formatNumber, type PartIssue } from '../../shared/parts/issues.js';
 import type { PartSummary } from '../../shared/parts/catalog.js';
 import {
-  GEOMETRY_MATERIAL_KINDS, setGeometryBodyMaterial, usesEditableGeometry,
+  GEOMETRY_MATERIAL_KINDS, setGeometryBodyFinish, setGeometryBodyMaterial, setGeometryFaceFinish, usesEditableGeometry,
 } from '../../shared/parts/modelGeometry/designerBridge.js';
+import { bodyFaces, type GeometryFace } from '../../shared/parts/modelGeometry/document.js';
 import type { ResolvedPart } from '../../shared/parts/resolve.js';
 import { definitionFormulaSites, type FormulaSite } from '../../shared/parts/sites.js';
 import { ElementEditor, MaterialSelect, TraitsEditor, type EditorIssue } from './ElementEditor.js';
+import { FinishPicker } from './FinishPicker.js';
 import { FormulaField } from './FormulaField.js';
 import { ParameterTable } from './ParameterTable.js';
 import { firstMaterialKey, moveItem, newDerived, removeAt, replaceAt, type DesignerSelection } from './draft.js';
@@ -20,6 +23,18 @@ import { PLAN_SYMBOLS, STOCK_MODES } from '../../shared/parts/definition.js';
 const STOCK_LABELS: Record<(typeof STOCK_MODES)[number], string> = {
   item: 'Einzelstücke mit Kennzeichnung', count: 'Gezählter Bestand', none: 'Nicht im Bestand',
 };
+const SIDE_LABELS: Record<PartFaceSide, string> = {
+  front: 'Vorderseite', back: 'Rückseite', edge: 'Kanten', left: 'Links', right: 'Rechts', top: 'Oberseite', bottom: 'Unterseite', all: 'Alle Seiten',
+};
+function geometryFaceLabel(face: GeometryFace, index: number): string {
+  const { x, y, z } = face.normal;
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+  let dir = `Fläche ${index + 1}`;
+  if (ay >= ax && ay >= az && ay > 0.7) dir = y > 0 ? 'Oberseite (+Y)' : 'Unterseite (-Y)';
+  else if (az >= ax && az >= ay && az > 0.7) dir = z > 0 ? 'Vorderseite (+Z)' : 'Rückseite (-Z)';
+  else if (ax >= ay && ax >= az && ax > 0.7) dir = x > 0 ? 'Rechts (+X)' : 'Links (-X)';
+  return `${dir} · ${face.id}`;
+}
 const PLAN_SYMBOL_LABELS: Record<(typeof PLAN_SYMBOLS)[number], string> = {
   footprint: 'Grundfläche', solids: 'Körper von oben', stair: 'Treppe',
 };
@@ -230,22 +245,113 @@ export function AttributesPanel(props: AttributesPanelProps) {
       ? 'Alle Felder sind feste Zahlen – ziehe im 3D-Fenster oder füge ein Attribut hinzu.'
       : 'Wähle einen Körper im 3D-Fenster, um seine Formeln zu sehen.'}</p>}
     <ul className="attribute-list">
-      {geometryBody && selection?.kind === 'body' && <li className="attribute-row" data-testid="geometry-body-material">
-        <MaterialSelect
-          kind={[...GEOMETRY_MATERIAL_KINDS]}
-          value={geometryBody.material ?? firstMaterialKey(
-            props.materials.filter(item => (GEOMETRY_MATERIAL_KINDS as readonly string[]).includes(item.kind)),
-            'sheet',
-            'birch-12',
-          )}
-          materials={props.materials}
-          disabled={disabled}
-          onChange={key => {
-            const next = setGeometryBodyMaterial(definition, selection.key, key);
-            if (next.ok) onChange(next.definition);
-          }}
-        />
-      </li>}
+      {geometryBody && selection?.kind === 'body' && <>
+        <li className="attribute-row" data-testid="geometry-body-finish">
+          <FinishPicker
+            label="Oberfläche · Körper"
+            value={geometryBody.finish}
+            disabled={disabled}
+            testId="geometry-body-finish-picker"
+            onChange={finish => {
+              const next = setGeometryBodyFinish(definition, selection.key, finish);
+              if (next.ok) onChange(next.definition);
+            }}
+          />
+        </li>
+        {definition.geometry && (() => {
+          const faces = bodyFaces(definition.geometry, geometryBody);
+          const customCount = faces.filter(face => !!face.finish).length;
+          return faces.length > 0 ? (
+            <li className="attribute-row" data-testid="geometry-face-finishes">
+              <details className="face-finishes-details" open={customCount > 0}>
+                <summary>
+                  Einzelne Flächen ({faces.length}){customCount > 0 ? ` · ${customCount} angepasst` : ''}
+                </summary>
+                <div className="face-finishes-list">
+                  {faces.map((face, idx) => (
+                    <FinishPicker
+                      key={face.id}
+                      label={geometryFaceLabel(face, idx)}
+                      value={face.finish}
+                      emptyLabel="Wie Körper"
+                      disabled={disabled}
+                      testId={`geometry-face-finish-${face.id}`}
+                      onChange={finish => {
+                        const next = setGeometryFaceFinish(definition, face.id, finish);
+                        if (next.ok) onChange(next.definition);
+                      }}
+                    />
+                  ))}
+                </div>
+              </details>
+            </li>
+          ) : null;
+        })()}
+        <li className="attribute-row" data-testid="geometry-body-material">
+          <MaterialSelect
+            kind={[...GEOMETRY_MATERIAL_KINDS]}
+            value={geometryBody.material ?? firstMaterialKey(
+              props.materials.filter(item => (GEOMETRY_MATERIAL_KINDS as readonly string[]).includes(item.kind)),
+              'sheet',
+              'birch-12',
+            )}
+            materials={props.materials}
+            disabled={disabled}
+            onChange={key => {
+              const next = setGeometryBodyMaterial(definition, selection.key, key);
+              if (next.ok) onChange(next.definition);
+            }}
+          />
+        </li>
+      </>}
+      {found?.isBody && (found.element as PartBody).kind !== 'mesh' && (() => {
+        const body = found.element as Exclude<PartBody, { kind: 'mesh' }>;
+        const sides = faceSidesOf(body.kind).filter(side => side !== 'all');
+        const customCount = sides.filter(side => !!body.faceFinishes?.[side]).length;
+        const patchBody = (nextBody: Exclude<PartBody, { kind: 'mesh' }>) =>
+          onChange(setAt(definition, found.base, nextBody));
+        const setSideFinish = (side: PartFaceSide, finish: SurfaceFinish | undefined) => {
+          const nextMap: Partial<Record<PartFaceSide, SurfaceFinish>> = { ...(body.faceFinishes ?? {}) };
+          if (finish === undefined) delete nextMap[side];
+          else nextMap[side] = finish;
+          const { faceFinishes: _old, ...rest } = body;
+          patchBody(Object.keys(nextMap).length ? { ...rest, faceFinishes: nextMap } : rest);
+        };
+        return <>
+          <li className="attribute-row" data-testid="body-finish">
+            <FinishPicker
+              label="Oberfläche · Körper"
+              value={body.finish}
+              disabled={disabled}
+              testId="body-finish-picker"
+              onChange={finish => {
+                const { finish: _old, ...rest } = body;
+                patchBody(finish ? { ...rest, finish } : rest);
+              }}
+            />
+          </li>
+          <li className="attribute-row" data-testid="body-face-finishes">
+            <details className="face-finishes-details" open={customCount > 0}>
+              <summary>
+                Einzelne Seiten ({sides.length}){customCount > 0 ? ` · ${customCount} angepasst` : ''}
+              </summary>
+              <div className="face-finishes-list">
+                {sides.map(side => (
+                  <FinishPicker
+                    key={side}
+                    label={SIDE_LABELS[side]}
+                    value={body.faceFinishes?.[side]}
+                    emptyLabel="Wie Körper"
+                    disabled={disabled}
+                    testId={`body-face-finish-${side}`}
+                    onChange={finish => setSideFinish(side, finish)}
+                  />
+                ))}
+              </div>
+            </details>
+          </li>
+        </>;
+      })()}
       {rows.map(site => {
         const value = evaluateSite(site, scope);
         const own = issues.filter(item => item.field === site.field && (found ? (found.isBody ? item.body : item.child) === found.element.key : item.derived === site.owner.key));

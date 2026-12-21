@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newPartDefinition } from '../src/client/designer/draft.js';
-import { createPartContext } from '../src/shared/parts/definition.js';
+import { createPartContext, partDefinitionSchema } from '../src/shared/parts/definition.js';
+import { buildAuthoredGeometry } from '../src/shared/parts/geometry.js';
 import { handleForGeometryFace, handleForPick } from '../src/shared/parts/handles.js';
 import {
   addGeometryOutline, addGeometryRect, geometryDrawableCount, geometryExtrudePreview, geometryFaceBoundaryCandidates,
   geometryFaceLoop, geometryHandles, geometryInferenceCandidates, geometryPickSolids, imprintGeometryOutline,
-  moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection, setGeometryBodyMaterial,
-  splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
+  moveGeometrySelection, pushPullGeometryFace, rotateGeometrySelection, setGeometryBodyFinish,
+  setGeometryBodyMaterial, setGeometryFaceFinish, splitGeometryBodyAt, splitGeometryFaceByPolyline, usesEditableGeometry,
 } from '../src/shared/parts/modelGeometry/designerBridge.js';
 import { resolvePart } from '../src/shared/parts/resolve.js';
 import { fixtureId } from './helpers/partsFixtures.js';
@@ -401,4 +402,46 @@ test('a circular region can be raised, recessed, or cut through according to sig
   const cut = pushPullGeometryFace(circle.definition, region, -18);
   assert.ok(cut.ok, cut.ok ? '' : cut.message);
   assert.equal(underside(cut.definition)?.holes.length, 1);
+});
+
+test('geometry bodies and individual faces support full PBR/RAL finishes and round-trip through schema', () => {
+  const part = newPartDefinition(fixtureId(1461), []);
+  const rect = addGeometryRect(part, {
+    corner: { x: 0, y: 0, z: 0 }, opposite: { x: 800, y: 0, z: 400 },
+    u: { x: 1, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 },
+  });
+  assert.ok(rect.ok);
+  const pulled = pushPullGeometryFace(rect.definition, geometryHandles(rect.definition)[0]!, 300);
+  assert.ok(pulled.ok);
+  const body = pulled.definition.geometry!.bodies[0]!;
+  const topFace = pulled.definition.geometry!.faces.find(f => f.normal.y > 0.99)!;
+
+  const bodyFinish = { kind: 'library' as const, ref: 'library:wood-oak-natural', scaleMm: 1000, rotationDeg: 90 as const };
+  const topFinish = { kind: 'paint' as const, ral: '3000' };
+
+  const withBodyFinish = setGeometryBodyFinish(pulled.definition, body.id, bodyFinish);
+  assert.ok(withBodyFinish.ok);
+  const withFaceFinish = setGeometryFaceFinish(withBodyFinish.definition, topFace.id, topFinish);
+  assert.ok(withFaceFinish.ok);
+
+  const parsed = partDefinitionSchema.parse(withFaceFinish.definition);
+  assert.deepEqual(parsed.geometry!.bodies[0]!.finish, bodyFinish);
+  assert.deepEqual(parsed.geometry!.faces.find(f => f.id === topFace.id)?.finish, topFinish);
+
+  const resolved = resolvePart(parsed, {}, createPartContext({ materials: [] }));
+  assert.ok(resolved.placementMesh);
+  const built = buildAuthoredGeometry(resolved.placementMesh);
+  assert.ok(built);
+  assert.equal(built.slots.length, 6, 'all 6 faces of the prism have material slots');
+  assert.equal(built.slots.filter(s => s.finish?.kind === 'library' && s.finish.ref === 'library:wood-oak-natural').length, 5);
+  assert.equal(built.slots.filter(s => s.finish?.kind === 'paint' && s.finish.ral === '3000').length, 1);
+
+  const cleared = setGeometryFaceFinish(parsed, topFace.id, undefined);
+  assert.ok(cleared.ok);
+  const resolvedCleared = resolvePart(cleared.definition, {}, createPartContext({ materials: [] }));
+  assert.ok(resolvedCleared.placementMesh);
+  const builtCleared = buildAuthoredGeometry(resolvedCleared.placementMesh);
+  assert.ok(builtCleared);
+  assert.equal(builtCleared.slots.length, 6);
+  assert.equal(builtCleared.slots.filter(s => s.finish?.kind === 'library' && s.finish.ref === 'library:wood-oak-natural').length, 6);
 });

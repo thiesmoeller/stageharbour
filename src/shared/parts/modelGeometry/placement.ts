@@ -1,4 +1,5 @@
 import { ShapeUtils, Vector2 } from 'three';
+import type { SurfaceFinish } from '../../surfaces.js';
 import { cross, dot, length, sub, type Bounds3, type Vec2, type Vec3 } from '../math.js';
 import { bodyFaces, type GeometryDocument, type GeometryFace } from './document.js';
 import { loopPositions, triangleArea } from './validate.js';
@@ -17,6 +18,8 @@ export type PlacementMeshGroup = {
   /** Planar face width and height in millimetres (for real-world texture tiling). */
   faceWidthMm?: number;
   faceHeightMm?: number;
+  /** Resolved surface finish for this face (face override ?? body finish). */
+  finish?: SurfaceFinish;
 };
 
 export type PlacementMesh = {
@@ -265,7 +268,7 @@ export function placementOf(doc: GeometryDocument): GeometryPlacement {
   const groups: PlacementMeshGroup[] = [];
   const allPoints: Vec3[] = [];
 
-  const appendFace = (f: GeometryFace, material: string) => {
+  const appendFace = (f: GeometryFace, material: string, bodyFinish?: SurfaceFinish) => {
     const tri = triangulateGeometryFace(doc, f);
     if (tri.indices.length === 0) return;
     const base = positions.length / 3;
@@ -277,6 +280,7 @@ export function placementOf(doc: GeometryDocument): GeometryPlacement {
     }
     for (const value of planar.uvs) uvs.push(value);
     for (const i of tri.indices) indices.push(base + i);
+    const finish = f.finish ?? bodyFinish;
     groups.push({
       start,
       count: tri.indices.length,
@@ -285,12 +289,13 @@ export function placementOf(doc: GeometryDocument): GeometryPlacement {
       normal: normalize3(f.normal),
       faceWidthMm: planar.widthMm,
       faceHeightMm: planar.heightMm,
+      ...(finish ? { finish } : {}),
     });
   };
 
   for (const body of doc.bodies) {
     const material = body.material ?? 'geometry';
-    for (const f of bodyFaces(doc, body)) appendFace(f, material);
+    for (const f of bodyFaces(doc, body)) appendFace(f, material, body.finish);
   }
 
   // Include loose faces (authoring surfaces) for bounds when no body yet.

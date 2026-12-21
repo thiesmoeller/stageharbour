@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { surfaceFinishSchema, type SurfaceFinish } from '../../surfaces.js';
 import type { Vec3 } from '../math.js';
 
 export type { Vec3 };
@@ -43,6 +44,8 @@ export type GeometryFace = {
   role: 'face' | 'region';
   /** Owning face when `role` is `region`. */
   parentFaceId?: GeometryId;
+  /** Optional per-face surface finish override (PBR library, RAL paint, or custom workspace surface). */
+  finish?: SurfaceFinish;
 };
 
 export type GeometryBody = {
@@ -53,6 +56,8 @@ export type GeometryBody = {
   solid: boolean;
   /** Stock material key from the library; unset until the author assigns one. */
   material?: string;
+  /** Optional body-level surface finish (overrides stock material finish unless a face overrides it). */
+  finish?: SurfaceFinish;
 };
 
 export type OpenContour = {
@@ -109,6 +114,7 @@ export const geometryDocumentSchema = z.strictObject({
     origin: vec3Schema,
     role: z.enum(['face', 'region']),
     parentFaceId: idSchema.optional(),
+    finish: surfaceFinishSchema.optional(),
   })).max(10_000),
   bodies: z.array(z.strictObject({
     id: idSchema,
@@ -117,6 +123,7 @@ export const geometryDocumentSchema = z.strictObject({
     vertexIds: z.array(idSchema).max(20_000),
     solid: z.boolean(),
     material: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$/).optional(),
+    finish: surfaceFinishSchema.optional(),
   })).max(500),
   groups: z.array(z.strictObject({
     id: idSchema,

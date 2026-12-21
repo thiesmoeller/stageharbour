@@ -137,6 +137,7 @@ function PartInstance({ item }: { item: ResolvedLayoutObject }) {
     const ownedStock: Material[] = [];
     const next: Material[] = partGeometry.slots.map((slot, index) => {
       const finish = resolveSlotFinish(item.object.finishes, slot.face, slot.band)
+        ?? slot.finish
         ?? catalog.get(slot.material)?.finish;
       if (finish) {
         const size = partGeometry.slotSizes[index] ?? { widthMm: 1000, heightMm: 1000 };

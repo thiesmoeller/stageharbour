@@ -551,6 +551,33 @@ test('faceSplits splits finishable faces into lower and upper band slots with re
   assert.deepEqual(split.slotSizes[upperIndex], { widthMm: 1200, heightMm: 2400 });
 });
 
+test('parametric bodies emit distinct PartGeometrySlot finishes for body finish and per-side faceFinishes', () => {
+  const oak = { kind: 'library' as const, ref: 'library:wood-oak-natural' };
+  const velvet = { kind: 'library' as const, ref: 'library:fabric-velvet-red' };
+  const resolved = resolvePart(panel({
+    parameters: [],
+    bodies: [{
+      kind: 'box',
+      key: 'podest',
+      material: 'kiste',
+      finish: oak,
+      faceFinishes: { top: velvet },
+      size: [600, 200, 400],
+      at: [0, 100, 0],
+    }],
+  }), {}, FIXTURE_CONTEXT);
+  const built = buildPartGeometry(resolved);
+  assertFinite(built.geometry);
+  assertGroupsCover(built.geometry);
+  assert.equal(built.slots.length, 2, 'top face finish splits out from body finish');
+  assert.ok(built.slots.some(s => s.finish?.kind === 'library' && s.finish.ref === 'library:wood-oak-natural'));
+  assert.ok(built.slots.some(s => s.finish?.kind === 'library' && s.finish.ref === 'library:fabric-velvet-red'));
+  const topSlot = built.slots.find(s => s.finish?.kind === 'library' && s.finish.ref === 'library:fabric-velvet-red')!;
+  const bodySlot = built.slots.find(s => s.finish?.kind === 'library' && s.finish.ref === 'library:wood-oak-natural')!;
+  assert.equal(built.geometry.groups[topSlot.index]!.count, 6);
+  assert.equal(built.geometry.groups[bodySlot.index]!.count, 30);
+});
+
 test('geometry builds without a DOM', () => {
   assert.equal(typeof (globalThis as { document?: unknown }).document, 'undefined');
   assert.equal(typeof (globalThis as { window?: unknown }).window, 'undefined');

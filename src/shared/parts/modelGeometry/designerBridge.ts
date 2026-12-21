@@ -419,6 +419,34 @@ export function setGeometryBodyMaterial(
   return { ok: true, definition: withGeometry(definition, doc), parameters: [] };
 }
 
+/** Assign or clear a surface finish (PBR library, RAL paint, or workspace surface) on a geometry body. */
+export function setGeometryBodyFinish(
+  definition: PartDefinition,
+  bodyId: string,
+  finish: import('../../surfaces.js').SurfaceFinish | undefined,
+): GeometryPushPullResult {
+  const doc = structuredClone(geometryOf(definition));
+  const body = doc.bodies.find(item => item.id === bodyId);
+  if (!body) return { ok: false, reason: 'missing', message: 'Körper nicht gefunden.' };
+  if (finish === undefined) delete body.finish;
+  else body.finish = finish;
+  return { ok: true, definition: withGeometry(definition, doc), parameters: [] };
+}
+
+/** Assign or clear a surface finish override on a single geometry face. */
+export function setGeometryFaceFinish(
+  definition: PartDefinition,
+  faceId: string,
+  finish: import('../../surfaces.js').SurfaceFinish | undefined,
+): GeometryPushPullResult {
+  const doc = structuredClone(geometryOf(definition));
+  const face = doc.faces.find(item => item.id === faceId);
+  if (!face) return { ok: false, reason: 'missing', message: 'Fläche nicht gefunden.' };
+  if (finish === undefined) delete face.finish;
+  else face.finish = finish;
+  return { ok: true, definition: withGeometry(definition, doc), parameters: [] };
+}
+
 /** Face meshes for ray picking: one triangle fan per face, `userData.solidId` = face or body id. */
 export function geometryPickSolids(definition: PartDefinition): {
   id: string;

@@ -2611,8 +2611,9 @@ function GeometryMeshes({ definition, resolved, materials, colors, hoveredBody, 
     return authored.slots.map((slot, index) => {
       const stock = materials.find(item => item.key === slot.material);
       const size = authored.slotSizes[index];
-      const finished = stock?.finish
-        ? stageMaterials.createSurfaceMaterial(stock.finish, {
+      const finish = slot.finish ?? stock?.finish;
+      const finished = finish
+        ? stageMaterials.createSurfaceMaterial(finish, {
           faceWidthMm: size?.widthMm ?? 1000,
           faceHeightMm: size?.heightMm ?? 1000,
         })
@@ -2703,7 +2704,7 @@ function GeometryFaceMesh({ pick, fill, color, highlighted, emphasized, register
 
 const geometryCache = new Map<string, { geometry: BufferGeometry; edges: EdgesGeometry; users: number }>();
 function acquireGeometry(solid: ResolvedSolid) {
-  const { id: _id, path: _path, label: _label, ...shape } = solid;
+  const { id: _id, path: _path, label: _label, finish: _finish, faceFinishes: _faceFinishes, ...shape } = solid;
   const key = JSON.stringify(shape);
   let entry = geometryCache.get(key);
   if (!entry) {
@@ -2740,7 +2741,7 @@ function SolidMesh({ workspaceId, assets, solid, materials, color, selected, hov
 }) {
   const [shared, setShared] = useState<{ key: string; geometry: BufferGeometry; edges: EdgesGeometry }>();
   const shapeKey = useMemo(() => {
-    const { id: _id, path: _path, label: _label, ...shape } = solid;
+    const { id: _id, path: _path, label: _label, finish: _finish, faceFinishes: _faceFinishes, ...shape } = solid;
     return JSON.stringify(shape);
   }, [solid]);
   useEffect(() => {
@@ -2750,39 +2751,55 @@ function SolidMesh({ workspaceId, assets, solid, materials, color, selected, hov
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shapeKey]);
   const stock = materials.find(item => item.key === solid.material);
-  const finishKey = JSON.stringify(stock?.finish ?? null);
+  const bodyFinish = solid.finish ?? stock?.finish;
+  const faceFinishes = solid.faceFinishes;
+  const hasFaceOverrides = Boolean(faceFinishes && Object.keys(faceFinishes).length > 0);
+  const finishKey = JSON.stringify({ bodyFinish: bodyFinish ?? null, faceFinishes: faceFinishes ?? null });
   const surface = useMemo(() => {
     const size = solidFinishSizeMm(solid);
-    const finished = stock?.finish
-      ? stageMaterials.createSurfaceMaterial(stock.finish, {
-        faceWidthMm: size.faceWidthMm,
-        faceHeightMm: size.faceHeightMm,
-      })
-      : null;
-    const material: Material = finished ?? new MeshStandardMaterial({
-      color, roughness: 0.8, metalness: 0,
-    });
-    if (dimmed || solid.displayOnly) {
-      material.transparent = true;
-      material.opacity = dimmed ? 0.18 : 0.7;
+    const makeMat = (finish: typeof bodyFinish) => {
+      const finished = finish
+        ? stageMaterials.createSurfaceMaterial(finish, {
+          faceWidthMm: size.faceWidthMm,
+          faceHeightMm: size.faceHeightMm,
+        })
+        : null;
+      const material: Material = finished ?? new MeshStandardMaterial({
+        color, roughness: 0.8, metalness: 0,
+      });
+      if (dimmed || solid.displayOnly) {
+        material.transparent = true;
+        material.opacity = dimmed ? 0.18 : 0.7;
+      }
+      material.depthWrite = !dimmed;
+      material.polygonOffset = true;
+      material.polygonOffsetFactor = 1;
+      material.polygonOffsetUnits = 1;
+      if ('emissive' in material) {
+        const lit = material as MeshStandardMaterial;
+        lit.emissive.set(selected ? HIGHLIGHT : hovered ? '#6f8f8a' : '#000000');
+        lit.emissiveIntensity = selected ? 0.38 : hovered ? 0.18 : 0;
+      }
+      material.needsUpdate = true;
+      return { material, fromFinish: finished !== null };
+    };
+    if (!hasFaceOverrides) {
+      const single = makeMat(bodyFinish);
+      return { material: single.material as Material | Material[], entries: [single] };
     }
-    material.depthWrite = !dimmed;
-    material.polygonOffset = true;
-    material.polygonOffsetFactor = 1;
-    material.polygonOffsetUnits = 1;
-    if ('emissive' in material) {
-      const lit = material as MeshStandardMaterial;
-      lit.emissive.set(selected ? HIGHLIGHT : hovered ? '#6f8f8a' : '#000000');
-      lit.emissiveIntensity = selected ? 0.38 : hovered ? 0.18 : 0;
-    }
-    material.needsUpdate = true;
-    return { material, fromFinish: finished !== null };
-    // finishKey stands in for stock.finish; size comes from the solid shape.
+    const sideOrder = (solid.kind === 'sheet'
+      ? ['edge', 'front', 'back']
+      : ['right', 'left', 'top', 'bottom', 'back', 'front']) as readonly PartFaceSide[];
+    const entries = sideOrder.map(side => makeMat(faceFinishes?.[side] ?? faceFinishes?.all ?? bodyFinish));
+    return { material: entries.map(e => e.material) as Material | Material[], entries };
+    // finishKey stands in for stock.finish and per-side faceFinishes; size comes from the solid shape.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [color, dimmed, selected, hovered, solid.displayOnly, solid.kind, solid.material, finishKey, materials, shapeKey]);
+  }, [color, dimmed, selected, hovered, solid.displayOnly, solid.kind, solid.material, finishKey, hasFaceOverrides, materials, shapeKey]);
   useEffect(() => () => {
-    if (surface.fromFinish) stageMaterials.disposeSurfaceMaterial(surface.material);
-    else surface.material.dispose();
+    for (const entry of surface.entries) {
+      if (entry.fromFinish) stageMaterials.disposeSurfaceMaterial(entry.material);
+      else entry.material.dispose();
+    }
   }, [surface]);
   if (!shared) return null;
   return <group ref={register} userData={{ solidId: solid.id }}>

@@ -115,6 +115,8 @@ export {
   pushPullGeometryFace,
   rotateGeometrySelection,
   setGeometryBodyMaterial,
+  setGeometryBodyFinish,
+  setGeometryFaceFinish,
   splitGeometryBodyAt,
   splitGeometryFaceByPolyline,
   usesEditableGeometry,

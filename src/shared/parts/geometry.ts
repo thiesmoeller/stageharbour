@@ -278,6 +278,8 @@ export type PartGeometrySlot = {
   face?: string;
   /** Present only when a finishable face is split horizontally into lower/upper bands. */
   band?: 'lower' | 'upper';
+  /** Part-authored surface finish for this body or face (overridden by scene-level finishes). */
+  finish?: import('../surfaces.js').SurfaceFinish;
 };
 
 export type PartGeometrySlotSize = { widthMm: number; heightMm: number };
@@ -435,19 +437,21 @@ function appendAuthoredMesh(
       const end = Math.min(mesh.indices.length, meshGroup.start + meshGroup.count);
       for (let i = meshGroup.start; i < end; i++) slice.push(base + mesh.indices[i]!);
       const splitMm = resolvedFace !== undefined ? faceSplits?.[resolvedFace] : undefined;
+      const finish = meshGroup.finish;
+      const finishKey = finish ? `|fin:${JSON.stringify(finish)}` : '';
       if (resolvedFace !== undefined && splitMm !== undefined && splitMm > 0 && splitMm < size.heightMm) {
         const { lower, upper } = clipTrianglesByV(positions, normals, uvs, slice, splitMm / size.heightMm);
         if (lower.length) {
-          const g = ensureSlot(`face|${resolvedFace}|lower|${mat}`, { material: mat, face: resolvedFace, band: 'lower' }, size);
+          const g = ensureSlot(`face|${resolvedFace}|lower|${mat}${finishKey}`, { material: mat, face: resolvedFace, band: 'lower', ...(finish ? { finish } : {}) }, size);
           for (const idx of lower) g.indices.push(idx);
         }
         if (upper.length) {
-          const g = ensureSlot(`face|${resolvedFace}|upper|${mat}`, { material: mat, face: resolvedFace, band: 'upper' }, size);
+          const g = ensureSlot(`face|${resolvedFace}|upper|${mat}${finishKey}`, { material: mat, face: resolvedFace, band: 'upper', ...(finish ? { finish } : {}) }, size);
           for (const idx of upper) g.indices.push(idx);
         }
       } else {
-        const key = resolvedFace !== undefined ? `face|${resolvedFace}|${mat}` : `material|${mat}`;
-        const g = ensureSlot(key, { material: mat, ...(resolvedFace !== undefined ? { face: resolvedFace } : {}) }, size);
+        const key = resolvedFace !== undefined ? `face|${resolvedFace}|${mat}${finishKey}` : `material|${mat}${finishKey}`;
+        const g = ensureSlot(key, { material: mat, ...(resolvedFace !== undefined ? { face: resolvedFace } : {}), ...(finish ? { finish } : {}) }, size);
         for (const idx of slice) g.indices.push(idx);
       }
     }
@@ -539,19 +543,21 @@ export function buildPartGeometry(
       const size = solidSideSizeMm(solid, side.side);
       const shifted = side.indices.map(index => base + index);
       const splitMm = face !== undefined && options.uv !== 'mm' ? options.faceSplits?.[face] : undefined;
+      const solidFinish = solid.faceFinishes?.[side.side] ?? solid.faceFinishes?.all ?? solid.finish;
+      const finishKey = solidFinish ? `|fin:${JSON.stringify(solidFinish)}` : '';
       if (face !== undefined && splitMm !== undefined && splitMm > 0 && splitMm < size.heightMm) {
         const { lower, upper } = clipTrianglesByV(positions, normals, uvs, shifted, splitMm / size.heightMm);
         if (lower.length) {
-          const g = ensureSolidSlot(`face|${face}|lower|${solid.material}`, { material: solid.material, face, band: 'lower' }, size);
+          const g = ensureSolidSlot(`face|${face}|lower|${solid.material}${finishKey}`, { material: solid.material, face, band: 'lower', ...(solidFinish ? { finish: solidFinish } : {}) }, size);
           for (const idx of lower) g.indices.push(idx);
         }
         if (upper.length) {
-          const g = ensureSolidSlot(`face|${face}|upper|${solid.material}`, { material: solid.material, face, band: 'upper' }, size);
+          const g = ensureSolidSlot(`face|${face}|upper|${solid.material}${finishKey}`, { material: solid.material, face, band: 'upper', ...(solidFinish ? { finish: solidFinish } : {}) }, size);
           for (const idx of upper) g.indices.push(idx);
         }
       } else {
-        const key = face !== undefined ? `face|${face}|${solid.material}` : `material|${solid.material}`;
-        const g = ensureSolidSlot(key, { material: solid.material, ...(face !== undefined ? { face } : {}) }, size);
+        const key = face !== undefined ? `face|${face}|${solid.material}${finishKey}` : `material|${solid.material}${finishKey}`;
+        const g = ensureSolidSlot(key, { material: solid.material, ...(face !== undefined ? { face } : {}), ...(solidFinish ? { finish: solidFinish } : {}) }, size);
         for (const idx of shifted) g.indices.push(idx);
       }
     }
