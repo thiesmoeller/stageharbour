@@ -55,7 +55,7 @@ import type { StockInventory } from '../../shared/partLists.js';
 import { productionStockDemand, stockDemand, type DemandScene } from '../../shared/stockDemand.js';
 import { isExchangeFormat } from '../../shared/exchange/formats.js';
 import { STARTER_PART_IDS } from '../../shared/parts/starter/index.js';
-import { createVenueSchema, publishVenueSchema, renameVenueSchema, venuePlanPreview } from '../../shared/venueLibrary.js';
+import { createVenueSchema, duplicateVenueSchema, publishVenueSchema, renameVenueSchema, venuePlanPreview } from '../../shared/venueLibrary.js';
 import { boundsFromOutline } from '../../shared/venue.js';
 import { z } from 'zod';
 import { createPartsHandler, stockPart, type PartsHandlerOptions } from './partsTransport.js';
@@ -850,6 +850,28 @@ export function createLocalTransport(store: LocalStore, options: PartsHandlerOpt
           venueId: id,
           createdAt: new Date().toISOString(),
           geometry: { schemaVersion: 1, width: input.width, depth: input.depth },
+        });
+      });
+      return toVenueRecord(store.getSnapshot(), id);
+    }
+
+    params = match(path, '/api/workspaces/:workspaceId/venues/:venueId/duplicate');
+    if (params && method === 'POST') {
+      const snapshot = store.getSnapshot();
+      requireWorkspace(snapshot, params.workspaceId!);
+      const source = toVenueRecord(snapshot, params.venueId!);
+      const input = duplicateVenueSchema.parse(body ?? {});
+      const name = input.name ?? `${source.name.slice(0, 112)} (Kopie)`;
+      const id = nextId();
+      const versionId = nextId();
+      const geometry = structuredClone(source.venue);
+      await store.mutate(draft => {
+        draft.venues.push({ id, name });
+        draft.venueVersions.push({
+          id: versionId,
+          venueId: id,
+          createdAt: new Date().toISOString(),
+          geometry,
         });
       });
       return toVenueRecord(store.getSnapshot(), id);

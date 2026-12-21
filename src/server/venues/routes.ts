@@ -14,7 +14,7 @@ import { supportingSurfaces } from '../../shared/levels.js';
 import { resolvedOverheadClearance } from '../../shared/overhead.js';
 import { saveReportTemplatesSchema } from '../../shared/reportTemplate.js';
 import { applyVenueVersion } from '../../shared/scenes.js';
-import { createVenueSchema, publishVenueSchema, renameVenueSchema, venueListSchema, venuePlanPreview, venueRecordSchema } from '../../shared/venueLibrary.js';
+import { createVenueSchema, duplicateVenueSchema, publishVenueSchema, renameVenueSchema, venueListSchema, venuePlanPreview, venueRecordSchema } from '../../shared/venueLibrary.js';
 import { boundsFromOutline } from '../../shared/venue.js';
 import type { Database } from '../db/connection.js';
 import { adaptation, editingLease, production, scene, venue, venueReference, venueVersion } from '../db/schema.js';
@@ -234,6 +234,22 @@ export function registerVenueRoutes(
     await db.transaction(async tx => {
       await tx.insert(venue).values({ id, workspaceId, name });
       await tx.insert(venueVersion).values({ id: versionId, workspaceId, venueId: id, geometry: { schemaVersion: 1, width, depth } });
+    });
+    return reply.code(201).send(await loadVenue(db, workspaceId, id));
+  });
+  api.post(`${venuesPath}/:venueId/duplicate`, {
+    schema: { params: venueParams, body: duplicateVenueSchema, response: { 201: venueRecordSchema, ...errors } },
+  }, async (request, reply) => {
+    const { workspaceId, venueId } = request.params;
+    await requireEditor(request, workspaceId);
+    const source = await loadVenue(db, workspaceId, venueId);
+    const defaultName = `${source.name.slice(0, 112)} (Kopie)`;
+    const name = request.body.name ?? defaultName;
+    const id = randomUUID(), versionId = randomUUID();
+    const geometry = structuredClone(source.venue);
+    await db.transaction(async tx => {
+      await tx.insert(venue).values({ id, workspaceId, name });
+      await tx.insert(venueVersion).values({ id: versionId, workspaceId, venueId: id, geometry });
     });
     return reply.code(201).send(await loadVenue(db, workspaceId, id));
   });

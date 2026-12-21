@@ -126,6 +126,44 @@ test('venue list returns a plan preview of permanent walls, platforms and outlin
   assert.deepEqual(item.preview.platforms[0]!.outline, platform.outline);
 });
 
+test('duplicating a venue copies its full geometry independently and allows editing without mutating the source', async () => {
+  const created = (await app.inject({
+    method: 'POST', url: `${base}/venues`, headers, payload: { name: 'Stadthalle', width: 10000, depth: 8000 },
+  })).json();
+  const wall = newWall(randomUUID(), 2000, 3000);
+  const platform = newPlatform(randomUUID(), 4000, 2500);
+  assert.equal((await app.inject({ method: 'POST', url: `${base}/venues/${created.id}/lease`, headers })).statusCode, 200);
+  const published = (await app.inject({
+    method: 'PUT', url: `${base}/venues/${created.id}`, headers,
+    payload: {
+      venueVersionId: created.venueVersionId,
+      venue: { ...created.venue, walls: [wall], platforms: [platform] },
+    },
+  })).json();
+
+  const copiedRes = await app.inject({
+    method: 'POST', url: `${base}/venues/${created.id}/duplicate`, headers,
+    payload: { name: 'Stadthalle – Querbestuhlung' },
+  });
+  assert.equal(copiedRes.statusCode, 201, copiedRes.body);
+  const copied = copiedRes.json();
+  assert.notEqual(copied.id, created.id);
+  assert.notEqual(copied.venueVersionId, published.venueVersionId);
+  assert.equal(copied.name, 'Stadthalle – Querbestuhlung');
+  assert.deepEqual(copied.venue, published.venue);
+
+  // Editing the copy leaves the original venue untouched.
+  assert.equal((await app.inject({ method: 'POST', url: `${base}/venues/${copied.id}/lease`, headers })).statusCode, 200);
+  const edited = await app.inject({
+    method: 'PUT', url: `${base}/venues/${copied.id}`, headers,
+    payload: { venueVersionId: copied.venueVersionId, venue: { ...copied.venue, width: 12000, walls: [] } },
+  });
+  assert.equal(edited.statusCode, 200, edited.body);
+  const originalAfter = (await app.inject({ url: `${base}/venues/${created.id}`, headers })).json();
+  assert.equal(originalAfter.venue.width, 10000);
+  assert.equal(originalAfter.venue.walls.length, 1);
+});
+
 test('venue routes validate inputs and enforce origin, workspace and viewer permissions', async () => {
   const list = await app.inject({ url: `${base}/venues`, headers });
   const venue = list.json()[0];
@@ -143,4 +181,5 @@ test('venue routes validate inputs and enforce origin, workspace and viewer perm
   assert.equal((await app.inject({ url: `${base}/venues/${venue.id}`, headers })).statusCode, 200);
   assert.equal((await app.inject({ method: 'PUT', url: `${base}/venues/${venue.id}`, headers, payload })).statusCode, 403);
   assert.equal((await app.inject({ method: 'POST', url: `${base}/venues`, headers, payload: { name: 'Forbidden', width: 1000, depth: 1000 } })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: `${base}/venues/${venue.id}/duplicate`, headers, payload: { name: 'Forbidden Copy' } })).statusCode, 403);
 });

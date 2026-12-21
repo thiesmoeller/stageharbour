@@ -1,7 +1,7 @@
 import { useLocale } from '../i18n.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Me } from '../../shared/contracts.js';
-import { createVenueSchema, renameVenueSchema, venueListSchema, venueRecordSchema, type VenueRecord } from '../../shared/venueLibrary.js';
+import { createVenueSchema, duplicateVenueSchema, renameVenueSchema, venueListSchema, venueRecordSchema, type VenueRecord } from '../../shared/venueLibrary.js';
 import { ApiError, request } from '../api.js';
 import { askConfirm } from '../ConfirmDialog.js';
 import { VenuePanel } from './VenuePanel.js';
@@ -16,6 +16,7 @@ export function Venues({ me, onDirty, venueId, workbench = false }: { me: Me; on
   const [opened, setOpened] = useState<VenueRecord>();
   const [creating, setCreating] = useState(false);
   const [renamingId, setRenamingId] = useState<string>();
+  const [duplicatingId, setDuplicatingId] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -87,6 +88,20 @@ export function Venues({ me, onDirty, venueId, workbench = false }: { me: Me; on
       setError(caught instanceof ApiError ? caught.message : t("Could not rename the venue.", "Die Spielstätte konnte nicht umbenannt werden."));
     } finally { setBusy(false); }
   }
+  async function duplicate(event: FormEvent<HTMLFormElement>, id: string) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const parsed = duplicateVenueSchema.safeParse({ name: data.get('name') });
+    if (!parsed.success || !parsed.data.name) { setError(t("Enter a valid name.", "Bitte geben Sie einen gültigen Namen ein.")); return; }
+    setBusy(true); setError('');
+    try {
+      const created = venueRecordSchema.parse(await request(`${base}/${id}/duplicate`, parsed.data, 'POST'));
+      setDuplicatingId(undefined);
+      navigate(created.id);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : t("Could not copy the venue.", "Die Spielstätte konnte nicht kopiert werden."));
+    } finally { setBusy(false); }
+  }
   async function remove(id: string, name: string) {
     if (!await askConfirm({
       title: t("Delete venue?", "Spielstätte löschen?"),
@@ -149,8 +164,17 @@ export function Venues({ me, onDirty, venueId, workbench = false }: { me: Me; on
           <button type="button" className="quiet" disabled={busy} onClick={() => setRenamingId(undefined)}>{t("Cancel", "Abbrechen")}</button>
         </div>
       </form>}
-      {!readOnly && renamingId !== item.id && <div className="venue-card-actions">
-        <button className="quiet" type="button" disabled={busy} onClick={() => setRenamingId(item.id)}>{t("Rename", "Umbenennen")}</button>
+      {!readOnly && duplicatingId === item.id && <form className="create-plan venue-rename" onSubmit={event => void duplicate(event, item.id)}>
+        <label htmlFor={`copy-venue-${item.id}`}>{t("Name for copy", "Name der Kopie")}</label>
+        <input id={`copy-venue-${item.id}`} name="name" required maxLength={120} defaultValue={`${item.name.slice(0, 112)} (${t("Copy", "Kopie")})`} autoFocus />
+        <div className="form-actions">
+          <button type="submit" disabled={busy}>{t("Create copy", "Kopie anlegen")}</button>
+          <button type="button" className="quiet" disabled={busy} onClick={() => setDuplicatingId(undefined)}>{t("Cancel", "Abbrechen")}</button>
+        </div>
+      </form>}
+      {!readOnly && renamingId !== item.id && duplicatingId !== item.id && <div className="venue-card-actions">
+        <button className="quiet" type="button" disabled={busy} onClick={() => { setDuplicatingId(undefined); setRenamingId(item.id); }}>{t("Rename", "Umbenennen")}</button>
+        <button className="quiet" type="button" disabled={busy} onClick={() => { setRenamingId(undefined); setDuplicatingId(item.id); }}>{t("Copy", "Kopieren")}</button>
         <button className="quiet" type="button" disabled={busy} onClick={() => void remove(item.id, item.name)}>{t("Delete", "Löschen")}</button>
       </div>}
     </div>)}</div>
