@@ -18,8 +18,9 @@ import {
 import type { Me } from '../../shared/contracts.js';
 import { ApiError, request } from '../api.js';
 import { useLocale } from '../i18n.js';
+import { GastspielPlanner } from './GastspielPlanner.js';
 
-type Tab = 'ledger' | 'dues' | 'audit' | 'access';
+type Tab = 'ledger' | 'dues' | 'gastspiel' | 'audit' | 'access';
 
 function formatEur(cents: number, language: string): string {
   return new Intl.NumberFormat(language === 'de' ? 'de-DE' : 'en-GB', {
@@ -394,6 +395,9 @@ export default function FinancePage({ me }: { me: Me }) {
                 <button type="button" role="tab" aria-selected={tab === 'dues'} className={tab === 'dues' ? 'primary' : 'quiet'} onClick={() => setTab('dues')}>
                   {t('Dues & Recurring', 'Beiträge & Laufend')}
                 </button>
+                <button type="button" role="tab" aria-selected={tab === 'gastspiel'} className={tab === 'gastspiel' ? 'primary' : 'quiet'} onClick={() => setTab('gastspiel')}>
+                  {t('Gastspiel Planner', 'Gastspiel-Planer')}
+                </button>
               </>
             )}
             {canSeeAudit && (
@@ -670,6 +674,10 @@ export default function FinancePage({ me }: { me: Me }) {
                 )}
               </div>
             </div>
+          )}
+
+          {tab === 'gastspiel' && role !== 'none' && (
+            <GastspielPlanner workspaceId={me.workspace.id} canEdit={isTreasurer || overview.canManageRoles} />
           )}
 
           {tab === 'audit' && canSeeAudit && (
