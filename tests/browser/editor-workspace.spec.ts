@@ -44,7 +44,7 @@ test('generic part editor keeps plan, dock and 3D usable across viewport sizes',
     if (view === 'front') {
       await page.getByRole('button', { name: 'Einfache Darstellung', exact: true }).click();
       await expect(page.getByTestId('stage-view')).toHaveAttribute('data-view', 'front');
-      await page.getByRole('button', { name: 'Erweiterte Darstellung', exact: true }).click();
+      await page.getByRole('button', { name: 'Hohe Renderqualität', exact: true }).click();
     }
   }
 

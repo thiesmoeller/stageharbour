@@ -18918,7 +18918,8 @@
         "color": "#c9a877",
         "finish": {
           "kind": "library",
-          "ref": "library:wood-woodfine2"
+          "ref": "library:wood-woodfine2",
+          "rotationDeg": 90
         },
         "thickness": 12,
         "weightKgPerM2": 8
@@ -18930,7 +18931,8 @@
         "color": "#c9a877",
         "finish": {
           "kind": "library",
-          "ref": "library:wood-woodfine2"
+          "ref": "library:wood-woodfine2",
+          "rotationDeg": 90
         },
         "thickness": 4,
         "weightKgPerM2": 2.7
@@ -19082,7 +19084,8 @@
             "color": "#c9a877",
             "finish": {
               "kind": "library",
-              "ref": "library:wood-woodfine2"
+              "ref": "library:wood-woodfine2",
+              "rotationDeg": 90
             },
             "thickness": 12,
             "weightKgPerM2": 8
@@ -19094,7 +19097,8 @@
             "color": "#c9a877",
             "finish": {
               "kind": "library",
-              "ref": "library:wood-woodfine2"
+              "ref": "library:wood-woodfine2",
+              "rotationDeg": 90
             },
             "thickness": 4,
             "weightKgPerM2": 2.7

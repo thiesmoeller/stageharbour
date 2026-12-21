@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { planStarterLibrary } from '../../shared/parts/libraryExchange.js';
 import { STARTER_LIBRARY } from '../../shared/parts/starter/index.js';
+import { upgradeStarterMaterial } from '../../shared/parts/starter/materials.js';
 import { material, partDefinition, partRevision, workspace } from '../db/schema.js';
 import type { Store } from './data.js';
 
@@ -13,7 +14,7 @@ import type { Store } from './data.js';
 export async function ensureStarterLibrary(store: Store, workspaceId: string, now = new Date()) {
   const [known] = await store.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, workspaceId));
   if (!known) return { materials: 0, revisions: 0 };
-  const materials = await store.select({ key: material.key }).from(material).where(eq(material.workspaceId, workspaceId));
+  const materials = await store.select({ key: material.key, definition: material.definition }).from(material).where(eq(material.workspaceId, workspaceId));
   const ids = [...new Set(STARTER_LIBRARY.parts.map(part => part.id))];
   const parts = await store.select({ id: partDefinition.id, latestRevision: partDefinition.latestRevision }).from(partDefinition)
     .where(and(eq(partDefinition.workspaceId, workspaceId), inArray(partDefinition.id, ids)));
@@ -28,6 +29,13 @@ export async function ensureStarterLibrary(store: Store, workspaceId: string, no
     await store.insert(material).values(plan.materials.map(definition => ({
       workspaceId, key: definition.key, definition, createdAt: now, updatedAt: now,
     }))).onConflictDoNothing();
+  }
+  for (const row of materials) {
+    const upgraded = upgradeStarterMaterial(row.definition);
+    if (upgraded) {
+      await store.update(material).set({ definition: upgraded, updatedAt: now })
+        .where(and(eq(material.workspaceId, workspaceId), eq(material.key, row.key)));
+    }
   }
   const newest = new Map<string, number>();
   for (const { definition, newPart } of plan.parts) {

@@ -10,6 +10,7 @@ import { definitionDependencies, definitionFormulaSites } from '../src/shared/pa
 import {
   STARTER_BRACE, STARTER_DECK, STARTER_LIBRARY, STARTER_MATERIALS, STARTER_PARTS, STARTER_WALL,
 } from '../src/shared/parts/starter/index.js';
+import { upgradeStarterMaterial } from '../src/shared/parts/starter/materials.js';
 import { CHAIR, DECK_ROW, DOOR_LEAF, DOOR_WALL, STAIR, WIDE_BRACE, panel } from './helpers/partsFixtures.js';
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -56,6 +57,19 @@ test('every starter material library finish resolves in MATERIAL_LIBRARY', () =>
     assert.ok(resolved, `${material.key} finish ${material.finish.ref} resolves via libraryMaterial`);
     assert.ok(libraryIds.has(resolved.id), `${material.key} finish id ${resolved.id} is in MATERIAL_LIBRARY`);
     assert.equal(material.finish.ref, `library:${resolved.id}`);
+  }
+});
+
+test('birch plywood starter sheets default to vertical grain (90°) and migrate unedited workspaces', () => {
+  for (const key of ['birch-4', 'birch-12']) {
+    const starter = STARTER_MATERIALS.find(material => material.key === key);
+    assert.ok(starter?.finish?.kind === 'library', `${key} has library finish`);
+    assert.equal(starter.finish.rotationDeg, 90, `${key} grain should run vertically`);
+    const legacy = { ...starter, finish: { kind: 'library' as const, ref: starter.finish.ref } };
+    const upgraded = upgradeStarterMaterial(legacy);
+    assert.ok(upgraded?.finish?.kind === 'library' && upgraded.finish.rotationDeg === 90, `${key} upgrades from unrotated legacy starter`);
+    const customised = { ...starter, finish: { kind: 'library' as const, ref: starter.finish.ref, rotationDeg: 0 as const } };
+    assert.equal(upgradeStarterMaterial(customised), null, `${key} leaves explicit user rotation untouched`);
   }
 });
 

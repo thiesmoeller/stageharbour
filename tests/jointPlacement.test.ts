@@ -5,6 +5,7 @@ import {
 } from '../src/shared/layout.js';
 import { createLayoutPartIndex, resolveLayoutObjects } from '../src/shared/layoutObjects.js';
 import { hingeDimensions, hingeElevations, resolveJointPlacements } from '../src/shared/jointPlacement.js';
+import { snapObjectConnectors } from '../src/shared/snapping.js';
 import { sceneLists } from '../src/shared/partLists.js';
 import { isHingeConnectable } from '../src/shared/parts/definition.js';
 import {
@@ -149,6 +150,41 @@ test('resolveJointPlacements keeps hinge leaves flush with each back face on mix
   assert.ok(Math.abs(dotB) < 1e-6, `thin wall leaf must lie along its back face, dot=${dotB}`);
   // Knuckle must clear deep back (z = 2650) by at least full knuckle radius (4.5 mm).
   assert.ok(h.position.z >= 2650 + h.dimensions.knuckleDiameter / 2 - 0.01, `knuckle clipped deep back: z=${h.position.z}`);
+});
+
+test('flush-front thin wall against 300 mm thick wall snaps and places 2D+3D hinges in the inside back crease', () => {
+  // Horizontal 300 mm Rundbogenwand: center (2000, 2500), width 1200 -> x ∈ [1400, 2600], z ∈ [2350, 2650] (front=2350, back=2650).
+  const deep = wall(uid(40), 2000, 2500, 0);
+  deep.values = { D: 300 };
+  // Vertical 33 mm Glattwand rotated -90° (back points +X toward Rundbogenwand):
+  // Flush with front z=2350 and touching left end x=1400 -> center at x = 1400 - 16.5 = 1383.5, y = 2350 + 600 = 2950.
+  const thinNear = wall(uid(41), 1370, 2935, -90);
+  const preSnap = resolveLayoutObjects({ schemaVersion: 2, objects: [deep, thinNear], joints: [] }, index);
+  const snap = snapObjectConnectors(preSnap[1]!, [preSnap[0]!]);
+  assert.ok(snap.connection, 'flush-front thin flat should snap to thick wall end');
+  assert.ok(Math.abs(snap.x - 1383.5) < 0.01, `expected snapped x=1383.5, got ${snap.x}`);
+  assert.ok(Math.abs(snap.y - 2950) < 0.01, `expected snapped y=2950, got ${snap.y}`);
+
+  const thin = { ...thinNear, x: snap.x, y: snap.y };
+  const joints: Joint[] = [{
+    id: uid(42),
+    a: { object: thin.id, connector: snap.connection.moving },
+    b: { object: deep.id, connector: snap.connection.target },
+    hardware: DEFAULT_JOINT_HARDWARE,
+    variant: DEFAULT_JOINT_HINGE_VARIANT,
+    count: 2,
+  }];
+  const objects = resolveLayoutObjects({ schemaVersion: 2, objects: [deep, thin], joints }, index);
+  const [p] = resolveJointPlacements(joints, objects);
+  assert.ok(p);
+  const h = p.hinges[0]!;
+  // Inside back crease: x = 1400 + 4.5 = 1404.5, z = 2650 + 4.5 = 2654.5.
+  assert.ok(Math.abs(h.position.x - 1404.5) < 0.2, `expected knuckle x=1404.5, got ${h.position.x}`);
+  assert.ok(Math.abs(h.position.z - 2654.5) < 0.2, `expected knuckle z=2654.5, got ${h.position.z}`);
+  assert.ok(Math.abs(p.planPoint.x - 1404.5) < 0.2 && Math.abs(p.planPoint.y - 2654.5) < 0.2, '2D plan indicator sits in the back corner crease');
+  // Leaves run strictly along each wall's back face (+Z on thin, +X on deep).
+  assert.ok(Math.abs(h.leafADir.x) < 1e-6 && h.leafADir.y > 0.99, `expected thin leaf along +Z, got ${JSON.stringify(h.leafADir)}`);
+  assert.ok(h.leafBDir.x > 0.99 && Math.abs(h.leafBDir.y) < 1e-6, `expected deep leaf along +X, got ${JSON.stringify(h.leafBDir)}`);
 });
 
 test('resolveJointPlacements places 90-degree L-hinges on wall-to-Stützdreieck joints, including offset braces', () => {

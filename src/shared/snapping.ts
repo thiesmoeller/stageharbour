@@ -278,7 +278,7 @@ function corners(wall: SnapWall) {
 
 type EdgeFace = 'front' | 'back' | 'end';
 type TaggedEdge = Edge & { face: EdgeFace };
-type TaggedAnchor = { point: PlanPoint; face: 'front' | 'end' };
+type TaggedAnchor = { point: PlanPoint; face: EdgeFace };
 
 function edges(wall: SnapWall): Edge[] {
   return taggedEdges(wall);
@@ -294,14 +294,15 @@ function taggedEdges(wall: SnapWall): TaggedEdge[] {
 }
 
 /**
- * Panel↔panel: only front↔front (coplanar painted-face alignment). End/back mating between
- * panels is hinge-edge connectors' job — otherwise corner anchors dual-tagged as end+front
- * still face-stack a wall onto the 4 mm birch front.
- * Furniture↔wall keeps free mating.
+ * Allow any corner-to-corner, corner-to-midpoint, and edge-to-edge snap between objects,
+ * while preventing two parallel panels from face-stacking back-to-front onto a painted face.
  */
-function panelsAllowFaceMate(moving: SnapWall, target: SnapWall, movingFace: EdgeFace | 'front' | 'end', targetFace: EdgeFace | 'front' | 'end') {
+function panelsAllowFaceMate(moving: SnapWall, target: SnapWall, movingFace: EdgeFace, targetFace: EdgeFace) {
   if (!moving.panel || !target.panel) return true;
-  return movingFace === 'front' && targetFace === 'front';
+  const frontBack = (movingFace === 'front' && targetFace === 'back') || (movingFace === 'back' && targetFace === 'front');
+  if (!frontBack) return true;
+  const angleDiff = Math.abs(((moving.rotation - target.rotation) % 180 + 180) % 180);
+  return angleDiff >= SNAP_ANGLE_DEG && Math.abs(angleDiff - 180) >= SNAP_ANGLE_DEG;
 }
 
 function unit(a: PlanPoint, b: PlanPoint) {
@@ -346,8 +347,8 @@ function lerp(a: PlanPoint, b: PlanPoint, t: number): PlanPoint {
 }
 
 /**
- * Front (V): ends + ⅓·½·⅔. Short sides: ends only (thickness is too short for fractions).
- * Back (R) is omitted so walls do not snap onto the reverse face.
+ * All four corners plus ⅓·½·⅔ midpoints on front and back edges, and end midpoints on thick
+ * elements (≥ 100 mm), so any corner can snap to any other corner or midpoint.
  */
 export function wallFaceAnchors(wall: SnapWall): PlanPoint[] {
   return taggedAnchors(wall).map(item => item.point);
@@ -357,10 +358,13 @@ function taggedAnchors(wall: SnapWall): TaggedAnchor[] {
   const [c0, c1, c2, c3] = corners(wall);
   if (!c0 || !c1 || !c2 || !c3) return [];
   const points: TaggedAnchor[] = [];
-  for (const t of SNAP_EDGE_FRACTIONS) points.push({ point: lerp(c0, c1, t), face: 'front' });
-  for (const t of [0, 1] as const) {
-    points.push({ point: lerp(c1, c2, t), face: 'end' }); // right short edge
-    points.push({ point: lerp(c3, c0, t), face: 'end' }); // left short edge
+  for (const t of SNAP_EDGE_FRACTIONS) {
+    points.push({ point: lerp(c0, c1, t), face: 'front' });
+    points.push({ point: lerp(c2, c3, t), face: 'back' });
+  }
+  if (wall.thickness >= 100) {
+    points.push({ point: lerp(c1, c2, 0.5), face: 'end' });
+    points.push({ point: lerp(c3, c0, 0.5), face: 'end' });
   }
   return points;
 }
@@ -528,10 +532,15 @@ function bestCandidate(moving: SnapWall[], others: SnapWall[], centreline: Stage
     if (lockedNormals.some(normal => Math.abs(normal.x * candidate.normal.x + normal.y * candidate.normal.y) > 0.99)) return false;
     if (poseOverlapsOthers(moving, others, candidate.dx, candidate.dy)) return false;
     if (!ignore) return true;
-    if (ignore.full || candidate.full) return false;
-    const cross = ignore.dx * candidate.dy - ignore.dy * candidate.dx;
+    if (ignore.full) return false;
     const ignoreLen = Math.hypot(ignore.dx, ignore.dy);
     const nextLen = Math.hypot(candidate.dx, candidate.dy);
+    if (candidate.full) {
+      // Allow sliding along the locked edge onto a corner/midpoint without undoing the first snap.
+      const dot = ignore.dx * candidate.dx + ignore.dy * candidate.dy;
+      return Math.abs(dot) <= 1e-6 * Math.max(1, ignoreLen) * Math.max(1, nextLen);
+    }
+    const cross = ignore.dx * candidate.dy - ignore.dy * candidate.dx;
     return Math.abs(cross) > 1e-6 * Math.max(1, ignoreLen) * Math.max(1, nextLen);
   });
 }
@@ -600,15 +609,42 @@ export function snapObjectConnectors(
         const outTarget = connectorOutwardXZ(other.object, target.position);
         if (outMoving && outTarget && (outMoving.x * outTarget.x + outMoving.z * outTarget.z) > 0.7) continue;
         // Hinge edges meet at the back corner of the stile, not on the centreline.
-        // A 300 mm wall and a 33 mm flat then snap in the Innenwinkel; equal flats are unchanged.
+        // A 300 mm wall and a 33 mm flat can mate either at their back corners (Innenwinkel) or
+        // flush-front (thin flat's back corner against thick wall's front corner).
         const mateHinges = connector.kind === 'hinge-edge' && target.kind === 'hinge-edge';
-        const movingPoint = mateHinges ? hingeMate(moving, connector.position) : { x: connector.position.x, y: connector.position.z };
-        const targetPoint = mateHinges ? hingeMate(other, target.position) : { x: target.position.x, y: target.position.z };
-        const dx = targetPoint.x - movingPoint.x;
-        const dy = targetPoint.y - movingPoint.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance > maxDistance || best && best.distance <= distance) continue;
-        best = { dx, dy, distance, moving: connector, target, guideA: movingPoint, guideB: targetPoint };
+        const pairs: Array<{ movingPoint: { x: number; y: number }; targetPoint: { x: number; y: number } }> = [{
+          movingPoint: mateHinges ? hingeMate(moving, connector.position) : { x: connector.position.x, y: connector.position.z },
+          targetPoint: mateHinges ? hingeMate(other, target.position) : { x: target.position.x, y: target.position.z },
+        }];
+        if (mateHinges) {
+          const halfM = halfDepthOf(moving.resolved);
+          const halfO = halfDepthOf(other.resolved);
+          const backM = planBack(moving.transform.rotation);
+          const backO = planBack(other.transform.rotation);
+          const backDot = backM.x * backO.x + backM.y * backO.y;
+          if (Math.abs(halfM - halfO) > 10 && Math.abs(backDot) < 0.7) {
+            const thinIsMoving = halfM < halfO;
+            const thinBack = thinIsMoving ? backM : backO;
+            const thickOut = thinIsMoving ? outTarget : outMoving;
+            if (thickOut && (thinBack.x * thickOut.x + thinBack.y * thickOut.z) < -0.2) {
+              pairs.push({
+                movingPoint: thinIsMoving
+                  ? hingeEdgeMatePoint(connector.position, backM, halfM)
+                  : hingeEdgeMatePoint(connector.position, backM, -halfM),
+                targetPoint: thinIsMoving
+                  ? hingeEdgeMatePoint(target.position, backO, -halfO)
+                  : hingeEdgeMatePoint(target.position, backO, halfO),
+              });
+            }
+          }
+        }
+        for (const { movingPoint, targetPoint } of pairs) {
+          const dx = targetPoint.x - movingPoint.x;
+          const dy = targetPoint.y - movingPoint.y;
+          const distance = Math.hypot(dx, dy);
+          if (distance > maxDistance || best && best.distance <= distance) continue;
+          best = { dx, dy, distance, moving: connector, target, guideA: movingPoint, guideB: targetPoint };
+        }
       }
     }
   }

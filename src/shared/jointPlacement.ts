@@ -248,7 +248,9 @@ export function resolveJointPlacements(
       kind,
       variant,
       count,
-      planPoint: seamXZ,
+      // On angled corners (especially mixed-thickness walls), draw the 2D indicator right at the
+      // back-face crease where the hinge actually mounts instead of at the centerline midpoint.
+      planPoint: backDot >= -0.7 && Math.abs(backDot) < 0.7 ? knuckleXZ : seamXZ,
       hinges: elevations.map(y => ({
         position: { x: knuckleXZ.x, y, z: knuckleXZ.y },
         leafADir,

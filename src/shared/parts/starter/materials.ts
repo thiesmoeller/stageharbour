@@ -1,7 +1,8 @@
 import type { PartMaterial } from '../definition.js';
 import type { SurfaceFinish } from '../../surfaces.js';
 
-const libraryFinish = (id: string): SurfaceFinish => ({ kind: 'library', ref: `library:${id}` });
+const libraryFinish = (id: string, rotationDeg?: 0 | 90 | 180 | 270): SurfaceFinish =>
+  rotationDeg !== undefined ? { kind: 'library', ref: `library:${id}`, rotationDeg } : { kind: 'library', ref: `library:${id}` };
 
 /**
  * Rough stock materials for weightKg. Keys prefer plain English stock families
@@ -32,12 +33,12 @@ export const STARTER_MATERIALS: PartMaterial[] = [
   {
     kind: 'sheet', key: 'birch-4', name: 'Birke 4 mm (Sperrholz)',
     thickness: 4, weightKgPerM2: 2.7, color: '#c9a877',
-    finish: libraryFinish('wood-woodfine2'),
+    finish: libraryFinish('wood-woodfine2', 90),
   },
   {
     kind: 'sheet', key: 'birch-12', name: 'Birke 12 mm (Sperrholz)',
     thickness: 12, weightKgPerM2: 8, color: '#c9a877',
-    finish: libraryFinish('wood-woodfine2'),
+    finish: libraryFinish('wood-woodfine2', 90),
   },
   {
     kind: 'sheet', key: 'tischlerplatte-28', name: 'Tischlerplatte 28 mm',
@@ -129,3 +130,21 @@ export const STARTER_MATERIALS: PartMaterial[] = [
     finish: libraryFinish('metal-chrome'),
   },
 ];
+
+/**
+ * Upgrades unedited starter materials when a default finish orientation improves (for example
+ * vertical birch plywood grain on `birch-4` / `birch-12`). Leaves user-edited finishes untouched.
+ */
+export function upgradeStarterMaterial(existing: PartMaterial): PartMaterial | null {
+  const starter = STARTER_MATERIALS.find(item => item.key === existing.key);
+  if (!starter?.finish || starter.finish.kind !== 'library' || starter.finish.rotationDeg === undefined) return null;
+  if (
+    existing.finish?.kind === 'library'
+    && existing.finish.ref === starter.finish.ref
+    && existing.finish.rotationDeg === undefined
+    && existing.finish.scaleMm === undefined
+  ) {
+    return { ...existing, finish: starter.finish };
+  }
+  return null;
+}
