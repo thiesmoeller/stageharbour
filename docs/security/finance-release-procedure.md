@@ -1,0 +1,6 @@
+# Finance release and incident procedure
+
+1. Record processing purposes, responsible people, access decisions, retention periods, processors, deletion and member access procedures. Collect no banking credentials, medical explanations or card data. Confirm applicable retention obligations with HTS's adviser.
+2. Run the build, unit tests, isolated journal SQL suite, planner integration tests and browser journeys. Exercise real gateway and storage adapters with synthetic fixtures. Resolve high and critical findings and arrange independent review and authorised testing in staging.
+3. Archive encrypted database changes and versioned receipt objects to target at most 15 minutes of loss. Verify backups daily. Quarterly, restore both into a clean private environment with two operators. Reconcile balances, approvals, object identifiers, authenticated decryption, permissions and external checkpoints. Record elapsed time against a four-hour recovery target. Exercise key recovery twice yearly.
+4. Before launch, record evidence, remaining risks and named approval. On suspected compromise, disable gateway access, revoke sessions and affected credentials, preserve independent evidence, assess affected people and information, and invoke the group's incident and notification process. Restore only from verified data and recheck permissions before reopening.

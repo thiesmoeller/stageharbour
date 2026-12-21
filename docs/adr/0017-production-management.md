@@ -175,7 +175,7 @@ contact details, correspondence and private notes separately to designated
 coordinators. Check each action on the server and exclude those details from
 calendar feeds and reminders.
 
-Respect the [finance boundary](../../SECURITY.md). The team can see that a
+Respect the [finance boundary](../security/finance-threat-model.md). The team can see that a
 settlement needs attention. Estimated and actual task costs, negotiated terms,
 budgets, receipts and journal entries stay private. Link by stable IDs across separately
 authenticated views. Do not copy private plans or their free text into shared

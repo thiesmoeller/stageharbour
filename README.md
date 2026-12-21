@@ -8,7 +8,7 @@ Scenery planning for touring theatre — keep the set, the stock, and each venue
   <img src="assets/branding/stageharbour/hamburg-daylight-stage-hero.png" alt="StageHarbour — scenic flats framing a harbour skyline" width="100%" />
 </p>
 
-See [security boundaries and deployment requirements](SECURITY.md) before upgrading. The finance prototype accepts synthetic test data only.
+See the [planner operator security guide](docs/security/operator-guide.md) before upgrading. Report vulnerabilities through the [security policy](SECURITY.md). The finance prototype accepts synthetic test data only; see the [finance threat model](docs/security/finance-threat-model.md).
 
 ### Theaterkasse demo
 
