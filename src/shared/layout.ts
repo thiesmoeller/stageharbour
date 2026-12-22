@@ -272,6 +272,17 @@ export const venueGeometrySchema = z.codec(venueGeometryStored, venueGeometrySto
 }).refine(venue => uniqueLevelIds(venue.platforms ?? [], venue.stairs ?? []), 'Platform and stair IDs must be unique')
   .refine(venue => !venue.hangPlan || hangPlanFitsTrusses(venue.hangPlan, venue.trusses ?? []), 'Hang plan fixtures must reference hang points on venue trusses');
 export type VenueGeometry = z.infer<typeof venueGeometrySchema>;
+
+/** Canonical JSON Schema for authoring VenueGeometry documents (MCP / external tools). */
+export function venueGeometryJsonSchema(): Record<string, unknown> {
+  const canonical = venueGeometryObject.extend({
+    walls: z.array(wallFieldsSchema).max(250).optional(),
+  });
+  return {
+    title: 'StageHarbour VenueGeometry',
+    ...z.toJSONSchema(canonical, { target: 'draft-2020-12', reused: 'ref', unrepresentable: 'any' }),
+  };
+}
 export const saveVenueSchema = z.strictObject({ venue: venueGeometrySchema });
 export const saveVenueResultSchema = z.strictObject({
   venue: venueGeometrySchema, venueVersionId: z.uuid(),
