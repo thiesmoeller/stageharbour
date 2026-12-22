@@ -325,6 +325,12 @@ export function layoutV1ToV2(input: LayoutV1, partIndex: LayoutMigrationPartInde
     y: stair.y,
     rotation: stair.rotation,
     support: stair.lowerSurfaceId,
+    ...(stair.surfaces ? {
+      finishes: {
+        ...(stair.surfaces.top ? { top: stair.surfaces.top } : {}),
+        ...(stair.surfaces.sides ? { sides: stair.surfaces.sides } : {}),
+      },
+    } : {}),
   }));
 
   const objects: LayoutObject[] = [

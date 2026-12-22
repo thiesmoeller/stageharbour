@@ -372,7 +372,7 @@
         "id": "5a17e9a0-0000-4000-8000-000000000011",
         "name": "Treppe",
         "category": "Podeste",
-        "latestRevision": 1,
+        "latestRevision": 2,
         "archived": false,
         "favourite": false,
         "variants": [],
@@ -801,7 +801,7 @@
         "id": "5a17e9a0-0000-4000-8000-000000000011",
         "name": "Treppe",
         "category": "Podeste",
-        "latestRevision": 1,
+        "latestRevision": 2,
         "archived": false,
         "favourite": false,
         "variants": [],
@@ -17797,7 +17797,7 @@
         "id": "5a17e9a0-0000-4000-8000-000000000011",
         "name": "Treppe",
         "category": "Podeste",
-        "latestRevision": 1,
+        "latestRevision": 2,
         "archived": false,
         "favourite": false,
         "variants": [],
@@ -18246,7 +18246,7 @@
         "id": "5a17e9a0-0000-4000-8000-000000000011",
         "name": "Treppe",
         "category": "Podeste",
-        "latestRevision": 1,
+        "latestRevision": 2,
         "archived": false,
         "favourite": false,
         "variants": [],
@@ -516689,7 +516689,7 @@
           },
           {
             "id": "5a17e9a0-0000-4000-8000-000000000011",
-            "revision": 1,
+            "revision": 2,
             "name": "Treppe",
             "category": "Podeste",
             "parameters": [
@@ -516813,6 +516813,20 @@
               }
             ],
             "traits": {
+              "faces": [
+                {
+                  "key": "top",
+                  "label": "Trittflächen",
+                  "body": "stufe",
+                  "side": "top"
+                },
+                {
+                  "key": "sides",
+                  "label": "Seiten & Setzstufen",
+                  "body": "stufe",
+                  "side": "all"
+                }
+              ],
               "stock": "none",
               "planSymbol": "stair"
             }
@@ -519787,7 +519801,7 @@
         "id": "5a17e9a0-0000-4000-8000-000000000011",
         "name": "Treppe",
         "category": "Podeste",
-        "latestRevision": 1,
+        "latestRevision": 2,
         "archived": false,
         "favourite": false,
         "variants": [],

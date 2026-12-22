@@ -162,10 +162,23 @@ function PlatformParts({ platform, peers }: { platform: Platform; peers: readonl
 
 function StairSteps({ stair }: { stair: StageModel['stairs'][number] }) {
   const flat = useFlatMaterials(MATERIALS);
-  const instances = useMemo(() => stair.steps.map(step => primitiveInstance(UNIT_BOX,
-    placeMatrix(undefined, [step.x, step.y, step.z], [step.width, step.height, step.depth], [0, step.rotationY, 0]), flat.step, SOLID)), [stair, flat]);
+  const sample = stair.steps[0];
+  const topMaterial = useSurfaceMaterial(stair.surfaces?.top, sample?.width ?? 1000, sample?.depth ?? 300);
+  const sideMaterial = useSurfaceMaterial(stair.surfaces?.sides, sample?.width ?? 1000, sample?.height ?? 160);
+  const finished = !!topMaterial || !!sideMaterial;
+  const boxGeometry = useCachedGeometry(UNIT_BOX.key, UNIT_BOX.build);
+  const materials = useMemo(() => {
+    const top = topMaterial ?? flat.step;
+    const sides = sideMaterial ?? flat.step;
+    return [sides, sides, top, sides, sides, sides];
+  }, [topMaterial, sideMaterial, flat.step]);
+  const instances = useMemo(() => finished ? EMPTY : stair.steps.map(step => primitiveInstance(UNIT_BOX,
+    placeMatrix(undefined, [step.x, step.y, step.z], [step.width, step.height, step.depth], [0, step.rotationY, 0]), flat.step, SOLID)), [stair, flat, finished]);
   useElementInstances(instances.length ? instances : EMPTY);
-  return null;
+  if (!finished) return null;
+  return <>{stair.steps.map((step, index) => <mesh key={index} castShadow receiveShadow
+    geometry={boxGeometry} material={materials} dispose={null}
+    position={[step.x, step.y, step.z]} rotation={[0, step.rotationY, 0]} scale={[step.width, step.height, step.depth]} />)}</>;
 }
 
 /** Podeste and Treppen in millimetres. `peerPlatforms` are the surfaces feet and solid bases can land on. */

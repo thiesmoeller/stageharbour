@@ -102,6 +102,12 @@ test('a tour retains two shows, links a venue enquiry, records a reply and revie
   await expect(replyText).toBeVisible();
   await expect(first.getByText('Unbeantwortete Spielstättenfragen')).toHaveCount(0);
 
+  await first.getByText('Aufgabe für dieses Gastspiel anlegen', { exact: true }).click();
+  const bookingTask = first.getByRole('group', { name: 'Neue Gastspielaufgabe' });
+  await bookingTask.getByLabel('Aufgabentitel').fill('Bühnenplan vorab senden');
+  await bookingTask.getByRole('button', { name: 'Aufgabe speichern' }).click();
+  await expect(first.getByRole('button', { name: 'Bühnenplan vorab senden' })).toBeVisible();
+
   await addBooking(page, 'Zweite Tourneestation', 'Kleines Haus');
   const second = page.getByRole('article', { name: 'Zweite Tourneestation' });
   await expect(second.getByText('kim@example.test')).toHaveCount(0);

@@ -1,6 +1,6 @@
 import { type BraceSolid } from './braceTransforms.js';
 import { type Layout, type VenueGeometry, type Wall } from './layout.js';
-import { AUDIENCE_FLOOR_ID, stairRise, stairSteps, supportingSurfaces, surfaceElevation, type Platform, type StairUnit } from './levels.js';
+import { AUDIENCE_FLOOR_ID, stairRise, stairSteps, supportingSurfaces, surfaceElevation, type Platform, type PlatformSurfaces, type StairUnit } from './levels.js';
 import { placeholderSolid, type Placeholder, type PlaceholderSolid } from './placeholders.js';
 import { resolveWall, type Opening } from './wall-types.js';
 import { effectiveVenueDoorOpen } from './venueFixtures.js';
@@ -14,7 +14,7 @@ export type WallSolid = {
   openings: Opening[];
   doorOpenPercent: number;
 };
-export type StairSolid = { id: string; label: string; rise: number; steps: ReturnType<typeof stairSteps> };
+export type StairSolid = { id: string; label: string; rise: number; steps: ReturnType<typeof stairSteps>; surfaces?: PlatformSurfaces };
 export type StageModel = {
   floor: { width: number; depth: number };
   walls: WallSolid[];
@@ -70,7 +70,7 @@ export function stageModel(layout: Layout, venue: Pick<VenueGeometry, 'width' | 
     braces: [],
     placeholders: sceneAndVenuePlaceholders(layout, venue).map(item => placeholderSolid(item, surfaceElevation(surfaces, item.supportingSurfaceId))),
     platforms: surfaces.filter(surface => surface.id !== AUDIENCE_FLOOR_ID),
-    stairs: stairs.map(stair => ({ id: stair.id, label: stair.label, rise: stairRise(stair, surfaces), steps: stairSteps(stair, surfaces) })),
+    stairs: stairs.map(stair => ({ id: stair.id, label: stair.label, rise: stairRise(stair, surfaces), steps: stairSteps(stair, surfaces), surfaces: stair.surfaces })),
     audience: {
       position: { x: viewpoint.x, y: viewpoint.heightMm, z: viewpoint.y },
       target: { x: viewpoint.targetX, y: viewpoint.targetHeightMm, z: viewpoint.targetY },

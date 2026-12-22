@@ -57,7 +57,9 @@ test('reviewing a handoff keeps the two shows distinct after a workspace restore
   expect(new Set(showEvents.flatMap(block => block.match(/^UID:managed-.*$/gm) ?? [])).size).toBe(2);
   expect(ics).not.toContain('Februar · Saal A');
   await timeline.getByRole('link',{name:'Opening weekend · 2'}).click();
-  await expect(page.getByRole('heading', { name:'Tour and venues' })).toBeVisible();
+  await expect(page.getByRole('heading', { name:'Opening weekend' })).toBeVisible();
+  await expect(page.getByRole('article', { name:'Opening weekend' })).toBeVisible();
+  await expect(page.getByRole('button', { name:'All bookings' })).toBeVisible();
 });
 
 test('preview a milestone template, apply once and open its deadline from the calendar', async ({ context, page }) => {
