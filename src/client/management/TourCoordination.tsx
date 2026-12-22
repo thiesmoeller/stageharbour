@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { blankTask, newRow, type Row } from '../../shared/management.js';
-import { affectedBookingCalls, bookingQuestions, contactsForVenue, openTourTask, tourReviewTask } from '../../shared/tour.js';
+import { affectedBookingCalls, contactsForVenue, openTourTask, tourReviewTask } from '../../shared/tour.js';
 import { useLocale, type Translate } from '../i18n.js';
 import { useManagement } from './context.js';
 import { TourChangedCalls, TourFacts, formatCall, localTimeInput, technicalStateName, value } from './TourFields.js';
@@ -23,9 +23,8 @@ function AccessFields({ booking }: { booking: Booking }) {
 
 export function TechnicalCoordination({ booking }: { booking: Booking }) {
   const { t } = useLocale();
-  const { records, rows, canManage, busy, today, save, go } = useManagement();
+  const { records, rows, canManage, busy, today, save } = useManagement();
   const [proposed, setProposed] = useState<Booking>();
-  const questions = bookingQuestions(records, booking.id);
   const affected = proposed ? affectedBookingCalls(booking, proposed, records) : [];
   async function apply(next: Booking) {
     const calls = affectedBookingCalls(booking, next, records);
@@ -45,8 +44,10 @@ export function TechnicalCoordination({ booking }: { booking: Booking }) {
     else void apply(next);
   }
   return <section className="pm-panel">
-    <h4>{t('Technical coordination', 'Technische Abstimmung')}</h4>
-    <span className="pm-chip">{technicalStateName(booking.technical, t)}</span>
+    <div className="management-tour-heading">
+      <h4>{t('Technical coordination', 'Technische Abstimmung')}</h4>
+      <span className="pm-chip">{technicalStateName(booking.technical, t)}</span>
+    </div>
     <TourFacts entries={[
       [t('Stage checks', 'Bühnenprüfung'), booking.stageChecks],
       [t('Access', 'Zugang'), booking.access],
@@ -56,13 +57,6 @@ export function TechnicalCoordination({ booking }: { booking: Booking }) {
       [t('Load-in', 'Aufbau'), formatCall(booking.loadIn)],
       [t('Load-out', 'Abbau'), formatCall(booking.loadOut)],
     ]} />
-    {questions.length > 0 && <div>
-      <p className="pm-warning">{t('Unanswered venue questions', 'Unbeantwortete Spielstättenfragen')}</p>
-      <ul className="pm-list">{questions.map(question => <li key={question.id}>
-        <button type="button" className="quiet" onClick={() => go('tasks', question.id)}>{question.title}</button>
-        <span className="pm-muted"> {question.due}</span>
-      </li>)}</ul>
-    </div>}
     {canManage && <details className="management-tour-details"><summary>{t('Edit technical coordination', 'Technische Abstimmung bearbeiten')}</summary>
       <form key={booking.revision} onSubmit={submit}><fieldset disabled={busy || !!proposed} className="management-tour-form">
         <legend>{t('Technical checks and agreements', 'Technische Prüfung und Absprachen')}</legend>
@@ -92,7 +86,7 @@ const channelName = (channel: Conversation['channel'], t: Translate) => ({
   call: t('Call', 'Telefonat'), email: t('Email', 'E-Mail'), meeting: t('Meeting', 'Besprechung'),
 })[channel];
 
-export function Correspondence({ booking }: { booking: Booking }) {
+export function Correspondence({ booking, step }: { booking: Booking; step?: number }) {
   const { t } = useLocale();
   const { rows, canManage, canCoordinate, go } = useManagement();
   if (!canCoordinate) return null;
@@ -100,43 +94,65 @@ export function Correspondence({ booking }: { booking: Booking }) {
   const history = rows('conversation').filter(entry => entry.bookingId === booking.id)
     .sort((a, b) => b.date.localeCompare(a.date));
   const tasks = rows('task');
-  return <section className="pm-panel management-tour">
+  return <section id="tour-step-comm" className="pm-panel management-tour">
     <div className="management-tour-heading">
-      <h4>{t('Venue contacts and correspondence', 'Spielstättenkontakte und Schriftverkehr')}</h4>
+      <div className="management-tour-step">
+        {step !== undefined && <span className="management-tour-step-num">{step}</span>}
+        <div>
+          <h4>{t('Venue contacts and correspondence', 'Spielstättenkontakte und Schriftverkehr')}</h4>
+          <p className="management-tour-step-sub">{t(
+            'Emails, calls and contacts for this venue — record outcomes and follow-up tasks directly.',
+            'E-Mails, Telefonate und Ansprechpersonen — Ergebnisse und Folgeaufgaben direkt daraus festhalten.',
+          )}</p>
+        </div>
+      </div>
       <span className="pm-chip">{t('Coordinator access', 'Zugriff für die Koordination')}</span>
     </div>
-    <div className="management-tour-branches">
-      <section>
+    <section className="pm-list">
+      <div className="management-tour-heading">
         <h5>{t('Reusable venue contacts', 'Kontakte der Spielstätte')}</h5>
-        {!contacts.length && <p className="pm-muted">{t('No contacts recorded for this venue.', 'Für diese Spielstätte sind noch keine Kontakte hinterlegt.')}</p>}
-        <ul className="management-tour-list">{contacts.map(contact => <li key={contact.id}>
-          <strong>{contact.name}</strong>{contact.role && ` · ${contact.role}`}
-          <p className="management-tour-note">{contact.details}</p>
-          {canManage && <details className="management-tour-details"><summary>{t('Edit contact', 'Kontakt bearbeiten')}</summary>
-            <ContactEditor key={contact.revision} booking={booking} contact={contact} />
-          </details>}
-        </li>)}</ul>
-        {canManage && <details className="management-tour-details"><summary>{t('Add venue contact', 'Spielstättenkontakt hinzufügen')}</summary>
-          <ContactEditor booking={booking} />
+      </div>
+      {!contacts.length && <p className="pm-muted">{t('No contacts recorded for this venue.', 'Für diese Spielstätte sind noch keine Kontakte hinterlegt.')}</p>}
+      {contacts.length > 0 && <ul className="management-tour-contacts">{contacts.map(contact => <li key={contact.id}>
+        <strong>{contact.name}</strong>{contact.role && ` · ${contact.role}`}
+        <p className="management-tour-note">{contact.details}</p>
+        {canManage && <details className="management-tour-details"><summary>{t('Edit contact', 'Kontakt bearbeiten')}</summary>
+          <ContactEditor key={contact.revision} booking={booking} contact={contact} />
         </details>}
-      </section>
-      <section>
-        <h5>{t('Conversation history', 'Gesprächsverlauf')}</h5>
-        {canManage && <details className="management-tour-details"><summary>{t('Log call, email or meeting', 'Telefonat, E-Mail oder Besprechung erfassen')}</summary>
-          <ConversationEditor booking={booking} contacts={contacts} />
-        </details>}
-        {!history.length && <p className="pm-muted">{t('No conversations recorded.', 'Noch keine Gespräche erfasst.')}</p>}
-        <ul className="management-tour-list">{history.map(entry => {
-          const task = tasks.find(candidate => candidate.id === entry.taskId);
-          const contact = rows('contact').find(candidate => candidate.id === entry.contactId);
-          return <li key={entry.id}>
-            <strong>{entry.date} · {channelName(entry.channel, t)}</strong>
+      </li>)}</ul>}
+      {canManage && <details className="management-tour-details"><summary>{t('Add venue contact', 'Spielstättenkontakt hinzufügen')}</summary>
+        <ContactEditor booking={booking} />
+      </details>}
+    </section>
+    <section className="pm-list">
+      <h5>{t('Email & conversation history', 'E-Mail- & Gesprächsverlauf')}</h5>
+      {canManage && <details className="management-tour-details"><summary>{t('Log call, email or meeting', 'Telefonat, E-Mail oder Besprechung erfassen')}</summary>
+        <ConversationEditor booking={booking} contacts={contacts} />
+      </details>}
+      {!history.length && <p className="pm-muted">{t('No conversations recorded.', 'Noch keine Gespräche erfasst.')}</p>}
+      <ul className="management-tour-list">{history.map((entry, index) => {
+        const task = tasks.find(candidate => candidate.id === entry.taskId);
+        const contact = rows('contact').find(candidate => candidate.id === entry.contactId);
+        const preview = entry.summary.replace(/\s+/g, ' ').trim();
+        const awaitingReply = !entry.reply && (!task || openTourTask(task));
+        return <li key={entry.id}>
+          <details className="management-tour-details" open={index === 0 || !entry.reply}>
+            <summary>
+              <span className="management-tour-summary-line">
+                <strong>{entry.date} · {channelName(entry.channel, t)}</strong>
+                {contact && <span>{contact.name}</span>}
+                {entry.reply
+                  ? <span className="pm-chip" data-state="done">{t('Replied', 'Beantwortet')}</span>
+                  : awaitingReply && <span className="pm-chip" data-state="waiting">{t('Open', 'Offen')}</span>}
+                {preview && <span className="pm-muted">{preview.length > 110 ? `${preview.slice(0, 107)}…` : preview}</span>}
+              </span>
+            </summary>
             <TourFacts entries={[
               [t('Participants', 'Beteiligte'), [contact?.name, entry.participants].filter(Boolean).join(' · ')],
               [t('Outcome', 'Ergebnis'), entry.summary],
               [t('Decision', 'Entscheidung'), entry.decision],
               [entry.repliedOn ? `${t('Reply', 'Antwort')} · ${entry.repliedOn}` : t('Reply', 'Antwort'), entry.reply],
-              [t('Follow-up', 'Nachverfolgung'), task && <button className="quiet" type="button" onClick={() => go('tasks', task.id)}>{task.title} · {task.due}</button>],
+              [t('Follow-up', 'Nachverfolgung'), task && <button className="quiet" type="button" onClick={() => go('tasks', task.id)}>{task.title}{task.due ? ` · ${task.due}` : ''}</button>],
             ]} />
             {canManage && <>
               <details className="management-tour-details"><summary>{entry.reply ? t('Edit reply', 'Antwort bearbeiten') : t('Record reply', 'Antwort erfassen')}</summary>
@@ -146,10 +162,10 @@ export function Correspondence({ booking }: { booking: Booking }) {
                 <ConversationEditor key={entry.revision} booking={booking} contacts={contacts} entry={entry} />
               </details>
             </>}
-          </li>;
-        })}</ul>
-      </section>
-    </div>
+          </details>
+        </li>;
+      })}</ul>
+    </section>
   </section>;
 }
 
@@ -179,7 +195,7 @@ function ConversationEditor({ booking, contacts, entry }: { booking: Booking; co
   const { t } = useLocale();
   const { busy, today, save, rows } = useManagement();
   const [followUp, setFollowUp] = useState('');
-  const [channel, setChannel] = useState<Conversation['channel']>(entry?.channel ?? 'call');
+  const [channel, setChannel] = useState<Conversation['channel']>(entry?.channel ?? 'email');
   const existingContact = rows('contact').find(contact => contact.id === entry?.contactId);
   const options = existingContact && !contacts.some(contact => contact.id === existingContact.id) ? [...contacts, existingContact] : contacts;
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -198,7 +214,7 @@ function ConversationEditor({ booking, contacts, entry }: { booking: Booking; co
       taskId: entry?.taskId ?? task?.id, reply: entry?.reply ?? '' };
     if (await save(task ? [next, task] : [next]) && !entry) {
       setFollowUp('');
-      setChannel('call');
+      setChannel('email');
       form.reset();
     }
   }

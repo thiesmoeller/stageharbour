@@ -13,7 +13,8 @@ export function Overview() {
   const active = tasks.filter(isActiveTask).sort((a,b) => (a.due ?? 'z').localeCompare(b.due ?? 'z'));
   const questions = active.filter(r => r.purpose === 'venueQuestion');
   const decisions = tasks.filter(r => r.purpose === 'meetingDecision');
-  const bookings = rows('booking').filter(b => b.productionId === productionId && !b.closed);
+  const bookings = rows('booking').filter(b => b.productionId === productionId && !b.closed
+    && b.status !== 'cancelled' && b.status !== 'declined');
   const sessions = rows('session').filter(s => s.productionId === productionId && s.end > today)
     .sort((a,b) => a.start.localeCompare(b.start));
   const staffingNeeds = sessions.map(s => ({ s, ...staffing(s, people), ...sessionImpact(s, records, schedule) }))

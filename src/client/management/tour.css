@@ -129,3 +129,93 @@
 
 .management-tour-changes > :first-child { margin-block-start: 0; }
 .management-tour-changes > :last-child { margin-block-end: 0; }
+
+.management-tour-flow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-line);
+  border-radius: 0.55rem;
+}
+
+.management-tour-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.management-tour-steps button {
+  padding: 0.28rem 0.6rem;
+  font-size: 0.82rem;
+  border-radius: 999px;
+  background: #edf2f2;
+  color: #294643;
+  border: 1px solid transparent;
+}
+
+.management-tour-steps button:hover {
+  background: #dfecea;
+  border-color: #9ec5bc;
+}
+
+.management-tour-step {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.management-tour-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: none;
+  border-radius: 999px;
+  background: var(--ui-accent);
+  color: white;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.management-tour-step-sub {
+  margin: 0;
+  color: #596973;
+  font-size: 0.85rem;
+}
+
+.management-tour-contacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.65rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.management-tour-contacts > li {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--ui-line);
+  border-radius: 0.45rem;
+  background: #f8fbfb;
+}
+
+.management-tour-summary-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+}
+
+.management-tour-task-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
