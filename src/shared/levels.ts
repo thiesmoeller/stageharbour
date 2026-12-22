@@ -66,6 +66,8 @@ export const stairSchema = z.strictObject({
   x: coordinate, y: coordinate,
   rotation: z.number().finite().min(-360).max(360),
   width: dimension, run: dimension, riserHeight: dimension,
+  /** Treads (top) and risers/sides can be surfaced independently. */
+  surfaces: platformSurfacesSchema.optional(),
 }).refine(stair => stair.lowerSurfaceId !== stair.upperSurfaceId, 'Stairs must connect two different surfaces');
 export type StairUnit = z.infer<typeof stairSchema>;
 export type SupportingSurface = { id: string; label: string; outline: PlanPoint[]; elevation: number };

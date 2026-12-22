@@ -1965,12 +1965,40 @@ export function VenuePanel({ workspaceId, sceneId, venue, venueId, venueVersionI
             })()}
             {selectedObject?.kind === 'stair' && (() => {
               const stair = stairs.find(item => item.id === selected)!;
-              return <div className="numeric-fields">
-                <label>Bezeichnung<input value={stair.label} onChange={event => setStairs(items => items.map(item => item.id === stair.id ? { ...item, label: event.target.value } : item))} /></label>
-                {([['width', 'Breite'], ['run', 'Lauflänge'], ['riserHeight', 'Steigung'], ['x', 'X'], ['y', 'Y'], ['rotation', 'Drehung']] as const).map(([key, label]) =>
-                  <label key={key}>{label}<input aria-label={`${stair.label} ${label}`} type="number" value={stair[key]}
-                    onChange={event => setStairs(items => items.map(item => item.id === stair.id ? { ...item, [key]: Number(event.target.value) } : item))} /></label>)}
-              </div>;
+              function updateStairSurface(face: keyof PlatformSurfaces, finish: PlatformSurfaces[typeof face]) {
+                const ids = selectedIds.filter(id => stairs.some(item => item.id === id));
+                const targets = new Set(ids.length > 1 ? ids : [stair.id]);
+                setStairs(items => items.map(item => {
+                  if (!targets.has(item.id)) return item;
+                  const surfaces = { ...item.surfaces, [face]: finish };
+                  if (!surfaces.top && !surfaces.sides) {
+                    const { surfaces: _old, ...rest } = item;
+                    return rest;
+                  }
+                  return { ...item, surfaces };
+                }));
+              }
+              return <>
+                <div className="numeric-fields">
+                  <label>Bezeichnung<input value={stair.label} onChange={event => setStairs(items => items.map(item => item.id === stair.id ? { ...item, label: event.target.value } : item))} /></label>
+                  {([['width', 'Breite'], ['run', 'Lauflänge'], ['riserHeight', 'Steigung'], ['x', 'X'], ['y', 'Y'], ['rotation', 'Drehung']] as const).map(([key, label]) =>
+                    <label key={key}>{label}<input aria-label={`${stair.label} ${label}`} type="number" value={stair[key]}
+                      onChange={event => setStairs(items => items.map(item => item.id === stair.id ? { ...item, [key]: Number(event.target.value) } : item))} /></label>)}
+                </div>
+                <fieldset className="platform-surface-editor">
+                  <legend>Oberflächen</legend>
+                  <details open><summary>Trittflächen</summary>
+                    <FinishEditor id="surface-stair-top" finish={stair.surfaces?.top}
+                      faceHeightMm={stair.run} onChange={finish => updateStairSurface('top', finish)} />
+                  </details>
+                  <details open><summary>Seiten und Setzstufen</summary>
+                    <FinishEditor id="surface-stair-sides" finish={stair.surfaces?.sides}
+                      faceHeightMm={stair.riserHeight} onChange={finish => updateStairSurface('sides', finish)} />
+                  </details>
+                </fieldset>
+                {selectedIds.filter(id => stairs.some(item => item.id === id)).length > 1
+                  && <p className="muted">Oberfläche gilt für alle ausgewählten Treppen.</p>}
+              </>;
             })()}
             {selectedObject?.kind === 'pin' && (() => {
               const pin = pins.find(item => item.id === selected)!;

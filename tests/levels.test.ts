@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { emptyLayout } from '../src/shared/layout.js';
+import { stageModel } from '../src/shared/transforms.js';
+import { buildPartGeometry } from '../src/shared/parts/geometry.js';
+import { resolvePart } from '../src/shared/parts/resolve.js';
+import { STARTER_MATERIALS, STARTER_STAIR } from '../src/shared/parts/starter/index.js';
 import {
   AUDIENCE_FLOOR_ID, EXAMPLE_PLATFORM_DEPTH, EXAMPLE_PLATFORM_ELEVATION, EXAMPLE_PLATFORM_WIDTH,
   EXAMPLE_STAIR_RISER, EXAMPLE_STAIR_RUN, EXAMPLE_STAIR_WIDTH,
@@ -192,4 +197,33 @@ test('podiums may partially overlap without changing Höhe über Fußboden', () 
   });
   const item = venue.platforms!.find(entry => entry.id === overhang.id)!;
   assert.equal(item.elevation, 800);
+});
+
+test('venue stairs and starter stair parts accept top and side surface finishes', () => {
+  const platform = { id: randomUUID(), label: 'Bühne', elevation: 400, outline: platformOutline };
+  const surfaces = {
+    top: { kind: 'paint' as const, ral: '9005' },
+    sides: { kind: 'library' as const, ref: 'library:wood-finewood27', scaleMm: 1000, rotationDeg: 0 as const },
+  };
+  const stair = stairSchema.parse({
+    id: randomUUID(), label: 'Treppe',
+    lowerSurfaceId: AUDIENCE_FLOOR_ID, upperSurfaceId: platform.id,
+    x: 4000, y: 2500, rotation: 0,
+    width: EXAMPLE_STAIR_WIDTH, run: EXAMPLE_STAIR_RUN, riserHeight: EXAMPLE_STAIR_RISER,
+    surfaces,
+  });
+  const model = stageModel(emptyLayout(), { ...venue, platforms: [platform], stairs: [stair] });
+  assert.deepEqual(model.stairs[0]?.surfaces, surfaces);
+
+  const materials = new Map(STARTER_MATERIALS.map(m => [m.key, m]));
+  const resolved = resolvePart(STARTER_STAIR, {}, {
+    material: (key: string) => materials.get(key),
+    part: () => undefined,
+  });
+  assert.equal(resolved.issues.length, 0);
+  const faceKeys = new Set(resolved.faces.map(f => f.key));
+  assert.deepEqual(faceKeys, new Set(['top', 'sides']));
+  const geom = buildPartGeometry(resolved);
+  const slotFaces = new Set(geom.slots.map(s => s.face).filter(Boolean));
+  assert.deepEqual(slotFaces, new Set(['top', 'sides']));
 });

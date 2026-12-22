@@ -533,7 +533,7 @@ export const STARTER_BOX = boxPart(10, 'Kiste', 'Requisite', { width: 600, depth
 
 /** Straight stair from its lower support to height H. */
 export const STARTER_STAIR: PartDefinition = {
-  id: id(11), revision: 1, name: 'Treppe', category: 'Podeste',
+  id: id(11), revision: 2, name: 'Treppe', category: 'Podeste',
   parameters: [
     { key: 'B', label: 'Breite', type: 'length', default: 1200, scope: 'placement', range: { min: 200, max: 5000 } },
     { key: 'T', label: 'Lauflänge', type: 'length', default: 2000, scope: 'placement', range: { min: 200, max: 10000 } },
@@ -554,7 +554,14 @@ export const STARTER_STAIR: PartDefinition = {
     { key: 'unten', label: 'Unterer Anschluss', kind: 'deck-edge', at: ['-B / 2', 0, '-T / 2'], axis: [1, 0, 0], length: 'B' },
     { key: 'oben', label: 'Oberer Anschluss', kind: 'deck-edge', at: ['-B / 2', 'H', 'T / 2'], axis: [1, 0, 0], length: 'B' },
   ],
-  traits: { stock: 'none', planSymbol: 'stair' },
+  traits: {
+    faces: [
+      { key: 'top', label: 'Trittflächen', body: 'stufe', side: 'top' },
+      { key: 'sides', label: 'Seiten & Setzstufen', body: 'stufe', side: 'all' },
+    ],
+    stock: 'none',
+    planSymbol: 'stair',
+  },
 };
 
 export const STARTER_FLOATING_PLATFORM: PartDefinition = {
