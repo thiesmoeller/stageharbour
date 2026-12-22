@@ -850,4 +850,185 @@ test('MCP OAuth 2.1 + PKCE + Dynamic Client Registration end-to-end flow', async
   }
 });
 
+test('MCP venue design tools: schema, geometry read, validate, create, save version, rename & permissions', async () => {
+  const adminWrite = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: adminHeaders,
+    payload: { label: 'Venue Author Write', scope: 'write' },
+  });
+  assert.equal(adminWrite.statusCode, 201, adminWrite.body);
+  const writeToken = (adminWrite.json() as { token: string }).token;
+
+  const adminRead = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: adminHeaders,
+    payload: { label: 'Venue Author Read', scope: 'read' },
+  });
+  assert.equal(adminRead.statusCode, 201, adminRead.body);
+  const readToken = (adminRead.json() as { token: string }).token;
+
+  const viewer = await createUserWithRole('venue-viewer@example.com', 'Venue Viewer', 'viewer');
+  const viewerTokenRes = await app.inject({
+    method: 'POST',
+    url: `${base}/api-tokens`,
+    headers: viewer.headers,
+    payload: { label: 'Viewer Write Attempt', scope: 'write' },
+  });
+  assert.equal(viewerTokenRes.statusCode, 201, viewerTokenRes.body);
+  const viewerToken = (viewerTokenRes.json() as { token: string }).token;
+
+  // 1. get_venue_schema returns JSON Schema & conventions
+  const schemaRes = await callTool(readToken, 'get_venue_schema');
+  assert.equal(schemaRes.isError, false, schemaRes.text);
+  const schemaPayload = schemaRes.json();
+  assert.equal(schemaPayload.conventions.units, 'millimetres (mm)');
+  assert.ok(schemaPayload.schema.properties?.platforms);
+  assert.ok(schemaPayload.schema.properties?.overheadBoxes);
+
+  // 2. get_venue_geometry reads seeded venue
+  const seededGeom = await callTool(readToken, 'get_venue_geometry', { venueId: seededVenueId });
+  assert.equal(seededGeom.isError, false, seededGeom.text);
+  assert.equal(seededGeom.json().name, 'Kulturhaus Eppendorf');
+  assert.equal(seededGeom.json().venue.ceilingHeight, 4.5);
+
+  // 3. validate_venue_geometry rejects invalid and accepts valid geometry with outline bounds normalization
+  const invalidVal = await callTool(readToken, 'validate_venue_geometry', {
+    geometry: { schemaVersion: 1, width: -10, depth: 6000 },
+  });
+  assert.equal(invalidVal.isError, false);
+  assert.equal(invalidVal.json().valid, false);
+  assert.ok(invalidVal.json().issues.length > 0);
+
+  const stagePlatformId = randomUUID();
+  const pillarId = randomUUID();
+  const ductId = randomUUID();
+  const chairId = randomUUID();
+  const candidateGeometry = {
+    schemaVersion: 1,
+    width: 1000,
+    depth: 1000,
+    ceilingHeight: 3933,
+    outline: [
+      { x: 0, y: 0 },
+      { x: 8669, y: 0 },
+      { x: 8669, y: 14015 },
+      { x: 0, y: 14015 },
+    ],
+    platforms: [{
+      id: stagePlatformId,
+      label: 'Hauptbühne',
+      elevation: 500,
+      style: 'solid',
+      outline: [
+        { x: 1121, y: 10015 },
+        { x: 7121, y: 10015 },
+        { x: 7121, y: 14015 },
+        { x: 1121, y: 14015 },
+      ],
+    }],
+    walls: [{
+      id: pillarId,
+      label: 'Säule links',
+      x: 730,
+      y: 10220,
+      rotation: -15,
+      width: 800,
+      height: 3000,
+      thickness: 800,
+    }],
+    overheadBoxes: [{
+      id: ductId,
+      label: 'Lüftungskasten',
+      x: 3334,
+      y: 13182,
+      rotation: 0,
+      length: 1573,
+      width: 1666,
+      bottomHeight: 3210,
+      thickness: 723,
+    }],
+    placeholders: [{
+      id: chairId,
+      kind: 'chair',
+      label: 'Stuhl 1',
+      x: 909,
+      y: 8090,
+      rotation: 0,
+      width: 508,
+      depth: 533,
+      height: 795,
+    }],
+  };
+
+  const validVal = await callTool(readToken, 'validate_venue_geometry', { geometry: candidateGeometry });
+  assert.equal(validVal.isError, false, validVal.text);
+  assert.equal(validVal.json().valid, true);
+  assert.equal(validVal.json().summary.width, 8669);
+  assert.equal(validVal.json().summary.depth, 14015);
+  assert.equal(validVal.json().summary.platforms, 1);
+  assert.equal(validVal.json().summary.walls, 1);
+  assert.equal(validVal.json().summary.overheadBoxes, 1);
+  assert.equal(validVal.json().summary.placeholders, 1);
+
+  // 4. Read-only token and viewer role are denied write venue tools
+  const deniedRead = await callTool(readToken, 'create_venue', { name: 'Denied Read' });
+  assert.equal(deniedRead.isError, true);
+  assert.match(deniedRead.text, /read-only/i);
+
+  const deniedViewer = await callTool(viewerToken, 'create_venue', { name: 'Denied Viewer' });
+  assert.equal(deniedViewer.isError, true);
+  assert.match(deniedViewer.text, /venues/i);
+
+  // 5. create_venue creates a new venue with full geometry
+  const created = await callTool(writeToken, 'create_venue', {
+    name: 'Honigfabrik Test',
+    geometry: candidateGeometry,
+  });
+  assert.equal(created.isError, false, created.text);
+  const createdData = created.json();
+  assert.equal(createdData.width, 8669);
+  assert.equal(createdData.depth, 14015);
+  assert.ok(createdData.id);
+  assert.ok(createdData.venueVersionId);
+
+  // 6. save_venue_version checks optimistic concurrency and publishes a new version
+  const conflict = await callTool(writeToken, 'save_venue_version', {
+    venueId: createdData.id,
+    expectedVersionId: randomUUID(),
+    geometry: candidateGeometry,
+  });
+  assert.equal(conflict.isError, true);
+  assert.match(conflict.text, /conflict/i);
+
+  const updatedGeom = { ...candidateGeometry, ceilingHeight: 4200 };
+  const saved = await callTool(writeToken, 'save_venue_version', {
+    venueId: createdData.id,
+    expectedVersionId: createdData.venueVersionId,
+    geometry: updatedGeom,
+  });
+  assert.equal(saved.isError, false, saved.text);
+  const savedData = saved.json();
+  assert.notEqual(savedData.venueVersionId, createdData.venueVersionId);
+  assert.equal(savedData.previousVersionId, createdData.venueVersionId);
+  assert.equal(savedData.venue.ceilingHeight, 4200);
+
+  // Old version is still retrievable by venueVersionId
+  const oldRead = await callTool(readToken, 'get_venue_geometry', {
+    venueId: createdData.id,
+    venueVersionId: createdData.venueVersionId,
+  });
+  assert.equal(oldRead.isError, false, oldRead.text);
+  assert.equal(oldRead.json().venue.ceilingHeight, 3933);
+
+  // 7. rename_venue updates name
+  const renamed = await callTool(writeToken, 'rename_venue', {
+    venueId: createdData.id,
+    name: 'Honigfabrik Wilhelmsburg',
+  });
+  assert.equal(renamed.isError, false, renamed.text);
+  assert.equal(renamed.json().name, 'Honigfabrik Wilhelmsburg');
+});
+
 

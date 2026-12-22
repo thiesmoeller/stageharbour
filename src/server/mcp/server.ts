@@ -6,6 +6,7 @@ import { registerInventoryTools } from './tools/inventory.js';
 import { registerManagementTools } from './tools/management.js';
 import { registerPartTools } from './tools/parts.js';
 import { registerScheduleTools } from './tools/schedule.js';
+import { registerVenueTools } from './tools/venues.js';
 import { registerWorkspaceTools } from './tools/workspace.js';
 
 export const STAGEHARBOUR_MCP_INSTRUCTIONS = `You are connected to StageHarbour, a theatre production, venue, and team schedule backend.
@@ -37,6 +38,12 @@ export const STAGEHARBOUR_MCP_INSTRUCTIONS = `You are connected to StageHarbour,
 3. Draft a parametric \`PartDefinition\` in millimetres (\`+X\` right, \`+Y\` up from floor \`y=0\`, \`+Z\` toward audience) using real workspace material keys (or assign \`material\` keys to \`geometry.bodies\` on editable-geometry parts).
 4. Call \`validate_part\` to check formulas, parameter ranges, bounds, weight, and cut list — fix any reported \`issues\` before saving.
 5. Call \`create_part\` (or \`save_part_revision\` to iterate on an existing part). Saved parts are immediately available in the workspace Part Library for placement in any production scene.
+
+## Authoring & Updating Venue Designs Workflow
+1. Call \`get_venue_schema\` to inspect the \`VenueGeometry\` JSON Schema and coordinate conventions (mm, \`+X\` right, \`+Y\` away from audience / upstage, \`elevation\` up from audience floor).
+2. For an existing venue, call \`get_venue_geometry\` to load its latest \`VenueGeometry\` and \`venueVersionId\`.
+3. Call \`validate_venue_geometry\` to verify outline, platforms, walls/pillars, overhead boxes, and audience placeholders before saving.
+4. Call \`create_venue\` for a new venue or \`save_venue_version\` (passing \`expectedVersionId\` to prevent clobbering concurrent edits) to publish a new immutable venue version.
 `;
 
 export function createStageHarbourMcpServer(ctx: McpToolContext, version: string): McpServer {
@@ -52,6 +59,7 @@ export function createStageHarbourMcpServer(ctx: McpToolContext, version: string
   registerPartTools(server, ctx);
   registerFinanceTools(server, ctx);
   registerGastspielTools(server, ctx);
+  registerVenueTools(server, ctx);
 
   return server;
 }
