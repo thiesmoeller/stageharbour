@@ -9,7 +9,7 @@ import { FixtureControlOverlay } from './FixtureControlOverlay.js';
 import { LightBoardHost } from './LightBoardPanel.js';
 import { createLightBoardLive } from './lightBoardLive.js';
 import { defaultLightBoardState } from '../../shared/lightBoard.js';
-import { lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import type { Layout, VenueGeometry } from '../../shared/layout.js';
 import { stageModel } from '../../shared/transforms.js';
 import { effectiveCurtains } from '../../shared/venueFixtures.js';
@@ -160,8 +160,17 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
       ? t("Venue · Stage lighting switches between construction and theatre lighting.", "Spielstätte · Bühnenlicht aus = Konstruktion, an = Theater/Scheinwerfer.")
       : t("Scene · Stage lighting switches between construction and theatre lighting.", "Bühnenbild · Bühnenlicht aus = Konstruktion, an = Theater/Scheinwerfer.");
   const selectedFixture = hangPlan?.fixtures.find(fixture => fixture.id === selectedFixtureId);
+  const [mobileToolbarOpen, setMobileToolbarOpen] = useState(false);
+  const toolbarBodyId = useId();
   return <div className="stage-view" data-testid="stage-view" data-view={view} data-export-aim={exportAim || undefined}>
-    <div className="stage-toolbar"><h3>{title ?? t("3D view", "Raumsicht")}</h3>
+    <div className="stage-toolbar" data-mobile-open={mobileToolbarOpen || undefined}>
+      <button type="button" className="quiet stage-toolbar-toggle" aria-expanded={mobileToolbarOpen}
+        aria-controls={toolbarBodyId} onClick={() => setMobileToolbarOpen(open => !open)}>
+        <ToolIcon name="orbit" />
+        <span>{mobileToolbarOpen ? t("Close", "Schließen") : t("3D tools", "3D-Werkzeuge")}</span>
+      </button>
+      <div id={toolbarBodyId} className="stage-toolbar-body">
+      <h3>{title ?? t("3D view", "Raumsicht")}</h3>
       <div className="camera-presets" role="group" aria-label={t("Camera view", "Kamerablick")}>
         {([{ id: 'orbit', label: t("Orbit view", "Umlaufansicht") }, { id: 'audience', label: t("Audience view", "Publikumssicht") },
           { id: 'top', label: t("Top view", "Von oben") }, { id: 'front', label: t("Front view", "Von vorne") }, { id: 'side', label: t("Side view", "Von der Seite") },
@@ -209,6 +218,7 @@ export function StageView({ layout, venue, assets = [], workspaceId = '', onLigh
         </div>
       </div>}
       {viewportAction}
+      </div>
     </div>
     {glBroken && <p className="error" role="alert">
       {language === 'en' ? <>The 3D view could not start WebGL. In Chrome, try turning off Vulkan under <code>chrome://flags</code> and reload.</>

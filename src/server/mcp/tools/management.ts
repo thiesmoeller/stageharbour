@@ -326,6 +326,61 @@ export function registerManagementTools(server: McpServer, ctx: McpToolContext) 
     }
   });
 
+  server.registerTool('update_conversation', {
+    description: 'Update an existing venue conversation (summary, decision, reply, participants, date, channel, or contact). Requires coordination permission.',
+    inputSchema: {
+      conversationId: z.uuid().describe('Conversation UUID'),
+      contactId: z.uuid().nullable().optional().describe('Venue contact UUID, or null to clear'),
+      date: z.iso.date().optional().describe('Date of the email/call/meeting (YYYY-MM-DD)'),
+      channel: z.enum(['call', 'email', 'meeting']).optional(),
+      participants: z.string().max(200).optional().describe('Sender / recipients or participants'),
+      summary: z.string().max(4000).optional().describe('Summary of the email or discussion'),
+      decision: z.string().max(4000).optional().describe('Agreed outcome or next step'),
+      repliedOn: z.iso.date().nullable().optional().describe('Reply date (YYYY-MM-DD), or null to clear'),
+      reply: z.string().max(4000).optional().describe('Reply summary'),
+    },
+    annotations: { readOnlyHint: false },
+  }, async input => {
+    const denied = requireWrite(ctx, 'management');
+    if (denied) return errorResult(denied);
+    try {
+      const { result } = await mutateManagementWithBuilder<Row<'conversation'>>(
+        ctx.db,
+        workspaceId,
+        ctx.principal.user.id,
+        (current, view) => {
+          if (!view.canCoordinate) {
+            throw new Error('Updating venue conversations requires coordination permission.');
+          }
+          const existing = current.find((r): r is Row<'conversation'> => r.kind === 'conversation' && r.id === input.conversationId);
+          if (!existing) throw new Error(`Conversation '${input.conversationId}' not found.`);
+          const nextContactId = input.contactId === null ? undefined : (input.contactId ?? existing.contactId);
+          const nextRepliedOn = input.repliedOn === null ? undefined : (input.repliedOn ?? existing.repliedOn);
+          const { contactId: _contactId, repliedOn: _repliedOn, ...rest } = existing;
+          const record = managementRecordSchema.parse({
+            ...rest,
+            ...(nextContactId ? { contactId: nextContactId } : {}),
+            date: input.date ?? existing.date,
+            channel: input.channel ?? existing.channel,
+            participants: input.participants ?? existing.participants,
+            summary: input.summary ?? existing.summary,
+            decision: input.decision ?? existing.decision,
+            ...(nextRepliedOn ? { repliedOn: nextRepliedOn } : {}),
+            reply: input.reply ?? existing.reply,
+          }) as Row<'conversation'>;
+          return { change: { put: [record], remove: [] }, result: record };
+        },
+        ctx.leases,
+        ctx.clock,
+        ctx.onManagementChanged,
+      );
+      await recordMcpAudit(ctx, 'update_conversation', result.id);
+      return jsonResult({ conversation: { ...result, revision: result.revision + 1 } });
+    } catch (err) {
+      return formatToolError(err);
+    }
+  });
+
   server.registerTool('upsert_contact', {
     description: 'Create or update a venue contact (name, role, email/phone details). Requires coordination permission.',
     inputSchema: {
