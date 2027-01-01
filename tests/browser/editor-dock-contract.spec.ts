@@ -86,6 +86,7 @@ for (const kind of ['stage', 'venue'] as const) {
     for (const width of [1920, 1280, 1101, 1100, 761, 760, 390]) {
       await test.step(`${width}px`, async () => {
         await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const closed = await bounds(canvas);
         expect(closed.height).toBeGreaterThan(844 * (width <= 760 ? .6 : .68));
         await expect(canvas).toBeInViewport({ ratio: 1 });

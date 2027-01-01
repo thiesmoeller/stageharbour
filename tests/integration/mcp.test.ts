@@ -238,7 +238,7 @@ test('End-to-end /mcp venue-email workflow creates booking, performance, schedul
   const toolNames: string[] = listToolsRes.json().result.tools.map((t: { name: string }) => t.name);
   for (const expected of [
     'get_workspace_overview', 'check_availability', 'list_schedule', 'add_schedule_event',
-    'upsert_booking', 'add_performance', 'log_conversation', 'upsert_contact', 'create_task',
+    'upsert_booking', 'add_performance', 'log_conversation', 'update_conversation', 'upsert_contact', 'create_task',
     'get_inventory_summary',
   ]) {
     assert.ok(toolNames.includes(expected), `Missing tool ${expected}`);
@@ -303,6 +303,16 @@ test('End-to-end /mcp venue-email workflow creates booking, performance, schedul
     decision: 'Fest gebucht',
   });
   assert.equal(convRes.isError, false, convRes.text);
+  const conversationId = convRes.json().conversation.id;
+
+  const updatedConv = await callTool(token, 'update_conversation', {
+    conversationId,
+    summary: 'Termin 21.11. bestätigt, Aufbau ab 15 Uhr über die Hofeinfahrt.',
+    decision: 'Fest gebucht, Zugang über den Hof.',
+  });
+  assert.equal(updatedConv.isError, false, updatedConv.text);
+  assert.equal(updatedConv.json().conversation.summary, 'Termin 21.11. bestätigt, Aufbau ab 15 Uhr über die Hofeinfahrt.');
+  assert.equal(updatedConv.json().conversation.decision, 'Fest gebucht, Zugang über den Hof.');
 
   const taskRes = await callTool(token, 'create_task', {
     productionId: seededProductionId,
@@ -355,6 +365,7 @@ test('End-to-end /mcp venue-email workflow creates booking, performance, schedul
   assert.ok(actions.includes('MCP upsert_booking'));
   assert.ok(actions.includes('MCP add_performance'));
   assert.ok(actions.includes('MCP log_conversation'));
+  assert.ok(actions.includes('MCP update_conversation'));
 });
 
 test('MCP enforces read-only token scope, viewer role intersection, and coordination privacy', async () => {

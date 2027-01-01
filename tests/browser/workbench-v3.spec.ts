@@ -634,6 +634,27 @@ test.describe('crew review with touch input', () => {
     }
   });
 
+  test('phone 3D view collapses stage toolbar and hides 2D tool rail until opened', async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.goto(localUrl + '#' + scene);
+    await page.getByRole('button', { name: 'Raumsicht', exact: true }).tap();
+    const stageView = page.getByTestId('stage-view');
+    await expect(stageView.locator('canvas')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.scene-editor > .tool-rail')).toBeHidden();
+    const toggle = stageView.getByRole('button', { name: '3D-Werkzeuge', exact: true });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const collapsed = await stageView.locator('.stage-toolbar').boundingBox();
+    expect(collapsed!.height).toBeLessThan(60);
+    await expect(stageView.getByRole('button', { name: 'Publikumssicht', exact: true })).toBeHidden();
+    await toggle.tap();
+    await expect(stageView.getByRole('button', { name: 'Schließen', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(stageView.getByRole('button', { name: 'Publikumssicht', exact: true })).toBeVisible();
+    await expect(stageView.getByRole('button', { name: 'Hohe Renderqualität', exact: true })).toBeVisible();
+    await stageView.getByRole('button', { name: 'Schließen', exact: true }).tap();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(stageView.getByRole('button', { name: 'Publikumssicht', exact: true })).toBeHidden();
+  });
+
   test('pinch zooms both editors and crew review without changing the drawing', async ({ page }) => {
     const input = await page.context().newCDPSession(page);
     for (const route of [scene, '/next/venues/' + seed.venue, v3 + '/crew']) {
